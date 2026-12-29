@@ -10,6 +10,7 @@ import {
   hugPaneStyle,
   drawnRowSizes,
   editorRowItems,
+  editorButtonItems,
 } from '../layout-splitter-items'
 import { panelMinSizePct } from '../layout-viability'
 import type { LayoutNode, LayoutSplit } from '@fyit/crouton-core/app/types/layout'
@@ -19,6 +20,26 @@ const leaf = (id: string, extra: Partial<LayoutNode> = {}): LayoutNode =>
 
 const split = (children: LayoutNode[], direction: 'horizontal' | 'vertical' = 'horizontal'): LayoutSplit =>
   ({ id: 's', type: 'split', direction, children } as LayoutSplit)
+
+// #5912 T1 — the page editor draws a buttons-only child's leaves (walk order, flattened) in its parent.
+describe('editorButtonItems (#5912)', () => {
+  it('flattens row(a, row(b, chart)) at [0] to its leaves with full paths', () => {
+    const child = split([leaf('a'), split([leaf('b'), leaf('chart')])])
+    const items = editorButtonItems(child, [0])
+    expect(items.map(it => (it.node as { blockId: string }).blockId)).toEqual(['a', 'b', 'chart'])
+    expect(items.map(it => it.path)).toEqual([[0, 0], [0, 1, 0], [0, 1, 1]])
+  })
+
+  it('keeps a leaf as one item at its own path', () => {
+    const a = leaf('a')
+    expect(editorButtonItems(a, [2, 1])).toEqual([{ node: a, path: [2, 1] }])
+  })
+
+  it('keeps a nested box as one item (its inside is not editable)', () => {
+    const nested = { type: 'nested', layout: { renderer: 'panes', root: split([leaf('a'), leaf('b')]) } } as unknown as LayoutNode
+    expect(editorButtonItems(nested, [1])).toEqual([{ node: nested, path: [1] }])
+  })
+})
 
 // #5795 T10 — the page editor's row: a button takes its own width, the panes share the rest,
 // a pane is raised to its minimum from the other panes.

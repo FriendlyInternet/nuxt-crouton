@@ -123,11 +123,14 @@ describe('opening and changing the width save nothing (#5795 T6)', () => {
       expect(await emitted(page)).toEqual([])
       const sizes = await page.locator(`${FRAME} [data-panel-group]`).first().evaluate((g) => {
         const panel = g.querySelectorAll(':scope > [data-panel]')[1]!
-        const widest = Math.max(...Array.from(panel.querySelectorAll('[data-shown-as="button"]'), b => b.getBoundingClientRect().width))
-        return { panel: panel.getBoundingClientRect().width, widest }
+        // Its buttons sit side by side, as on the page (#5912): the panel is as wide as that row.
+        const rects = Array.from(panel.querySelectorAll('[data-shown-as="button"]'), b => b.getBoundingClientRect())
+        const span = Math.max(...rects.map(r => r.right)) - Math.min(...rects.map(r => r.left))
+        return { panel: panel.getBoundingClientRect().width, span, count: rects.length }
       })
-      expect(sizes.widest).toBeGreaterThan(0)
-      expect(Math.abs(sizes.panel - sizes.widest)).toBeLessThanOrEqual(2)
+      expect(sizes.count).toBe(2)
+      expect(sizes.span).toBeGreaterThan(0)
+      expect(Math.abs(sizes.panel - sizes.span)).toBeLessThanOrEqual(2)
     }
     finally { await ctx.close() }
   }, 90_000)

@@ -12,7 +12,7 @@
 import { routeComment } from './comment-route.mjs'
 import { replanFromReply } from './plan-hold.mjs'
 import { shouldRevise } from './revise-route.mjs'
-import { openRecord } from './lib/reply-record.mjs'
+import { openRecord, questionNewer } from './lib/reply-record.mjs'
 
 // `A`, `**A**`, `A — …`, `A. …` — a single option letter, never a word that starts with one.
 const CHOICE = /^\s*(?:\*\*([A-Z])\*\*|([A-Z])(?=\s*(?:$|[—–.:)-])))/
@@ -29,27 +29,30 @@ export function replyChoice(body) {
 /**
  * The router + re-plan outcome for one recorded case.
  * @param {{issue: number, labels: string[], comments: object[], openPr?: boolean, reply: {body: string, authorAssociation?: string, userType?: string, userLogin?: string}}} c
- * @returns {{kind: string, replan: boolean, decision: boolean, revise: boolean, choice: string|null}}
+ * `issue.questionNewer` is computed like holdFacts does (#5977).
+ * @returns {{kind: string, starts: string, replan: boolean, decision: boolean, revise: boolean, choice: string|null}}
  */
 export function todayOutcome(c) {
-  const issue = { number: c.issue, isPr: false, labels: c.labels, body: '' }
+  const issue = { number: c.issue, isPr: false, labels: c.labels, body: '', questionNewer: questionNewer({ comments: c.comments, labels: c.labels }) }
   const record = openRecord({ comments: c.comments, labels: c.labels })
   const d = routeComment({ comment: c.reply, issue, record })
   // The revise step lives in the resume job, so it only sees a `resume`.
   const revise = d.kind === 'resume' && Boolean(c.openPr) && shouldRevise({ ...c.reply, labels: c.labels, starts: d.starts || '' }).revise
-  if (revise) return { kind: d.kind, replan: false, decision: false, revise: true, choice: replyChoice(c.reply.body) }
+  if (revise) return { kind: d.kind, starts: d.starts || '', replan: false, decision: false, revise: true, choice: replyChoice(c.reply.body) }
   const r = replanFromReply({
     starts: d.starts || '',
     comments: c.comments,
     labels: c.labels,
     comment: { body: c.reply.body, authorAssociation: c.reply.authorAssociation, userType: c.reply.userType, userLogin: c.reply.userLogin },
   })
-  return { kind: d.kind, replan: r.replan, decision: r.replan && r.line !== null, revise: false, choice: null }
+  return { kind: d.kind, starts: d.starts || '', replan: r.replan, decision: r.replan && r.line !== null, revise: false, choice: null }
 }
 
 /**
- * What the outcome means in the case format's words.
- * @param {{kind: string, replan: boolean, decision: boolean, revise?: boolean, choice?: string|null}} o
+ * What the outcome means in the case format's words: `ignore`, `choice:<X>` / `answer` (a revision),
+ * `yes` / `comment` (a re-plan), `answer-ticket-revise` (the owner's answer to a ticket rewrite's
+ * question, #5977), `dropped` (any other resume), else the route kind.
+ * @param {{kind: string, starts?: string, replan: boolean, decision: boolean, revise?: boolean, choice?: string|null}} o
  * @returns {string}
  */
 export function meaningToday(o) {
@@ -57,6 +60,7 @@ export function meaningToday(o) {
   if (o.revise) return o.choice ? `choice:${o.choice}` : 'answer'
   if (o.replan && o.decision) return 'yes'
   if (o.replan) return 'comment'
+  if (o.kind === 'resume' && o.starts === 'answer-ticket-revise') return 'answer-ticket-revise'
   if (o.kind === 'resume') return 'dropped'
   return o.kind
 }

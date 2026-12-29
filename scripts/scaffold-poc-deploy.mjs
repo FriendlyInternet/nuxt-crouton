@@ -31,7 +31,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 // #4142: the stagingUrl must equal the host the wrangler `env.staging` route binds — the
-// CLI writes `<name>.<zone>` for a `--poc`, older apps (crate/gallery) use `<name>-staging.<zone>`.
+// CLI writes `<name>.<zone>` for a `--poc`, older apps (gallery) use `<name>-staging.<zone>`.
 // Order: the env.staging route → an existing non-empty stagingUrl → the `<name>.pmcp.dev` default.
 export function resolveStagingUrl(name, wranglerText, prev = {}) {
   const stagingIdx = wranglerText ? wranglerText.search(/"staging"\s*:/) : -1

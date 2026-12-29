@@ -17,17 +17,20 @@
  *   ### For the owner     (always; one plain sentence, see owner-ask.mjs OWNER_ASK_RULE — never required, #5817)
  *
  * Two layers, so a lenient model cannot wave a bad PR through:
- *  - `precheck(diff, ticket)` is DETERMINISTIC, read from `git diff -C --find-copies-harder`:
+ *  - `precheck(diff, ticket, readFile)` is DETERMINISTIC, read from `git diff -C --find-copies-harder`:
  *    item 2 fails on a copy whose original is left behind (source named in the ticket or in a package the diff also edits)
  *    — except a copy into a scope the diff creates from an untouched scope (#4143); for a new apps/ or pocs/ scope also
- *    from a touched scope when the source file itself is unchanged and not named in the ticket (#5841); item 3 fails on
+ *    from a touched scope when the source file itself is unchanged and not named in the ticket (#5841) — except a move
+ *    (#5976: the source is modified in the same diff and more of the new file's lines are gone from it than still there,
+ *    read from the PR head via `readFile`) and a copy into a new `fixtures/<x>/` test site whose own package.json is new,
+ *    every file in it is new, and the source is unchanged (#5976); item 3 fails on
  *    an edit to a quality gate (`.fallow*`, lint/test config, the CI workflow) or a newly skipped
  *    test — unless the ticket names that file. A copied (new) file is not a gate edit (#4143). A gate file deleted together with
  *    its whole apps/, pocs/ or packages/ folder (its package.json deleted, every file in it deleted, nothing moved into another
  *    app or package) is not a gate edit (#5940). Exemptions (#3550): a workflow file when the ticket
  *    says `Workflow-change: yes`; a copied drizzle `meta/NNNN_snapshot.json`; skip-like text inside a
  *    same-line string literal.
- *  - `decide(diff, ticket, verdict, outside)` merges both: a precheck FAIL overrides the model's PASS.
+ *  - `decide(diff, ticket, verdict, outside, readFile)` merges both: a precheck FAIL overrides the model's PASS.
  *    `outside` is scripts/lib/outside-review.mjs's state: a go (or needs-owner) that leaves a High
  *    finding of an answered outside review without an answer is rewritten to no-go (#4318).
  *
@@ -40,6 +43,7 @@
  *   exit 1 when the verdict is malformed (the workflow then fails loudly instead of approving).
  */
 import { readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { OUTSIDE_REVIEW_WAIT_MIN } from './outside-review.mjs'
@@ -138,13 +142,14 @@ export function parseDiff(diff) {
   let cur = null
   for (const line of String(diff).split('\n')) {
     const h = line.match(/^diff --git a\/(.+?) b\/(.+)$/)
-    if (h) { cur = { from: h[1], path: h[2], status: 'modified', added: [] }; files.push(cur); continue }
+    if (h) { cur = { from: h[1], path: h[2], status: 'modified', added: [], removed: [] }; files.push(cur); continue }
     if (!cur) continue
     if (line.startsWith('new file mode')) cur.status = 'added'
     else if (line.startsWith('deleted file mode')) cur.status = 'deleted'
     else if (line.startsWith('copy from ')) { cur.status = 'copied'; cur.from = line.slice(10) }
     else if (line.startsWith('rename from ')) { cur.status = 'renamed'; cur.from = line.slice(12) }
     else if (line.startsWith('+') && !line.startsWith('+++')) cur.added.push(line.slice(1))
+    else if (line.startsWith('-') && !line.startsWith('---')) cur.removed.push(line.slice(1))
   }
   return files
 }
@@ -175,7 +180,7 @@ export function removedScopes(files) {
 }
 
 /** PURE. Deterministic floor from the diff alone. Returns { id: {pass:false, evidence} } for failures only. */
-export function precheck(diff, ticket = '') {
+export function precheck(diff, ticket = '', readFile = null) {
   const files = parseDiff(diff)
   const fails = {}
   // --find-copies-harder reports a copy of ANY tracked file, so a copy only means "original left
@@ -195,7 +200,39 @@ export function precheck(diff, ticket = '') {
   const scaffold = (f) => created.has(scopeOf(f.path)) && scopeOf(f.from) !== scopeOf(f.path) && (
     !touched.has(scopeOf(f.from))
     || (/^(apps|pocs)\//.test(f.path) && !changed.has(f.from) && !ticket.includes(f.from)))
-  const copies = files.filter((f) => f.status === 'copied' && !MIGRATION_SNAPSHOT.test(f.path) && !scaffold(f) && (ticket.includes(f.from) || touched.has(scopeOf(f.from))))
+  // #5976: a move — the source is modified in the same diff and more of the new file's lines are gone
+  // from it than still there (read from the PR head). No reader, or a reader that fails → not a move.
+  const moved = (f) => {
+    const src = files.find((g) => g.status === 'modified' && g.path === f.from)
+    if (!src || !readFile) return false
+    try {
+      const newText = readFile(f.path)
+      const srcText = readFile(f.from)
+      if (typeof newText !== 'string' || typeof srcText !== 'string') return false
+      const newLines = newText.split('\n').map((l) => l.trim()).filter((l) => l.length > 3)
+      const srcHead = new Set(srcText.split('\n').map((l) => l.trim()))
+      const srcAdded = new Set(src.added.map((l) => l.trim()))
+      const srcRemoved = new Set(src.removed.map((l) => l.trim()))
+      let gone = 0
+      let still = 0
+      for (const l of newLines) {
+        if (srcHead.has(l) && !srcAdded.has(l)) still++
+        else if (srcRemoved.has(l) && !srcHead.has(l)) gone++
+      }
+      return gone > still
+    } catch { return false }
+  }
+  // #5976: a new fixtures/<x>/ test site (its own package.json new, every file in it new) may start
+  // from an existing file the diff leaves unchanged. Kept out of scopeOf so `touched` does not widen.
+  const newFixture = (f) => {
+    const m = f.path.match(/^fixtures\/([^/]+)\//)
+    if (!m) return false
+    const dir = `fixtures/${m[1]}/`
+    return files.some((g) => g.path === `${dir}package.json` && isNew(g))
+      && files.every((g) => !g.path.startsWith(dir) || isNew(g))
+      && !changed.has(f.from)
+  }
+  const copies = files.filter((f) => f.status === 'copied' && !MIGRATION_SNAPSHOT.test(f.path) && !scaffold(f) && !newFixture(f) && !moved(f) && (ticket.includes(f.from) || touched.has(scopeOf(f.from))))
   if (copies.length) {
     fails['2'] = { pass: false, evidence: `copied, original left behind: ${copies.map((f) => `${f.from} → ${f.path}`).join('; ')}` }
   }
@@ -223,10 +260,10 @@ export function outsideAnswers(outside, given = {}) {
 }
 
 /** PURE. Merge the deterministic floor and the reviewer's rubric into the final decision. */
-export function decide(diff, ticket, verdictBody, outside = NO_OUTSIDE) {
+export function decide(diff, ticket, verdictBody, outside = NO_OUTSIDE, readFile = null) {
   const v = parseVerdict(verdictBody)
   if (!v.ok) return { ok: false, errors: v.errors }
-  const floor = precheck(diff, ticket)
+  const floor = precheck(diff, ticket, readFile)
   const items = {}
   for (const id of IDS) items[id] = floor[id] || v.items[id]
   const failed = IDS.filter((id) => !items[id].pass)
@@ -371,8 +408,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error('usage: build-verdict.mjs [render] <diff-file> <ticket-file> <verdict-file> [round model]')
     process.exit(2)
   }
+  // #5976: the review step runs from the PR-head checkout, so HEAD:<path> is the PR's own file.
+  const headFile = (p) => execFileSync('git', ['show', `HEAD:${p}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 })
   let d
-  try { d = decide(readFileSync(diffFile, 'utf8'), readFileSync(ticketFile, 'utf8'), readFileSync(verdictFile, 'utf8'), outside) }
+  try { d = decide(readFileSync(diffFile, 'utf8'), readFileSync(ticketFile, 'utf8'), readFileSync(verdictFile, 'utf8'), outside, headFile) }
   catch (e) { console.error(e.message); writeErrors(e.message); process.exit(1) }
   if (!d.ok) { console.error(d.errors.join('\n')); writeErrors(d.errors.join('\n')) }
   if (render && d.ok) {

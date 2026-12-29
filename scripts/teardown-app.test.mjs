@@ -18,7 +18,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { detectAppKind, resolveScope, plannedEnvs, needsProdGuard, findAppHistory, executeTeardown, teardownVerdict } from './teardown-app.mjs'
+import { detectAppKind, resolveScope, plannedEnvs, needsProdGuard, findAppHistory, executeTeardown, teardownVerdict, inferredWarning } from './teardown-app.mjs'
 import { buildReport } from './teardown-report.mjs'
 import { parseJsonc } from './lib/wrangler-d1.mjs'
 
@@ -367,6 +367,96 @@ test('T13 (#5901): verify covers the bucket — a bucket that survives its delet
   assert.equal(out.results.find(r => r.type === 'bucket').status, 'not-deleted')
   assert.ok(cf.calls.includes('r2 bucket info trial-site-staging-blob'))
   assert.equal(teardownVerdict(out).exitCode, 1)
+})
+
+// ── #5989: a site the repo has never seen — guess its bucket, address and live sync ──────────
+test('T1 (#5989): a never-in-repo site\'s staging scope also guesses bucket, address and live sync', () => {
+  assert.deepEqual(resolveScope('meett', 'staging', null, 'unknown'), {
+    env: 'staging',
+    isProd: false,
+    worker: 'meett-staging',
+    d1: 'meett-staging-db',
+    kvTitle: 'meett-staging-kv',
+    kvId: null,
+    buckets: ['meett-staging-blob'],
+    routes: ['meett.pmcp.dev'],
+    collab: { worker: 'meett-collab-staging', d1: 'meett-collab-staging-db' },
+    guessed: true,
+  })
+})
+
+// guard (#5989 T2)
+test('T2 (#5989): kind poc/app without a config, or a config without buckets/routes, guesses nothing', () => {
+  const base = (worker) => ({ worker, d1: `${worker}-db`, kvTitle: `${worker}-kv`, kvId: null, buckets: [], routes: [], collab: null })
+  assert.deepEqual(resolveScope('canary', 'staging', null, 'poc'), { env: 'staging', isProd: false, ...base('canary') })
+  assert.deepEqual(resolveScope('bar', 'staging', null, 'app'), { env: 'staging', isProd: false, ...base('bar-staging') })
+  const r = resolveScope('foo', 'staging', { name: 'foo', env: { staging: {} } }, 'unknown')
+  assert.deepEqual(r, { env: 'staging', isProd: false, ...base('foo-staging') })
+  assert.equal('guessed' in r, false)
+})
+
+// guard (#5989 T3)
+test('T3 (#5989): the prod half of a never-in-repo site guesses nothing and keeps the prod guard', () => {
+  const r = resolveScope('meett', 'prod', null, 'unknown')
+  assert.deepEqual(r.buckets, [])
+  assert.deepEqual(r.routes, [])
+  assert.equal(r.collab, null)
+  assert.equal('guessed' in r, false)
+  assert.equal(needsProdGuard('unknown', 'both'), true)
+})
+
+const MEETT = resolveScope('meett', 'staging', null, 'unknown')
+const MEETT_CORE = ['worker:meett-staging', 'd1:meett-staging-db', 'kv:meett-staging-kv']
+const statusOf = (results, type, name) => results.find(r => r.type === type && r.name === name)?.status
+
+test('T5 (#5989): only Worker, D1 and KV exist → guessed bucket, live sync and address are "absent", exit 0', () => {
+  const cf = fakeCf({ exists: MEETT_CORE })
+  const out = executeTeardown([MEETT], { run: cf.run, log: silent, probe: () => 0, wait: noWait })
+  assert.equal(out.aborted, null)
+  assert.equal(statusOf(out.results, 'worker', 'meett-staging'), 'deleted')
+  assert.equal(statusOf(out.results, 'd1', 'meett-staging-db'), 'deleted')
+  assert.equal(statusOf(out.results, 'kv', 'meett-staging-kv'), 'deleted')
+  assert.equal(statusOf(out.results, 'bucket', 'meett-staging-blob'), 'absent')
+  assert.equal(statusOf(out.results, 'worker', 'meett-collab-staging'), 'absent')
+  assert.equal(statusOf(out.results, 'd1', 'meett-collab-staging-db'), 'absent')
+  assert.equal(statusOf(out.results, 'address', 'meett.pmcp.dev'), 'absent')
+  assert.equal(out.results.length, 7)
+  const v = teardownVerdict(out)
+  assert.equal(v.ok, true)
+  assert.equal(v.exitCode, 0)
+})
+
+test('T6 (#5989): a guessed address serving before and gone after is deleted; still serving is left with a warning', () => {
+  let n = 0
+  const once = executeTeardown([MEETT], { run: fakeCf({ exists: MEETT_CORE }).run, log: silent, probe: () => (n++ === 0 ? 200 : 0), wait: noWait })
+  assert.equal(statusOf(once.results, 'address', 'meett.pmcp.dev'), 'deleted')
+
+  const always = executeTeardown([MEETT], { run: fakeCf({ exists: MEETT_CORE }).run, log: silent, probe: () => 200, wait: noWait })
+  const addr = always.results.find(r => r.type === 'address')
+  assert.equal(addr.status, 'left')
+  assert.match(addr.reason, /may belong to another site/)
+  assert.equal(teardownVerdict(always).exitCode, 1)
+})
+
+test('T7 (#5989): nothing exists under any guessed name → every part absent, verdict fails', () => {
+  const out = executeTeardown([MEETT], { run: fakeCf({ exists: [] }).run, log: silent, probe: () => 0, wait: noWait })
+  assert.equal(out.results.length, 7)
+  assert.ok(out.results.every(r => r.status === 'absent'), JSON.stringify(out.results))
+  const v = teardownVerdict(out)
+  assert.equal(v.nothingFound, true)
+  assert.equal(v.exitCode, 1)
+})
+
+test('T8 (#5989): the warning says which parts are tried and which are not looked for; never "still reports success"', () => {
+  const guessed = inferredWarning([MEETT]).join('\n')
+  assert.match(guessed, /meett-staging-blob/)
+  assert.match(guessed, /meett\.pmcp\.dev/)
+  assert.match(guessed, /meett-collab-staging \+ meett-collab-staging-db/)
+  assert.match(guessed, /also tried under their usual names/)
+  assert.match(guessed, /fails \(exit 1\)/)
+  const prod = inferredWarning([resolveScope('meett', 'prod', null, 'unknown')]).join('\n')
+  assert.match(prod, /NOT looked for/)
+  for (const text of [guessed, prod]) assert.doesNotMatch(text, /still reports success/)
 })
 
 test('#5901: everything deleted and the address gone → verdict ok, exit 0', () => {

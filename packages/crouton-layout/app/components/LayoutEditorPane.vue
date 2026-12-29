@@ -20,7 +20,8 @@
  * A leaf that is a button, or whose `minWidth` is wider than its button, is `collapsible` at its
  * button's measured width: dragging a line past halfway folds the block into its button, and
  * dragging back opens it (saved through `editor.resize(path, sizes, as)` → `resizeRow`). A
- * buttons-only sub-split is held at its measured width. The row is drawn at `drawnRowSizes`:
+ * buttons-only sub-split is held at its measured width; its leaves are drawn side by side in that
+ * panel (`editorButtonItems`), the way the page draws them (#5912). The row is drawn at `drawnRowSizes`:
  * each button its own width, every pane at least its smallest width. Only a stacked row with a
  * button, a row of only buttons, and a vertical split with a direct buttons-only child skip the
  * splitter for `CroutonLayoutEditorButtonSplit` (no handle there).
@@ -36,8 +37,9 @@ import type { LayoutNode } from '@fyit/crouton-core/app/types/layout'
 import { hasButtonAt, isLeafButton, isLeafCollapsed, isSubtreeButtons } from '../utils/layout-responsive'
 import LayoutEditorButtonPane from './LayoutEditorButtonPane.vue'
 import LayoutEditorButtonSplit from './LayoutEditorButtonSplit.vue'
+import LayoutEditorPaneItems from './LayoutEditorPaneItems.vue'
 import { deriveSizing, minWidthResolver, panelMinSizePct, splitStacks } from '../utils/layout-viability'
-import { drawnRowSizes, editorHandleClass, editorRowItems, editorSplitterItems } from '../utils/layout-splitter-items'
+import { drawnRowSizes, editorButtonItems, editorHandleClass, editorRowItems, editorSplitterItems } from '../utils/layout-splitter-items'
 import { LAYOUT_EDIT_KEY, pathKey, type LayoutEditApi } from '../composables/useCroutonLayoutEdit'
 import { LAYOUT_GROUPS_KEY, groupColor } from '../utils/layout-groups'
 import { useSplitterFollow, splitterSameSizes } from '../composables/useSplitterFollow'
@@ -64,6 +66,8 @@ const safeConfig = computed<Record<string, unknown>>(() =>
 )
 const def = computed(() => (props.node.type === 'leaf' ? getBlock(props.node.blockId) : undefined))
 const selected = computed(() => editor.selectedPath.value === pathKey(props.path))
+/** The selection ring: strong when selected, faint otherwise. */
+const ringClass = computed(() => (selected.value ? 'ring-2 ring-primary ring-inset' : 'ring-1 ring-default/60 ring-inset'))
 
 // What the shown width folds / draws as a button (#5628, #5735): pane id or block id.
 const cSet = computed(() => new Set(editor.folded?.value ?? []))
@@ -119,6 +123,11 @@ const stackedHug = computed<boolean[]>(() =>
   props.node.type === 'split' ? props.node.children.map(c => deriveSizing(c, blocks.value).height === 'hug') : [],
 )
 
+/** A stacked child: full width; the 288px floor unless it is Fit. */
+function stackCellClass(i: number): string {
+  return stackedHug.value[i] ? 'w-full shrink-0' : 'w-full shrink-0 min-h-72'
+}
+
 // ---- Buttons in a row (#5795) ----------------------------------------------
 /** Before a button is measured, it is taken as this wide (px). */
 const BUTTON_START_PX = 100
@@ -147,7 +156,16 @@ useResizeObserver(measureEls, (entries) => {
 /** The pane slot's wrapper: a child shown as buttons is measured at its own width (`w-max`). */
 function measureAttrs(i: number): Record<string, string | number> {
   if (!childButtons.value[i]) return { 'data-index': i, 'class': 'h-full w-full' }
-  return { 'data-index': i, 'data-testid': 'editor-button-measure', 'class': 'h-full w-max' }
+  // A buttons-only sub-split's leaves sit side by side in it (#5912), so it measures a + gap + b.
+  const cls = fixed.value[i] ? 'flex h-full w-max gap-(--ui-layout-gap)' : 'h-full w-max'
+  return { 'data-index': i, 'data-testid': 'editor-button-measure', 'class': cls }
+}
+
+/** What a splitter panel draws (#5912): a buttons-only sub-split's leaves, else the child itself. */
+function paneItems(i: number): { node: LayoutNode, path: number[] }[] {
+  if (props.node.type !== 'split') return []
+  const child = props.node.children[i]!
+  return fixed.value[i] ? editorButtonItems(child, [...props.path, i]) : [{ node: child, path: [...props.path, i] }]
 }
 
 /** Per child: its button width in percent of the row (what the panels share). */
@@ -242,7 +260,7 @@ function onLayout(sizes: number[]) {
     :data-path="path.join('.')"
     :data-block-id="node.blockId"
     class="group/pane relative h-full w-full"
-    :class="selected ? 'ring-2 ring-primary ring-inset' : 'ring-1 ring-default/60 ring-inset'"
+    :class="ringClass"
     @click="editor.select(path)"
   >
     <!-- Preview (non-interactive so taps select the pane and drops win) -->
@@ -324,8 +342,7 @@ function onLayout(sizes: number[]) {
       <div
         v-for="(child, i) in node.children"
         :key="i"
-        class="w-full shrink-0"
-        :class="{ 'min-h-72': !stackedHug[i] }"
+        :class="stackCellClass(i)"
       >
         <CroutonLayoutEditorPane
           :node="child"
@@ -351,10 +368,8 @@ function onLayout(sizes: number[]) {
           :ref="el => setMeasure(index, el)"
           v-bind="measureAttrs(index)"
         >
-          <CroutonLayoutEditorPane
-            :node="node.children[index]!"
-            :path="[...path, index]"
-          />
+          <!-- A buttons-only sub-split (#5912): its leaves side by side in this panel, as on the page -->
+          <LayoutEditorPaneItems :items="paneItems(index)" />
         </div>
       </template>
     </USplitter>

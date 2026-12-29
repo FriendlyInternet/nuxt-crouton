@@ -19,7 +19,9 @@
 //   issue: owner `/fresh-branch` on an `epic` → fresh-branch (#3881) · /close-epic → close-epic · slash/rocket command → dispatch · quiz-shaped owner reply
 //          (`1B 2A 3C`, `2 code`) → quiz-reply (before test-card/resume, so a quiz answer never
 //          resumes, approves or re-plans anything; #3715) · `ok`/`not ok:` on a
-//          status:to-test or status:failed card → test-card (beats resume: that `ok` answers the card; #5067) ·
+//          status:to-test or status:failed card → test-card (#5067), unless the owner wrote it and
+//          `issue.questionNewer` says an open worker/ticket-rewrite question is newer than the card, in which
+//          case the record route below answers that question first and the card stays open (#5977) ·
 //          a non-owner's reply on a status:blocked issue → none (owner = login, scripts/lib/owner.mjs, #4168) ·
 //          a reply on a held question that carries a reply record (#4145): readReply() decides once —
 //          owner `ok: <reason>` / approval on a twice-rejected plan → approve-plan / plan-needs-reason,
@@ -116,6 +118,12 @@ function isTestCardReply({ collab, labels, body }) {
   return Boolean(collab && awaiting && parseTestReply(body).result)
 }
 
+/** A reply to a test card (#5067); an open question newer than the card gets the owner's reply first and the card stays open (#5977). */
+function routeTestCard(args, labels) {
+  const newer = args.owner && args.issue.questionNewer ? routeRecord({ ...args, labels }) : null
+  return newer || args.out('test-card', 'a reply to a test card')
+}
+
 /** Routing for a comment on a plain issue. */
 function routeIssue(args) {
   const { body, owner, collab, issue, out } = args
@@ -126,9 +134,7 @@ function routeIssue(args) {
     // owner-quiz-run.mjs reply() also checks the login is the pipeline owner; no quiz on the issue → it logs and exits.
     return owner ? out('quiz-reply', 'a reply to an owner quiz') : out('none', 'quiz-shaped reply from a non-owner')
   }
-  if (isTestCardReply({ collab, labels, body })) {
-    return out('test-card', 'a reply to a test card')
-  }
+  if (isTestCardReply({ collab, labels, body })) return routeTestCard(args, labels)
   // Only the owner's reply answers a held question (#4168): anyone else's `ok` resumes nothing.
   if (out.blocked && !owner) return out('none', "only the owner's reply counts on a held question")
   const recorded = routeRecord({ ...args, labels })
@@ -157,7 +163,9 @@ function routePrApproval({ owner, collab, pr, out }) {
 /**
  * @param {object} input
  * @param {{body:string, authorAssociation?:string, userType?:string, performedViaGithubApp?:string|null, appSlug?:string|null, userLogin?:string}} input.comment
- * @param {{number:number, isPr:boolean, labels?:string[]}} input.issue
+ * @param {{number:number, isPr:boolean, labels?:string[], body?:string, planHeld?:boolean, questionNewer?:boolean}} input.issue
+ *   `planHeld` and `questionNewer` come from plan-held.mjs holdFacts; `questionNewer` (#5977) — an open
+ *   worker/ticket-rewrite question is newer than the test card — lets the owner's reply answer it before the card.
  * @param {{headRef:string, baseRef:string, draft:boolean, state:string, sourceIssue?:{number:number, labels:string[]}|null}} [input.pr]  required when issue.isPr
  * @param {string} [input.owner]  the owner's login (`vars.PIPELINE_OWNER`); empty → `pmcp` (#4168)
  * @param {object|null} [input.record]  the issue's open reply record (reply-record.mjs openRecord), or null

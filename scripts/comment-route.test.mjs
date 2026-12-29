@@ -501,3 +501,45 @@ test('#5038 T2 #2604 replay: no-PR action question + owner ok → resume with an
   const note = chat('claim', '🪪 claimed by chat 1be68d')
   assert.equal(routeComment({ comment: note, issue: held, record, owner: 'pmcp' }).starts, undefined)
 })
+
+// ── #5977: an open question newer than the test card gets the owner's reply first ───────────────────────────
+// The #5711 shape on 27 Dec: epic awaiting its test (card 13:06), then a ticket rewrite's question (17:33), then the owner's `ok` (18:21).
+const E5711 = { number: 5711, isPr: false, labels: ['epic', 'status:to-test', 'status:blocked'], body: '## Hypothesis\nepic' }
+const TR5711 = { kind: 'ticket-revise-question', tickets: [5911], subject: '5911', question: 'q', accepts: ['ok', 'other'], starts: { ok: 'answer-ticket-revise', other: 'answer-ticket-revise' } }
+const r5711 = (comment, { questionNewer = true, record = TR5711 } = {}) =>
+  routeComment({ comment, issue: { ...E5711, questionNewer }, record, owner: 'pmcp' })
+
+// covers: T1
+test('#5977 T1 replay of #5711: the owner\'s ok after a newer ticket rewrite question resumes with answer-ticket-revise', () => {
+  assert.deepEqual(pick(r5711(c('ok', 'COLLABORATOR', 'User', 'pmcp'))), { kind: 'resume', starts: 'answer-ticket-revise' })
+})
+
+// covers: T2
+test('#5977 T2 the questionNewer flag decides: true → resume, false or missing → test-card', () => {
+  const ok = c('ok', 'COLLABORATOR', 'User', 'pmcp')
+  assert.deepEqual(pick(r5711(ok, { questionNewer: true })), { kind: 'resume', starts: 'answer-ticket-revise' })
+  assert.equal(kind({ comment: ok, issue: { ...E5711, questionNewer: false }, record: TR5711, owner: 'pmcp' }), 'test-card')
+  assert.equal(kind({ comment: ok, issue: E5711, record: TR5711, owner: 'pmcp' }), 'test-card', 'no flag → the card, as in #5067')
+})
+
+// covers: T3
+test('#5977 T3 only the owner\'s reply goes to the newer question; another collaborator\'s ok answers the card', () => {
+  assert.equal(r5711(c('ok', 'COLLABORATOR', 'User', 'pmcp')).kind, 'resume')
+  assert.equal(r5711(c('ok', 'COLLABORATOR', 'User', 'someone-else')).kind, 'test-card')
+})
+
+// covers: T4
+test('#5977 T4 not ok: also answers the newer question; a newer worker question resumes with answer-worker', () => {
+  assert.deepEqual(pick(r5711(c('not ok: use the other file', 'COLLABORATOR', 'User', 'pmcp'))), { kind: 'resume', starts: 'answer-ticket-revise' })
+  const WQ = { kind: 'worker-question', question: 'A or B?', accepts: ['other'], starts: { other: 'answer-worker' } }
+  const owned = { ...E5711, body: '<!-- pipeline: epic=5711 -->\nx', questionNewer: true }
+  assert.deepEqual(pick(routeComment({ comment: c('ok', 'COLLABORATOR', 'User', 'pmcp'), issue: owned, record: WQ, owner: 'pmcp' })), { kind: 'resume', starts: 'answer-worker' })
+})
+
+// covers: T5
+test('#5977 T5 a typed ok resumes; an ok relayed by a chat without "owner answer" falls back to the card, never none', () => {
+  assert.equal(r5711(c('ok', 'COLLABORATOR', 'User', 'pmcp')).kind, 'resume')
+  const relayed = r5711(chat('status', 'ok'))
+  assert.equal(relayed.kind, 'test-card')
+  assert.notEqual(relayed.kind, 'none')
+})

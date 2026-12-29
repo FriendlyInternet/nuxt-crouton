@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { resolve } from 'node:path'
-import { appDir, cleanupPageSsr, renderPage as render, visible } from './helpers/page-ssr'
+import { appDir, cleanupPageSsr, mapNode, renderPage as render, visible } from './helpers/page-ssr'
 
 // Server-renders the REAL pages/map.vue (#5960: the map moved out of the All apps tabs onto its own page)
 // with the REAL components/dashboard/* components, through the same stubs and fixtures as the apps page
@@ -33,7 +33,8 @@ describe('map page server render', () => {
     expect(html).toMatch(/<button type="button" class="[^"]*h-full overflow-hidden[^"]*"><span class="block text-xs text-muted">#702</)
     expect(html).not.toContain('href="https://gh/702"')
     expect(html).toMatch(/Map waiting ticket.*Waits on #701.*draft PR #802/)
-    expect(html).toMatch(/Map blocker ticket.*Working.*mint.*crouton-flow.*red check/)
+    // #5994: the red check comes right after the status, the area last (a crowded card cuts from the end).
+    expect(html).toMatch(/Map blocker ticket.*Working.*red check.*mint.*crouton-flow/)
     expect(html).not.toContain('Map parked')
     expect(html).not.toContain('Map other issue')
     expect(html).toContain('1 parked epic and 1 parked ticket are not shown. 1 other issue is not shown.')
@@ -64,6 +65,22 @@ describe('map page server render', () => {
     const html = visible(await renderPage())
     expect(html).toMatch(/<node data-id="h-none" data-type="mapHeading" data-parent data-locked="true">/)
     expect(html).toMatch(/<span class="text-sm font-semibold text-muted">None<\/span><span class="text-sm text-muted"> · 1 epic, 2 tickets<\/span>/)
+  })
+
+  // covers: T2 (#5994) — each badge means one thing; "Blocked" is gone
+  it('Map tab: "On hold" for a held node with no card, "Waits on you" for a card, "To test" wins on an epic', async () => {
+    const nodes = [
+      mapNode({ number: 800, title: 'Held epic', kind: 'epic', labels: { toTest: true }, cards: ['c-800'] }),
+      mapNode({ number: 801, title: 'Held ticket', parent: 800, labels: { blocked: true } }),
+      mapNode({ number: 802, title: 'Asking ticket', parent: 800, labels: { blocked: true }, cards: ['c-802'], blockedBy: [801] })
+    ]
+    const html = visible(await renderPage({ '/api/status/map': { data: { updatedAt: '2026-12-25T10:00:00Z', nodes }, error: null } }))
+    expect(html).not.toContain('Blocked')
+    expect(html).toMatch(/Held ticket.*data-color="neutral" data-variant="subtle">On hold</)
+    expect(html).toMatch(/Asking ticket.*data-color="warning" data-variant="subtle">Waits on you<.*data-color="neutral" data-variant="outline">Waits on #801</)
+    const epicBox = html.slice(html.indexOf('data-id="800"'), html.indexOf('data-id="801"'))
+    expect(epicBox).toContain('To test')
+    expect(epicBox).not.toContain('Waits on you')
   })
 
   // covers: T2 (#5790) — the map's line of the loading/empty case

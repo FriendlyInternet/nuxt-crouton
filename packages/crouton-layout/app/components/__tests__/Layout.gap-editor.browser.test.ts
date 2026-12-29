@@ -7,12 +7,16 @@
  *    through the probe). At a box of 1040 + 2·gap − 1 there is no field and « Aperçu » draws
  *    the panes stacked; at 1040 + 2·gap the field is there and « Aperçu » draws them side by
  *    side. Opening the box at each width saves nothing (no emit after 2 s).
- *  - T14 the editor matches « Aperçu » at 356 px for stacked columns and buttons: (a) `a | b | cal`
- *    with `a` and `b` buttons (a run of two buttons above « Calendar »), (b) `cal | cal` stacked,
- *    (c) a vertical split over a row of two buttons. Every editor pane and button has
- *    « Aperçu »'s left and width (±1, relative to the frame); the first item is one gap inside
- *    the frame; neighbours in a column and buttons in a run are one gap apart; a button pane is
- *    as wide as its button; nothing is emitted.
+ *  - T14 the editor matches « Aperçu » for stacked columns and buttons (356 px unless named):
+ *    (a) `a | b | cal` with `a` and `b` buttons (a run of two buttons above « Calendar »),
+ *    (b) `cal | cal` stacked, and — buttons follow the page, #5912 — (c) `col(row(a, b), cal)`
+ *    and (d) `col(row(chart, cal), cal)` (buttons one under the other), (e) `row(col(a, b), cal)`
+ *    stacked and (f) the same at 1000 px (buttons side by side), (g) `col(row(a, row(b, chart)),
+ *    cal)` (three buttons one under the other). Every editor pane and button has « Aperçu »'s
+ *    left and width, and every button its offset from the first button (±1, relative to the
+ *    frame); the first item is one gap inside the frame; neighbours in a column are one gap apart;
+ *    the buttons sit in the case's `line` (row or column, one gap apart) in both views; a button
+ *    pane is as wide as its button; nothing is emitted.
  *
  * LIVE harness (`./live/harness.ts`): the real `Layout.vue` → real `LayoutEditorPane` → Nuxt UI
  * `USplitter`, the real settings sheet, and « Aperçu » through the real
@@ -150,19 +154,27 @@ describe('T13 — « Largeur » follows the layout gap (#5851)', () => {
 
 const GAP = 12
 const PHONE = 356
+const WIDE = 1000
 /** `a` and `b` (paths in `paths`) shown as buttons at the phone's edit width (479). */
 const asButtons = (t: LayoutTree, ...paths: number[][]) => paths.reduce((acc, p) => setShownAs(acc, p, 479, 'button'), t)
+/** Shown as buttons at the base width (960, `WIDTH_BASE`): an edit there counts at every width. */
+const asButtonsWide = (t: LayoutTree, ...paths: number[][]) => paths.reduce((acc, p) => setShownAs(acc, p, 960, 'button'), t)
 
 /**
- * `sameButtons`: how many buttons « Aperçu » places like the editor. In (c) « Aperçu » (and the
- * published page) draws the row of buttons as one button under the other, the editor as a row —
- * a difference that predates the gap (main draws it the same way, #5912); only the first button
- * is compared there, and the editor's own run is checked for one gap.
+ * Every button is compared with « Aperçu » (#5912): left, width and offset from the first button.
+ * `line` says whether the buttons sit in a row or a column, one gap apart — checked in the editor
+ * and in « Aperçu ». `box` is the column width (default `PHONE`; a wide box is 960 or wider, so
+ * the frame is drawn unscaled); `paneBelow` (default true) says the buttons sit above the pane.
  */
-const CASES: { name: string, tree: () => LayoutTree, panes: number, buttons: number, sameButtons: number }[] = [
-  { name: '(a) a | b | cal, a and b buttons: a run of two buttons above « Calendar »', tree: () => asButtons(tree(row(leaf('a'), leaf('b'), leaf('cal'))), [0], [1]), panes: 1, buttons: 2, sameButtons: 2 },
-  { name: '(b) cal | cal: stacked, no buttons', tree: () => tree(row(leaf('cal'), leaf('cal'))), panes: 2, buttons: 0, sameButtons: 0 },
-  { name: '(c) a vertical split over a row of two buttons', tree: () => asButtons(tree(col(row(leaf('a'), leaf('b')), leaf('cal'))), [0, 0], [0, 1]), panes: 1, buttons: 2, sameButtons: 1 },
+interface Case { name: string, tree: () => LayoutTree, panes: number, buttons: number, line?: 'row' | 'column', box?: number, paneBelow?: boolean }
+const CASES: Case[] = [
+  { name: '(a) a | b | cal, a and b buttons: a run of two buttons above « Calendar »', tree: () => asButtons(tree(row(leaf('a'), leaf('b'), leaf('cal'))), [0], [1]), panes: 1, buttons: 2, line: 'row' },
+  { name: '(b) cal | cal: stacked, no buttons', tree: () => tree(row(leaf('cal'), leaf('cal'))), panes: 2, buttons: 0 },
+  { name: '(c) a vertical split over a row of two buttons', tree: () => asButtons(tree(col(row(leaf('a'), leaf('b')), leaf('cal'))), [0, 0], [0, 1]), panes: 1, buttons: 2, line: 'column' },
+  { name: '(d) a vertical split over a stacked row of two buttons', tree: () => asButtons(tree(col(row(leaf('chart'), leaf('cal')), leaf('cal'))), [0, 0], [0, 1]), panes: 1, buttons: 2, line: 'column' },
+  { name: '(e) a stacked row of a column of two buttons and « Calendar »', tree: () => asButtons(tree(row(col(leaf('a'), leaf('b')), leaf('cal'))), [0, 0], [0, 1]), panes: 1, buttons: 2, line: 'row' },
+  { name: '(f) a wide row of a column of two buttons and « Calendar »', tree: () => asButtonsWide(tree(row(col(leaf('a'), leaf('b')), leaf('cal'))), [0, 0], [0, 1]), panes: 1, buttons: 2, line: 'row', box: WIDE, paneBelow: false },
+  { name: '(g) a vertical split over a row of a button and a row of two buttons', tree: () => asButtons(tree(col(row(leaf('a'), row(leaf('b'), leaf('chart'))), leaf('cal'))), [0, 0], [0, 1, 0], [0, 1, 1]), panes: 1, buttons: 3, line: 'column' },
 ]
 
 const near = (a: number, b: number, what: string) => expect(Math.abs(a - b), what).toBeLessThanOrEqual(1)
@@ -179,9 +191,23 @@ function expectPanesOneGapApart(panes: R[]) {
   for (let i = 1; i < panes.length; i++) near(panes[i]!.y - (panes[i - 1]!.y + panes[i - 1]!.h), GAP, `pane ${i} below pane ${i - 1}`)
 }
 
-/** Buttons in a run are one gap apart; each button pane is as wide as its button. */
-function expectButtonRun(ed: Drawn) {
-  for (let i = 1; i < ed.buttons.length; i++) near(ed.buttons[i]!.x - (ed.buttons[i - 1]!.x + ed.buttons[i - 1]!.w), GAP, `button ${i} after button ${i - 1}`)
+/** Buttons one gap apart, in a row (each one gap right of the last) or a column (same left, one gap below). */
+function expectButtonLine(d: Drawn, line: 'row' | 'column' | undefined, view: string) {
+  for (let i = 1; i < d.buttons.length; i++) {
+    const a = d.buttons[i - 1]!
+    const b = d.buttons[i]!
+    if (line === 'column') {
+      near(b.x, a.x, `${view}: button ${i} under button ${i - 1}, same left`)
+      near(b.y - (a.y + a.h), GAP, `${view}: button ${i} one gap below button ${i - 1}`)
+    }
+    else {
+      near(b.x - (a.x + a.w), GAP, `${view}: button ${i} after button ${i - 1}`)
+    }
+  }
+}
+
+/** Each button pane is as wide as its button. */
+function expectButtonPanes(ed: Drawn) {
   ed.buttonPanes.forEach((bp, i) => near(bp.w, ed.buttons[i]!.w, `button pane ${i} as wide as its button`))
 }
 
@@ -192,37 +218,41 @@ function expectPaneBelowButtons(ed: Drawn) {
   near(ed.panes[0]!.y - runBottom, GAP, 'pane below the buttons')
 }
 
-/** « Aperçu » places the panes and the first `sameButtons` buttons like the editor. */
-function expectSamePlaces(ed: Drawn, pv: Drawn, sameButtons: number) {
+/** « Aperçu » places the panes and every button like the editor (left, width, offset from the first button). */
+function expectSamePlaces(ed: Drawn, pv: Drawn) {
   pv.panes.forEach((p, i) => {
     near(ed.panes[i]!.x, p.x, `pane ${i} left`)
     near(ed.panes[i]!.w, p.w, `pane ${i} width`)
   })
-  pv.buttons.slice(0, sameButtons).forEach((b, i) => {
+  pv.buttons.forEach((b, i) => {
     near(ed.buttons[i]!.x, b.x, `button ${i} left`)
     near(ed.buttons[i]!.w, b.w, `button ${i} width`)
+    near(ed.buttons[i]!.y - ed.buttons[0]!.y, b.y - pv.buttons[0]!.y, `button ${i} offset from the first button`)
   })
 }
 
 describe('T14 — the page editor matches « Aperçu » for stacked columns and buttons (#5851)', () => {
   for (const c of CASES) {
     it(`${c.name}: same left and width, one gap at the edge and between`, async () => {
-      const { ctx, page } = await start(c.tree(), PHONE)
+      const box = c.box ?? PHONE
+      const { ctx, page } = await start(c.tree(), box)
       try {
         const ed = await drawnIn(page, false)
-        expect(ed.frame.w).toBe(PHONE)
+        expect(ed.frame.w).toBe(box)
         expect(ed.panes).toHaveLength(c.panes)
         expect(ed.buttons).toHaveLength(c.buttons)
         expectEdgeSpace(ed)
         expectPanesOneGapApart(ed.panes)
-        expectButtonRun(ed)
-        expectPaneBelowButtons(ed)
+        expectButtonLine(ed, c.line, 'editor')
+        expectButtonPanes(ed)
+        if (c.paneBelow ?? true) expectPaneBelowButtons(ed)
 
         await togglePreview(page)
         const pv = await drawnIn(page, true)
         expect(pv.panes).toHaveLength(c.panes)
         expect(pv.buttons).toHaveLength(c.buttons)
-        expectSamePlaces(ed, pv, c.sameButtons)
+        expectButtonLine(pv, c.line, '« Aperçu »')
+        expectSamePlaces(ed, pv)
         expect(await emitted(page)).toEqual([])
       }
       finally { await ctx.close() }

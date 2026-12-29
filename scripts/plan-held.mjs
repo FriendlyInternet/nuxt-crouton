@@ -19,7 +19,7 @@
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { isRejectedTwice } from './plan-hold.mjs'
-import { openRecordAt } from './lib/reply-record.mjs'
+import { openRecordAt, questionNewer } from './lib/reply-record.mjs'
 import { parseOverride, decisionLine, appendDecision } from './lib/decision-line.mjs'
 import { handoffGuard as defaultHandoffGuard } from './handoff-exec.mjs'
 import { BOT, byBot, OVERRIDE as DECISION } from './lib/reviewed-plan.mjs'
@@ -87,18 +87,24 @@ const labelNames = (labels = []) => labels.map((l) => (typeof l === 'string' ? l
 /**
  * The route step's facts from one comments read (#4145): `planHeld` — held after two reviewer
  * rejections? — `record` — the open reply record (reply-record.mjs openRecord), or null — and
- * `recordComment` — the REST id of the comment carrying that record, or null (the receipt, #4207).
+ * `recordComment` — the REST id of the comment carrying that record, or null (the receipt, #4207) —
+ * and `questionNewer` — is an open worker/ticket-rewrite question newer than the test card? (#5977).
  * No API call unless the issue is a plain issue carrying `status:blocked`.
- * @returns {Promise<{planHeld: boolean, record: object|null, recordComment: number|null}>}
+ * @returns {Promise<{planHeld: boolean, record: object|null, recordComment: number|null, questionNewer: boolean}>}
  */
 export async function holdFacts({ github, repo, issue }) {
   const labels = labelNames(issue?.labels)
-  if (!issue || issue.pull_request || !labels.includes('status:blocked')) return { planHeld: false, record: null, recordComment: null }
+  if (!issue || issue.pull_request || !labels.includes('status:blocked')) return { planHeld: false, record: null, recordComment: null, questionNewer: false }
   const raw = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: issue.number, per_page: 100 })
   const comments = raw.map((c) => ({ body: c.body, userType: c.user && c.user.type, userLogin: c.user && c.user.login }))
   // `comments` is `raw.map(...)`, one per raw comment, so `hit.index` lines up with `raw`.
   const hit = openRecordAt({ comments, labels, owner: process.env.OWNER_LOGIN })
-  return { planHeld: isRejectedTwice({ comments, labels }), record: hit ? hit.record : null, recordComment: hit ? raw[hit.index].id ?? null : null }
+  return {
+    planHeld: isRejectedTwice({ comments, labels }),
+    record: hit ? hit.record : null,
+    recordComment: hit ? raw[hit.index].id ?? null : null,
+    questionNewer: questionNewer({ comments, labels, owner: process.env.OWNER_LOGIN }),
+  }
 }
 
 /** The parent epic of a ticket: `epic=N` in the hidden marker, else the GitHub sub-issue parent (0 = none). */

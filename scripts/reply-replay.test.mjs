@@ -34,6 +34,10 @@ test('#4192 no known gaps are left, and every case names its reply login', () =>
   for (const [f, c] of cases) assert.equal(typeof c.reply.userLogin, 'string', f)
   assert.deepEqual(cases.filter(([, c]) => c.today !== c.want).map(([f]) => f), [])
   assert.equal(meaningToday(todayOutcome(cases.find(([f]) => f === '3982-6957996134.json')[1])), 'choice:A')
+  // covers: T8 (#5977) — the owner's ok after a newer ticket rewrite question answers that question, not the card
+  const c5711 = cases.find(([f]) => f === '5711-8127287156.json')[1]
+  assert.equal(meaningToday(todayOutcome(c5711)), 'answer-ticket-revise')
+  assert.deepEqual([c5711.today, c5711.want], ['answer-ticket-revise', 'answer-ticket-revise'])
   const nonOwner = cases.find(([f]) => f === '4036-non-owner-ok.json')[1]
   assert.equal(meaningToday(todayOutcome(nonOwner)), 'ignore')
 })
@@ -69,7 +73,9 @@ for (const file of files) {
       assert.ok(openRecord({ comments: withR.comments, labels: withR.labels }), 'the twin really carries an open record')
     }
     assert.equal(openRecord({ comments: twin(c, false).comments, labels: c.labels }), null, 'the record-less twin has none')
-    assert.deepEqual(todayOutcome(withR), todayOutcome(twin(c, false)))
+    // `starts` is the record's own signal (empty without one, #5977 added it to the outcome); what the reply does must match.
+    const did = ({ starts, ...rest }) => rest
+    assert.deepEqual(did(todayOutcome(withR)), did(todayOutcome(twin(c, false))))
   })
 }
 
