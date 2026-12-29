@@ -45,11 +45,16 @@ Once paired, the till needs nothing else on the box:
 - Everything is **managed online**: change the menu there, not on the till.
 - Helpers log in on the till with the **event's PIN**. Nobody can create an
   account on the till (sign-up is invite-only), and no account, password or team
-  member is ever sent to it.
+  member is ever sent to it. Opening the till's address shows the current
+  event's name-and-PIN form; **Volgende helper** hands over to the next helper.
+  With no current event (or before the first pull) it says so and checks again
+  every few seconds.
 
 The installer switches this on in the service unit (`CROUTON_SALES_CLOUD_SYNC`,
 `CROUTON_SALES_CLOUD_SYNC_URL` from the `FANFARE_API_URL` in `device.env`, and
-`NUXT_PUBLIC_CROUTON_AUTH_SIGNUP=invite`). A value you add by hand in
+`NUXT_PUBLIC_CROUTON_AUTH_SIGNUP=invite`, and
+`NUXT_PUBLIC_CROUTON_AUTH_UI_REDIRECTS_UNAUTHENTICATED=/` so a signed-out page
+goes to the till screen, not the account login). A value you add by hand in
 `/etc/fanfare/fanfare.env` wins over the unit's.
 
 ### Preview without touching anything

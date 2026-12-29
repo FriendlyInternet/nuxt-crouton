@@ -3,7 +3,9 @@
 // installer sets up a real box: its env comes from `install.sh --dry-run`'s
 // systemd unit plus a device.env written from a real pairing claim. Then it
 // must pair and sync with the online copy (menu, PIN, orders online and
-// offline, no sign-up, live price, no accounts).
+// offline, no sign-up, live price, no accounts), and its address must show the
+// till screen while the online copy still sends `/` to the login (g10, #5964).
+// g11 (opt-in, VENUE_SHOTS_DIR set) photographs the till screens.
 //
 // Node built-ins only (scripts/bare-node-imports.test.mjs): `@libsql/client` is
 // loaded from the copied bundle. The pure helpers are tested in
@@ -71,12 +73,34 @@ export function installerDeviceEnvKeys(installShText) {
   return keys
 }
 
-const PI_ONLY_KEY = /^(?:CROUTON_SALES_|FANFARE_)|^NUXT_PUBLIC_CROUTON_AUTH_SIGNUP$/
+const PI_ONLY_KEY = /^(?:CROUTON_SALES_|FANFARE_)|^NUXT_PUBLIC_CROUTON_AUTH_(?:SIGNUP|UI_REDIRECTS_UNAUTHENTICATED)$/
 
 /** A copy of `base` without any of the Pi's variables. */
 export function cleanEnv(base) {
   return Object.fromEntries(Object.entries(base ?? {}).filter(([k]) => !PI_ONLY_KEY.test(k)))
 }
+
+/**
+ * What is wrong with the start pages (#5964), one string per broken rule; [] when all is well.
+ * `root`/`admin` are `{ status, location }`, each `till` is `{ status, json }`.
+ */
+export function startPageProblems({ slug, pi, online }) {
+  const want = { teamSlug: slug, eventSlug: 'two-copies' }
+  const rules = [
+    ['Pi /', pi.root, a => a.status === 200, '200'],
+    ['Pi till', pi.till, a => a.status === 200 && sameJson(a.json, want), `200 ${JSON.stringify(want)}`],
+    ['Pi signed-out admin', pi.admin, isTillRedirect, '302 → /?redirect=…'],
+    ['online /', online.root, isLoginRedirect, '302 → /auth/login'],
+    ['online till', online.till, a => a.status === 404, '404']
+  ]
+  return rules.filter(([, answer, ok]) => !ok(answer)).map(([what, answer, , wanted]) => `${what} answered ${describe(answer)} (want ${wanted})`)
+}
+
+/** Same keys and values (JSON order-insensitive for two flat objects). */
+const sameJson = (got, want) => JSON.stringify(Object.entries(got ?? {}).sort()) === JSON.stringify(Object.entries(want).sort())
+const isTillRedirect = a => a.status === 302 && (a.location ?? '').startsWith('/?redirect=') && !a.location.includes('/auth/login')
+const isLoginRedirect = a => a.status === 302 && (a.location ?? '').endsWith('/auth/login')
+const describe = a => [a.status, a.location ? `→ ${a.location}` : '', a.json === undefined ? '' : JSON.stringify(a.json)].filter(Boolean).join(' ')
 
 /** The Pi's env: clean base, its port/origin, then the unit, then device.env (an EnvironmentFile wins). */
 export function piEnv({ base, port, origin, unit, device }) {
@@ -163,9 +187,18 @@ async function call(origin, method, path, body, headers) {
   return { status: res.status, json, text: text.slice(0, 200) }
 }
 
+/** `{ status, location, json }` of a GET that does not follow redirects. */
+async function peek(origin, path) {
+  const res = await fetch(`${origin}${path}`, { redirect: 'manual' })
+  const text = await res.text()
+  let json = null
+  try { json = JSON.parse(text) } catch { /* not JSON */ }
+  return { status: res.status, location: res.headers.get('location') ?? '', json }
+}
+
 const idOf = json => json?.id ?? json?.data?.id ?? json?.[0]?.id
 
-// ── The steps (g1–g9) ───────────────────────────────────────────────────────
+// ── The steps (g1–g11) ───────────────────────────────────────────────────────
 // Each returns true on success; the first false stops the rest (they build on it).
 
 async function onlineCreate(s, what, body) {
@@ -216,6 +249,7 @@ async function g1Paired(s, r) {
   }
   const want = {
     NUXT_PUBLIC_CROUTON_AUTH_SIGNUP: 'invite',
+    NUXT_PUBLIC_CROUTON_AUTH_UI_REDIRECTS_UNAUTHENTICATED: '/',
     CROUTON_SALES_CLOUD_SYNC: '1',
     CROUTON_SALES_CLOUD_SYNC_URL: `${s.online.origin}/api/crouton-sales/sync/ingest`
   }
@@ -348,7 +382,75 @@ async function g9NothingPrivate(s, r) {
   return true
 }
 
-const STEPS = [g1Paired, g2PiStarts, g3Menu, g4Pin, g5OrderOnline, g6Offline, g7NoSignUp, g8Price, g9NothingPrivate]
+async function g10StartPage(s, r) {
+  const pi = {
+    root: await peek(s.piOrigin, '/'),
+    till: await peek(s.piOrigin, '/api/crouton-sales/till'),
+    admin: await peek(s.piOrigin, `/admin/${s.online.slug}/sales/events`)
+  }
+  const online = {
+    root: await peek(s.online.origin, '/'),
+    till: await peek(s.online.origin, '/api/crouton-sales/till')
+  }
+  const problems = startPageProblems({ slug: s.online.slug, pi, online })
+  if (problems.length) { r.fail('g10) ' + problems.join('; ')); return false }
+  r.pass('g10) Pi start page: / answers 200, till endpoint gives the team and current event, signed-out admin goes to /?redirect=…; online: / → /auth/login, till 404')
+  return true
+}
+
+const NEXT_HELPER = /Volgende helper|Next helper|Bénévole suivant/
+
+/** One width: PIN form, kassa with "Volgende helper" (then hand over once), returns the page. */
+async function shootTill(s, browser, dir, width, height) {
+  const page = await browser.newPage({ viewport: { width, height } })
+  await page.goto(`${s.piOrigin}/`, { waitUntil: 'networkidle' })
+  const name = page.locator('input[autocomplete="name"]')
+  await name.waitFor({ timeout: 30000 })
+  await page.screenshot({ path: join(dir, `till-pin-${width}.png`), fullPage: true })
+  await name.fill('Helper')
+  await page.locator('input[aria-label], [data-slot="base"] input, input[inputmode="numeric"]').first().click().catch(() => {})
+  await page.keyboard.type(s.pin)
+  await page.locator('button[type="submit"]').click()
+  const next = page.getByRole('button', { name: NEXT_HELPER })
+  await next.waitFor({ timeout: 30000 })
+  await page.screenshot({ path: join(dir, `till-kassa-${width}.png`), fullPage: true })
+  await next.click()
+  await name.waitFor({ timeout: 30000 })
+  return page
+}
+
+async function g11Shots(s, r) {
+  const dir = process.env.VENUE_SHOTS_DIR
+  if (!dir) return true
+  let chromium
+  try { ({ chromium } = await import('playwright-core')) } catch (e) { r.fail(`g11) playwright-core not loadable: ${e.message}`); return false }
+  mkdirSync(dir, { recursive: true })
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || '/usr/bin/google-chrome' })
+  try {
+    const sizes = [[390, 844], [768, 1024]]
+    const pages = []
+    for (const [w, h] of sizes) pages.push(await shootTill(s, browser, dir, w, h))
+    const { origin, teamId, cookie } = s.online
+    const res = await call(origin, 'PATCH', `/api/teams/${teamId}/sales-events/${s.eventId}`, { isCurrent: false }, { cookie })
+    if (res.status !== 200) throw new Error(`isCurrent PATCH online answered ${res.status}: ${res.text}`)
+    const ms = await waitFor('not current', async () =>
+      Number((await query(s.ctx.out, s.piDb, 'select isCurrent from sales_events where id = ?', [s.eventId]))[0]?.isCurrent) === 0)
+    if (ms === null) throw new Error('isCurrent=false did not reach the Pi within 90 s')
+    for (const [i, [w]] of sizes.entries()) {
+      await pages[i].reload({ waitUntil: 'networkidle' })
+      await pages[i].screenshot({ path: join(dir, `till-no-event-${w}.png`), fullPage: true })
+    }
+  } catch (e) {
+    r.fail(`g11) ${e.message}`)
+    return false
+  } finally {
+    await browser.close()
+  }
+  r.pass(`g11) six till pictures in ${dir}`)
+  return true
+}
+
+const STEPS = [g1Paired, g2PiStarts, g3Menu, g4Pin, g5OrderOnline, g6Offline, g7NoSignUp, g8Price, g9NothingPrivate, g10StartPage, g11Shots]
 
 /**
  * g) Pair a second ("Pi") copy with the online copy and prove it syncs.

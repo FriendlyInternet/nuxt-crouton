@@ -444,6 +444,11 @@
       "testPrintTimeout": "No response — spooler down or printer unreachable?",
       "preview": "Preview"
     },
+    "till": {
+      "noTeam": "Not connected to the online till yet.",
+      "noEvent": "No current event. On the online till, switch on '{field}' for your event.",
+      "nextHelper": "Next helper"
+    },
     "helperLogin": {
       "title": "Helper Login",
       "required": "Helper login required to take orders.",

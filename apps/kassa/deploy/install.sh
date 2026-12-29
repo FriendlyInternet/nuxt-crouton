@@ -17,7 +17,10 @@
 #   * The unit switches cloud sync on once paired (CROUTON_SALES_CLOUD_SYNC*,
 #     from device.env's FANFARE_API_URL) and makes sign-up invite-only
 #     (NUXT_PUBLIC_CROUTON_AUTH_SIGNUP=invite), so re-running the installer also
-#     fixes a till paired before that (#5900). fanfare.env overrides them.
+#     fixes a till paired before that (#5900). It also sends a signed-out
+#     visitor to the till screen, not the account login
+#     (NUXT_PUBLIC_CROUTON_AUTH_UI_REDIRECTS_UNAUTHENTICATED=/, #5964).
+#     fanfare.env overrides them.
 #   * Idempotent. Re-running upgrades the bundle and leaves an existing device
 #     identity alone unless --reclaim is passed. Data lives in $INSTALL_DIR/.data,
 #     outside output/, and the service migrates it on start (#5844).
@@ -282,6 +285,7 @@ UNIT="/etc/systemd/system/$SERVICE_NAME.service"
 # so a pairing made in this same run is picked up.
 sync_env_lines() {
   echo "Environment=NUXT_PUBLIC_CROUTON_AUTH_SIGNUP=invite"
+  echo "Environment=NUXT_PUBLIC_CROUTON_AUTH_UI_REDIRECTS_UNAUTHENTICATED=/"
   [ -f "$DEVICE_FILE" ] || return 0
   local u
   # Why the fallback to true: under `set -euo pipefail` a grep with no match would exit the installer.
