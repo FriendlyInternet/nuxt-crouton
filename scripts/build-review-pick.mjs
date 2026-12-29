@@ -5,9 +5,14 @@
  * so an author test written for one spelling silently skipped every pipeline PR. The whole
  * decision lives here so it can't drift from the workflow again.
  *
- *   gh pr view N --json headRefName,baseRefName,isDraft,author,state | node scripts/build-review-pick.mjs
+ * #6003: a draft is skipped unless its body carries the full-watch marker (held for the owner's look):
+ * that one is reviewed BEFORE the owner is asked, so his one `ok` merges it. Without a body → skipped.
+ *
+ *   gh pr view N --json headRefName,baseRefName,isDraft,author,state,body | node scripts/build-review-pick.mjs
  *   exit 0 = review it, exit 1 = skip
  */
+import { FULL_WATCH } from './lib/held-draft-ready.mjs'
+
 const AUTHOR = /^(app\/)?(claude|nuxt-harness)(\[bot\])?$/
 
 export function isPipelinePr(pr) {
@@ -15,7 +20,7 @@ export function isPipelinePr(pr) {
     /^work-\d+$/.test(pr?.headRefName ?? '') &&
     /^(epic\/|main$)/.test(pr?.baseRefName ?? '') &&
     pr?.state === 'OPEN' &&
-    pr?.isDraft !== true &&
+    (pr?.isDraft !== true || String(pr?.body ?? '').includes(FULL_WATCH)) &&
     AUTHOR.test(pr?.author?.login ?? '')
   )
 }

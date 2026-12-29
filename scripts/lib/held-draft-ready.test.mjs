@@ -6,7 +6,15 @@ import { fileURLToPath } from 'node:url'
 import { draftReadyNote, noteForPr, readyMarker, FULL_WATCH, prFromRest, ciGateFrom, postReadyNote, runPost } from './held-draft-ready.mjs'
 
 const SHA = '04d3b2d7bdbfe3d435355d5a78b90ca4ccceea97'
-const base = { isDraft: true, body: `Held for your sign-off\n${FULL_WATCH}`, ciGate: 'success', hasCapture: true, sha: SHA, comments: [] }
+const HARNESS = { login: 'nuxt-harness[bot]', type: 'Bot' }
+// #6003: a build review verdict comment as build-review.yml posts it (sha marker + verdict marker).
+const verdict = (kind, sha = SHA, { user = HARNESS, at = '2026-12-28T07:00:00Z' } = {}) => ({
+  user,
+  created_at: at,
+  body: `<!-- build-review-sha:${sha} -->\n<!-- build-review:v1 -->\n<!-- build-review-verdict:${kind} -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _build review_\n\n✅ **Build checked against its ticket**`,
+})
+const GO = verdict('go')
+const base = { isDraft: true, body: `Held for your sign-off\n${FULL_WATCH}`, ciGate: 'success', hasCapture: true, sha: SHA, comments: [GO] }
 
 test('T1: a green full-watch draft with a screenshot gets the note', () => {
   const n = draftReadyNote(base)
@@ -27,8 +35,8 @@ test('T1: no note when any condition is missing', () => {
 })
 
 test('T1: one note per head — the marker for this sha stops it, another sha does not', () => {
-  assert.equal(draftReadyNote({ ...base, comments: [{ body: `x\n${readyMarker(SHA)}` }] }), null)
-  assert.ok(draftReadyNote({ ...base, comments: [{ body: readyMarker('deadbeef') }] }))
+  assert.equal(draftReadyNote({ ...base, comments: [GO, { body: `x\n${readyMarker(SHA)}` }] }), null)
+  assert.ok(draftReadyNote({ ...base, comments: [GO, { body: readyMarker('deadbeef') }] }))
 })
 
 // T5 — replay of #4660 (run 46662177586): skipped as a draft while every condition held.
@@ -36,10 +44,10 @@ const pr4660 = { isDraft: true, headRefName: 'work-4641', headRefOid: SHA, body:
 const capture = { user: { type: 'Bot' }, body: '<!-- review-capture:pr4660 -->\n![s](https://raw.githubusercontent.com/o/r/abc/s.png)' }
 
 test('T5: #4660 replay — exactly one note, then none', () => {
-  const first = noteForPr({ pr: pr4660, comments: [capture], ciGate: 'success' })
+  const first = noteForPr({ pr: pr4660, comments: [capture, GO], ciGate: 'success' })
   assert.ok(first)
   assert.ok(first.includes(readyMarker(SHA)))
-  assert.equal(noteForPr({ pr: pr4660, comments: [capture, { user: { type: 'Bot' }, body: first }], ciGate: 'success' }), null)
+  assert.equal(noteForPr({ pr: pr4660, comments: [capture, GO, { user: { type: 'Bot' }, body: first }], ciGate: 'success' }), null)
 })
 
 test('T5: only a work-<N> head', () => {
@@ -48,7 +56,7 @@ test('T5: only a work-<N> head', () => {
 
 // #5944 — `post <pr>`: the same check, run from both the build review and the screenshot job.
 const REPO = 'o/r'
-const restPr = { draft: true, body: `Held for your sign-off\n${FULL_WATCH}`, head: { ref: 'work-1', sha: SHA } }
+const restPr = { draft: true, body: `Held for your sign-off\n${FULL_WATCH}`, head: { ref: 'work-1', sha: SHA }, base: { ref: 'main' } }
 const gateOk = { total_count: 1, check_runs: [{ name: 'CI Gate', conclusion: 'success' }] }
 
 /** A fake GitHub: one shared comment list, paged by `pageSize`; records every write. */
@@ -95,15 +103,15 @@ const quiet = () => {}
 
 // covers: T1
 test('T1: prFromRest maps the REST pull request to the gh names', () => {
-  assert.deepEqual(prFromRest(restPr), { isDraft: true, body: restPr.body, headRefName: 'work-1', headRefOid: SHA })
-  assert.deepEqual(prFromRest(null), { isDraft: undefined, body: undefined, headRefName: undefined, headRefOid: undefined })
+  assert.deepEqual(prFromRest(restPr), { isDraft: true, body: restPr.body, headRefName: 'work-1', headRefOid: SHA, baseRefName: 'main' })
+  assert.deepEqual(prFromRest(null), { isDraft: undefined, body: undefined, headRefName: undefined, headRefOid: undefined, baseRefName: undefined })
   assert.equal(ciGateFrom(gateOk.check_runs), 'success')
   assert.equal(ciGateFrom([{ name: 'CI Gate', conclusion: 'failure' }]), 'missing')
 })
 
 // covers: T1
 test('T1: picture on page 2 — exactly one note for the head, then none on the next call', async () => {
-  const store = newStore([filler, capture])
+  const store = newStore([filler, capture, GO])
   const gh = fakeGitHub({ store, pageSize: 1 })
   assert.equal(await postReadyNote({ pr: 1, repo: REPO, api: gh.api, log: quiet }), 'posted')
   assert.equal(gh.posts().length, 1)
@@ -116,7 +124,7 @@ test('T1: picture on page 2 — exactly one note for the head, then none on the 
 
 // covers: T1
 test('T1: the marker only on page 2 still stops a second note', async () => {
-  const store = newStore([capture, { user: { type: 'Bot' }, body: `x\n${readyMarker(SHA)}` }])
+  const store = newStore([capture, GO, { user: { type: 'Bot' }, body: `x\n${readyMarker(SHA)}` }])
   const gh = fakeGitHub({ store, pageSize: 1 })
   await postReadyNote({ pr: 1, repo: REPO, api: gh.api, log: quiet })
   assert.equal(gh.posts().length, 0)
@@ -124,7 +132,7 @@ test('T1: the marker only on page 2 still stops a second note', async () => {
 
 // covers: T2
 test('T2: two jobs at once — one note stays (the oldest), the other is deleted', async () => {
-  const store = newStore([capture])
+  const store = newStore([capture, GO])
   let release
   const both = new Promise((r) => { release = r })
   let seen = 0
@@ -164,6 +172,60 @@ test('T3: no post — and the reason is named — when a condition is missing', 
     assert.equal(lines.length, 1)
     assert.ok(lines[0].includes(why))
   }
+})
+
+// ---- #6003: the note waits for the build review's go on the same commit ----
+
+// covers: T4 (#6003)
+test('T4 (#6003): every condition met but no build review → no note, and the reason is named', async () => {
+  assert.equal(draftReadyNote({ ...base, comments: [] }), null)
+  const lines = []
+  const gh = fakeGitHub({ store: newStore([capture]) })
+  assert.equal(await postReadyNote({ pr: 1, repo: REPO, api: gh.api, log: (l) => lines.push(l) }), 'skipped: no build review go on this commit yet')
+  assert.equal(gh.posts().length, 0)
+  assert.ok(lines[0].includes('no build review go on this commit yet'))
+})
+
+// covers: T5 (#6003)
+test('T5 (#6003): only our bot\'s go on THIS commit lets the note through', () => {
+  assert.ok(draftReadyNote({ ...base, comments: [GO] }), 'go on this sha')
+  assert.equal(draftReadyNote({ ...base, comments: [verdict('go', 'deadbeef')] }), null, 'go on another sha only')
+  assert.equal(draftReadyNote({ ...base, comments: [verdict('no-go')] }), null, 'no-go')
+  assert.equal(draftReadyNote({ ...base, comments: [verdict('needs-owner')] }), null, 'question to the owner')
+  assert.equal(draftReadyNote({ ...base, comments: [verdict('go', SHA, { user: { login: 'claude[bot]', type: 'Bot' } })] }), null, 'claude[bot]')
+  assert.equal(draftReadyNote({ ...base, comments: [verdict('go', SHA, { user: { login: 'pmcp', type: 'User' } })] }), null, 'a person')
+})
+
+// covers: T5 (#6003) — through the real entry point (postReadyNote on a fake GitHub)
+test('T5 (#6003): postReadyNote posts after a go and skips a no-go', async () => {
+  const ok = fakeGitHub({ store: newStore([capture, GO]) })
+  assert.equal(await postReadyNote({ pr: 1, repo: REPO, api: ok.api, log: quiet }), 'posted')
+  const nogo = fakeGitHub({ store: newStore([capture, verdict('no-go')]) })
+  assert.equal(await postReadyNote({ pr: 1, repo: REPO, api: nogo.api, log: quiet }), 'skipped: no build review go on this commit yet')
+  assert.equal(nogo.posts().length, 0)
+})
+
+// covers: T6 (#6003)
+test('T6 (#6003): the newest verdict on the commit wins', () => {
+  const go = (at) => verdict('go', SHA, { at })
+  const nogo = (at) => verdict('no-go', SHA, { at })
+  assert.equal(draftReadyNote({ ...base, comments: [go('2026-12-28T07:00:00Z'), nogo('2026-12-28T07:30:00Z')] }), null, 'go then newer no-go')
+  assert.ok(draftReadyNote({ ...base, comments: [nogo('2026-12-28T07:00:00Z'), go('2026-12-28T07:30:00Z')] }), 'no-go then newer go')
+})
+
+// covers: T7 (#6003)
+test('T7 (#6003): the ok line names where it merges, from the shared mergeEffect', async () => {
+  const { mergeEffect } = await import('./ok-ask.mjs')
+  const note = (baseRef) => noteForPr({ pr: prFromRest({ ...restPr, base: baseRef === undefined ? undefined : { ref: baseRef } }), comments: [capture, GO], ciGate: 'success' })
+  assert.match(note('main'), /Reply `ok` → merges into main, or `not ok: …`/)
+  assert.match(note('epic/5713-x'), /Reply `ok` → merges into the epic branch, or/)
+  assert.match(note(undefined), /Reply `ok` → merges, or/)
+  assert.match(note('main'), /the build review found nothing wrong/)
+  assert.doesNotMatch(note('main'), /releases the draft/)
+  assert.equal(mergeEffect('main'), 'merges into main')
+  assert.equal(mergeEffect('epic/1-x'), 'merges into the epic branch')
+  assert.equal(mergeEffect(''), 'merges')
+  assert.equal(mergeEffect(undefined), 'merges')
 })
 
 // covers: T4

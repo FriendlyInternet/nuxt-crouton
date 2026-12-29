@@ -97,8 +97,9 @@ exact word they reply.
    on the issue: **owner decides here (`ok` / `not ok: …`)**. A red build → `fix-ci-on-failure.yml`.
    Its diagnosis also reads the PR previews' browser console (`scripts/preview-console.mjs`, run in a step
    before the agent; the Cloudflare token never reaches the agent).
-   A draft held for visual sign-off gets one 👀 Ready for your ok note once its CI Gate is green and its
-   screenshot is posted (checked both when CI finishes and when the screenshot job ends, #5944)
+   A draft held for visual sign-off is build-reviewed too, and gets one 👀 Ready for your ok note once its
+   CI Gate is green, its screenshot is posted and the build review said go on that commit (checked after
+   the go, and when the screenshot job ends, #5944, #6003 — so the owner's one `ok` merges it)
    (`scripts/lib/held-draft-ready.mjs`).
    The reviewer is given the PR's `plan-checks` table (`scripts/lib/build-review-prompt.mjs`) as the
    record of which plan tests ran and passed on that commit, and judges only whether each test aims
