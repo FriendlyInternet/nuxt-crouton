@@ -69,6 +69,7 @@
       "job-watch.yml",
       "loop-station-inventory.yml",
       "loop-station-refresh.yml",
+      "page-shot-trial.yml",
       "pi-key-canary.yml",
       "pipeline-metrics.yml",
       "pipeline-review.yml",
