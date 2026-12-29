@@ -151,6 +151,22 @@ test('a create_page answer sent as an SSE data: line is read', async () => {
   assert.deepEqual(out.pages, [{ id: 'sse-1', title: 'About', slug: 'about' }])
 })
 
+// covers: T5 (#6011)
+test('keepSession: true also returns the session cookie; without it there is no cookie and no output carries it', async () => {
+  const kept = await signIn({ base: BASE, seed: [], fetch: fakeSite().fetch, keepSession: true })
+  assert.equal(kept.cookie, 'better-auth.session_token=abc')
+  assert.deepEqual(Object.keys(kept).sort(), ['cookie', 'pages', 'team', 'token', 'url'])
+
+  const site = fakeSite()
+  const logs = []
+  const out = await signIn({ base: BASE, seed: [], fetch: site.fetch, log: l => logs.push(l) })
+  assert.deepEqual(Object.keys(out).sort(), ['pages', 'team', 'token', 'url'])
+  const printed = JSON.stringify(out) + logs.join('\n')
+  assert.ok(!printed.includes('session_token'))
+  const password = JSON.parse(site.calls.find(c => c.step === 'sign-up').body).password
+  assert.ok(!printed.includes(password))
+})
+
 test('a protected-resource answer naming another resource stops before sign-up', async () => {
   const site = fakeSite({ over: { resource: () => json({ resource: 'http://127.0.0.1:3000/mcp' }) } })
   await assert.rejects(signIn({ base: BASE, seed: SEED, fetch: site.fetch }), /resource: .*BETTER_AUTH_URL/)

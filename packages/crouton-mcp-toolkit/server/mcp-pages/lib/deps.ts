@@ -10,7 +10,7 @@
  */
 import { readCollabRoomDoc, signalCollectionChange, updateCollabRoomDoc } from '@fyit/crouton-collab/server/utils/collabServerDoc'
 import { createPageForMcp, getStoredPageContentForMcp, listTeamPagesForMcp, movePageForMcp, savePageContentForMcp, setHomePageForMcp, updatePageSettingsForMcp } from '@fyit/crouton-pages/server/utils/page-live-source'
-import { checkLayoutForPlacement } from '@fyit/crouton-layout/app/utils/layout-placement-check'
+import { checkLayoutForPageTools } from '@fyit/crouton-layout/app/utils/layout-join-groups'
 import type { PagesToolDeps } from './tools'
 import type { PagesAccess } from './auth'
 import { pagesTeamDeps } from './team-lookup'
@@ -32,7 +32,8 @@ export function pagesToolDeps(): PagesToolDeps {
     sync: { signalCollectionChange: (teamId, collection) => signalCollectionChange(teamId, collection) },
     activity: pagesActivityDeps(),
     registry,
-    checkLayout: checkLayoutForPlacement,
+    // The placement check, then a block declaring `joinsStore` joins that store's group (#6011).
+    checkLayout: checkLayoutForPageTools,
     ...siteLocales(),
     pageTypes: registeredPageTypes(appConfig),
     catalog: buildPageCatalog(appConfig, coreBlocks, pageTypeMessages)

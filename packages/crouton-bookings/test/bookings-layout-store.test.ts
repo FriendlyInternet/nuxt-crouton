@@ -125,6 +125,23 @@ describe('bookings layout store (#3651)', () => {
     expect(bookingsLayoutStore.feeds['bookings-list']).toBeDefined()
   })
 
+  // covers: T3 (#6011)
+  it('every block the bookings store feeds declares source or joinsStore: bookings, and only list + chart join', async () => {
+    ;(globalThis as any).defineAppConfig = (c: unknown) => c
+    const blocks = (await import('../app/app.config')).default.croutonLayoutBlocks as Record<string, { source?: string, joinsStore?: string }>
+    for (const id of Object.keys(bookingsLayoutStore.feeds)) {
+      const def = blocks[id]
+      expect(def, id).toBeDefined()
+      expect(Boolean(def!.source) || def!.joinsStore === 'bookings', id).toBe(true)
+    }
+    const joining = Object.entries(blocks).filter(([, d]) => d.joinsStore)
+    for (const [id, d] of joining) {
+      expect(d.joinsStore, id).toBe('bookings')
+      expect(bookingsLayoutStore.feeds[id], id).toBeDefined()
+    }
+    expect(joining.map(([id]) => id).sort()).toEqual(['bookings-chart', 'bookings-list'])
+  })
+
   // covers: T4
   it('the list feed maps the shared interaction state onto the block props', () => {
     const s = copy('bookings')

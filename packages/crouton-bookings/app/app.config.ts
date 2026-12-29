@@ -98,6 +98,8 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     minHeight: 240,
     sizing: { width: 'fill', height: 'fill' },
     defaultSize: 40,
+    // No `source` on purpose (#5264); the page tools join it to the tree's bookings group (#6011).
+    joinsStore: 'bookings',
   },
   // Atomic: the location picker (drives the shared location filter).
   'bookings-locations': {
@@ -191,6 +193,8 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     // Fit (#5154): title + a 300px chart.
     sizing: { width: 'fill', height: 'hug' },
     defaultSize: 30,
+    // No `source` (#5264); the page tools join it to the tree's bookings group (#6011).
+    joinsStore: 'bookings',
     defaultConfig: { preset: 'bookings:by-date' },
     configSchema: [
       {
