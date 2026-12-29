@@ -52,8 +52,9 @@ const props = withDefaults(defineProps<Props>(), {
   loading: false,
 })
 
-/** The month's rows (title, weekdays, grid) as the parent's own rows; the title row sticks. */
-const FLAT_MONTH = 'contents [&>*]:shrink-0 [&>:not(:first-child)]:mx-2 @md:[&>:not(:first-child)]:mx-3 [&>:last-child]:mb-2 [&>:first-child]:sticky [&>:first-child]:top-[var(--bookings-sticky-top,0px)] [&>:first-child]:z-10 [&>:first-child]:bg-default [&>:first-child]:px-2 @md:[&>:first-child]:px-3 [&>:first-child]:pt-2'
+/** The month's rows (title, weekdays, grid) as the parent's own rows; the title row sticks. No outer
+ * padding (#5907): the layout's gap gives it; the grid's margin-bottom is the space before the list. */
+const FLAT_MONTH = 'contents [&>*]:shrink-0 [&>:last-child]:mb-[var(--ui-layout-gap,calc(var(--spacing,0.25rem)*3))] [&>:first-child]:sticky [&>:first-child]:top-[var(--bookings-sticky-top,0px)] [&>:first-child]:z-10 [&>:first-child]:bg-default'
 
 
 const emit = defineEmits<{

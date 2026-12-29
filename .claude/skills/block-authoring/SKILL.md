@@ -46,7 +46,8 @@ is *narrow*, even though the viewport is huge. So:
 
 A block has no outer padding or margin; the layout gives the space around and
 between blocks (`--ui-layout-gap`, 12 px by default, #5851). Keep the inside space
-only, and use `ring-inset` for focus rings that reach the edge.
+only. Use `ring-inset` for a ring, and for Nuxt UI's focus outline put
+`[&_:focus-visible]:-outline-offset-3` on the block root (it insets every control inside).
 
 Reference implementation in `packages/crouton-layout/app/components/`:
 `LayoutSpikeStats.vue` (uses `@container`; a throwaway spike block, but the

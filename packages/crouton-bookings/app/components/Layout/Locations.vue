@@ -91,10 +91,10 @@ const view = computed(() => {
   if (has) return 'rows'
   return props.loading ? 'list-loading' : 'list-empty'
 })
-/** The wrapper: a bare container for the tab row, a scrolling padded column for the list. */
+/** The wrapper: a bare container for the tab row, a scrolling column for the list (no outer padding: the layout's gap gives it, #5907). */
 const rootClass = computed(() => props.look === 'tabs'
-  ? '@container min-w-0'
-  : '@container h-full overflow-auto p-2 @md:p-3 space-y-1.5')
+  ? '@container min-w-0 [&_:focus-visible]:-outline-offset-3'
+  : '@container h-full overflow-auto space-y-1.5 [&_:focus-visible]:-outline-offset-3')
 </script>
 
 <template>

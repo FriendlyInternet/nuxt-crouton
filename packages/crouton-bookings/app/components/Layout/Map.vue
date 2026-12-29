@@ -55,7 +55,7 @@ const hidden = computed(() => props.followShowMap && !props.showMap)
 </script>
 
 <template>
-  <div v-if="!hidden" class="@container p-2">
+  <div v-if="!hidden" class="@container [&_:focus-visible]:-outline-offset-3">
     <p v-if="!mapsInstalled" class="text-sm text-muted text-center p-4">
       {{ t('bookings.map.needsMaps') }}
     </p>

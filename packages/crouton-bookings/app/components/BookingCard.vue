@@ -301,7 +301,7 @@ function confirmSend() {
              a themed UButton surface would fight the badge's own chrome. -->
         <button
           type="button"
-          class="shrink-0 cursor-pointer hover:scale-105 transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-lg self-start"
+          class="shrink-0 cursor-pointer hover:scale-105 transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50 rounded-lg self-start"
           :aria-label="t('bookings.card.showDayInCalendar', { params: { date: formatShortDate(booking.date) } })"
           @click="emit('date-click', new Date(booking.date))"
         >

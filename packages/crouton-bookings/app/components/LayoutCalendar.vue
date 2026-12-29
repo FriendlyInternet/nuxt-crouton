@@ -48,11 +48,19 @@
  * scope is the store copy's option, not a prop. Without a feed (page editor, builder
  * canvas) every part uses its own empty defaults.
  *
+ * Spacing (#5907): an inner grid with no outer padding — the layout's gap gives the
+ * space around the block. Between its parts, `BOOKINGS_LAYOUT_GAP` is the top row's
+ * and the week sticky wrapper's padding-bottom (on their own background, so it counts
+ * in `--bookings-sticky-top` and stays while content scrolls under it) and the Map +
+ * List area's flex gap. Focus outlines are drawn inside (`-outline-offset-3`), so no
+ * pane edge cuts them.
+ *
  * It renders no `CroutonBookingsPanel` and nothing from crouton-layout: bookings
  * must not depend on the layout package.
  */
 import { computed, onMounted, ref } from 'vue'
 import { useElementSize } from '@vueuse/core'
+import { BOOKINGS_LAYOUT_GAP } from '../utils/layout-gap'
 
 type PartId = 'bookings-locations' | 'bookings-filters' | 'bookings-calendar-only' | 'bookings-map' | 'bookings-list'
 
@@ -103,9 +111,9 @@ const LIST_EVENTS = ['dateClick', 'newBooking', 'created', 'cancel', 'updated', 
 </script>
 
 <template>
-  <div ref="root" class="@container flex h-full min-h-0 flex-col" :style="rootStyle" data-part-root>
-    <div :class="view === 'week' ? 'sticky top-0 z-10 shrink-0 bg-default' : 'contents'" data-part="sticky">
-      <div ref="topRow" class="shrink-0 bg-default grid grid-cols-[minmax(0,1fr)_2.5rem] @xl:grid-cols-[minmax(0,1fr)_minmax(16rem,40%)] items-center gap-2 px-2 pt-2" :class="view === 'week' ? '' : 'sticky top-0 z-10'" data-part="top">
+  <div ref="root" class="@container flex h-full min-h-0 flex-col [&_:focus-visible]:-outline-offset-3" :style="rootStyle" data-part-root>
+    <div :class="view === 'week' ? 'sticky top-0 z-10 shrink-0 bg-default' : 'contents'" :style="view === 'week' ? { paddingBottom: BOOKINGS_LAYOUT_GAP } : undefined" data-part="sticky">
+      <div ref="topRow" class="shrink-0 bg-default grid grid-cols-[minmax(0,1fr)_2.5rem] @xl:grid-cols-[minmax(0,1fr)_minmax(16rem,40%)] items-center gap-2" :class="view === 'week' ? '' : 'sticky top-0 z-10'" :style="{ paddingBottom: BOOKINGS_LAYOUT_GAP }" data-part="top">
         <CroutonBookingsLayoutLocations
           v-bind="{ ...parts['bookings-locations'], look: 'tabs' }"
           v-on="on('bookings-locations', LOCATIONS_EVENTS)"
@@ -123,7 +131,7 @@ const LIST_EVENTS = ['dateClick', 'newBooking', 'created', 'cancel', 'updated', 
         />
       </div>
     </div>
-    <div ref="scrollArea" :class="ownScroll ? 'flex-1 min-h-48 overflow-y-auto' : 'shrink-0'" data-part="scroll">
+    <div ref="scrollArea" :class="ownScroll ? 'flex flex-col flex-1 min-h-48 overflow-y-auto' : 'flex flex-col shrink-0'" :style="{ gap: BOOKINGS_LAYOUT_GAP }" data-part="scroll">
       <CroutonBookingsLayoutMap
         v-bind="{ ...parts['bookings-map'], cooperativeGestures: true, followShowMap: true }"
         v-on="on('bookings-map', MAP_EVENTS)"
