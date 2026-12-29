@@ -87,9 +87,12 @@ export async function callTool(base, token, name, args = {}, fetchImpl = globalT
 
 /**
  * The whole sign-in, then the seed. `fetch` is injected so the test can drive it.
- * @param {{ base: string, seed?: Array<{ title: string, slug: string, markdown?: string }>, fetch?: typeof fetch, log?: (line: string) => void }} opts
+ * `keepSession: true` also returns `cookie` (the sign-up session, for an e2e test
+ * that calls the app's API or opens the site as that user, #6011). The CLI never
+ * passes it, so its output never carries a session.
+ * @param {{ base: string, seed?: Array<{ title: string, slug: string, markdown?: string }>, fetch?: typeof fetch, log?: (line: string) => void, keepSession?: boolean }} opts
  */
-export async function signIn({ base, seed = [], fetch: fetchImpl = globalThis.fetch, log = () => {} }) {
+export async function signIn({ base, seed = [], fetch: fetchImpl = globalThis.fetch, log = () => {}, keepSession }) {
   base = String(base).replace(/\/+$/, '')
   const resource = `${base}/mcp`
 
@@ -197,6 +200,13 @@ export async function signIn({ base, seed = [], fetch: fetchImpl = globalThis.fe
   log('token ok')
 
   // 8. Seed the pages through the page tool, one per entry.
+  const pages = await seedPages(base, token, team, seed, fetchImpl)
+
+  return withSession({ url: resource, token, team, pages }, cookie, keepSession)
+}
+
+/** Create one page per seed entry with the `create_page` tool; returns { id, title, slug } per page. */
+async function seedPages(base, token, team, seed, fetchImpl) {
   const pages = []
   for (const [i, entry] of seed.entries()) {
     const out = await callTool(base, token, 'create_page', {
@@ -206,8 +216,12 @@ export async function signIn({ base, seed = [], fetch: fetchImpl = globalThis.fe
     if (!out?.pageId) throw new StepError(`create_page #${i + 1}`, 'no pageId in the answer')
     pages.push({ id: out.pageId, title: entry.title, slug: entry.slug })
   }
+  return pages
+}
 
-  return { url: resource, token, team, pages }
+/** The output, plus the session `cookie` only when the caller asked to keep it (#6011). */
+function withSession(out, cookie, keepSession) {
+  return keepSession === true ? { ...out, cookie } : out
 }
 
 async function main() {

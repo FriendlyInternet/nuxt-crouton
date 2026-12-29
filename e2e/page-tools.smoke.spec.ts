@@ -18,6 +18,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { pathToFileURL } from 'node:url'
 import { FIXTURE } from './helpers'
 
 const run = promisify(execFile)
@@ -126,5 +127,71 @@ test.describe(FIXTURE === 'with-page-tools' ? 'Page tools (#5945)' : 'Page tools
     })
     expect(res.status).toBe(401)
     expect(res.headers.get('www-authenticate')).toBeTruthy()
+  })
+
+  // covers: T4 (#6011) — a list and a chart placed by the page tools join the bookings group.
+  test('a page made with the page tools shows the bookings in the list, and a location click filters list and chart', async ({ page, baseURL }) => {
+    test.setTimeout(240000)
+    const base = baseURL!.replace(/\/+$/, '')
+    // Loaded at run time: the spec is compiled to CommonJS, the script is an ES module (import.meta).
+    const { signIn } = await import(pathToFileURL(join(ROOT, 'scripts/eval-golden/site-sign-in.mjs')).href)
+    const me = await signIn({ base, keepSession: true }) as SignedIn & { cookie: string }
+    const headers = { 'content-type': 'application/json', 'cookie': me.cookie, 'Origin': base, 'Referer': `${base}/` }
+    const api = async (method: string, path: string, body?: unknown) => {
+      const res = await fetch(`${base}${path}`, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}) })
+      const text = await res.text()
+      expect(res.ok, `${method} ${path}: ${res.status} ${text.slice(0, 300)}`).toBe(true)
+      try { return JSON.parse(text) } catch { return text }
+    }
+    const orgs = await api('GET', '/api/auth/organization/list')
+    const teamId = (orgs as Array<{ id: string, slug: string }>).find(o => o.slug === me.team)?.id
+    expect(teamId, `team id for ${me.team}`).toBeTruthy()
+
+    // Two locations, one booking at each today. A slot label shows only on a booking card.
+    const today = new Date().toISOString().slice(0, 10)
+    for (const name of ['North', 'South']) {
+      const loc = await api('POST', `/api/teams/${teamId}/bookings-locations`, {
+        title: name, color: name === 'North' ? '#3b82f6' : '#22c55e', slots: [{ id: `${name}-am`, label: `${name} morning` }]
+      })
+      await api('POST', `/api/teams/${teamId}/bookings-bookings`, {
+        location: loc.id, date: today, slot: [`${name}-am`], quantity: 1, status: 'confirmed'
+      })
+    }
+
+    // Locations + list + chart through the page tools, with no source on any leaf.
+    const slug = `bookings-${Date.now()}`
+    const created = await call(me.url, me.token, 'create_page', { team: me.team, locale: 'en', title: 'Bookings', slug })
+    expect(created.isError, created.text).toBe(false)
+    const pageId = (created.data as { pageId: string }).pageId
+    const layout = {
+      renderer: 'panes',
+      root: { type: 'split', direction: 'vertical', children: ['bookings-locations', 'bookings-list', 'bookings-chart'].map(blockId => ({ type: 'leaf', blockId })) }
+    }
+    const added = await call(me.url, me.token, 'add_layout', { team: me.team, pageId, locale: 'en', index: 0, layout })
+    expect(added.isError, added.text).toBe(false)
+    const saved = await call(me.url, me.token, 'save_page', { team: me.team, pageId })
+    expect(saved.isError, saved.text).toBe(false)
+    await api('PATCH', `/api/teams/${teamId}/pages-pages/${pageId}`, { status: 'published', visibility: 'public' })
+
+    // The published page, opened as the signed-in member.
+    const [name, ...rest] = me.cookie.split(';')[0]!.split('=')
+    await page.context().addCookies([{ name: name!, value: rest.join('='), url: base }])
+    const chartUrls: string[] = []
+    page.on('request', (r) => {
+      if (/\/charts\/bookings-by-/.test(r.url())) chartUrls.push(r.url())
+    })
+    await page.goto(`${base}/${me.team}/en/${slug}`)
+    await expect(page.getByText('North morning').first()).toBeVisible({ timeout: 60000 })
+    await expect(page.getByText('South morning').first()).toBeVisible()
+
+    // Click until the row is pressed: a click before the page is interactive does nothing.
+    const north = page.locator('button[aria-pressed]', { hasText: 'North' }).first()
+    await expect(async () => {
+      if (await north.getAttribute('aria-pressed') !== 'true') await north.click()
+      await expect(north).toHaveAttribute('aria-pressed', 'true', { timeout: 2000 })
+    }).toPass({ timeout: 30000 })
+    await expect.poll(() => chartUrls.some(u => /[?&]locations=/.test(u)), { timeout: 30000, message: `chart requests: ${chartUrls.join(' | ')}` }).toBe(true)
+    await expect(page.getByText('South morning')).toHaveCount(0, { timeout: 15000 })
+    await expect(page.getByText('North morning').first()).toBeVisible()
   })
 })

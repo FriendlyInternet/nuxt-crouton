@@ -100,6 +100,13 @@ export interface CroutonLayoutBlockDefinition {
    */
   source?: string
   /**
+   * The layout store whose group this block may join when it is placed by the
+   * page tools (#6011): `'bookings'`. Unlike `source`, it never starts a group on
+   * its own — the leaf joins the first group of that store already in the tree,
+   * or stays without a source. Read only by crouton-layout's `joinStoreGroups`.
+   */
+  joinsStore?: string
+  /**
    * Openable (#5532): the block is useful on its own, with its default settings, when
    * opened from a button (crouton-pages' button row « Bloc » mode opens it in the side
    * panel). Absent = not offered.
