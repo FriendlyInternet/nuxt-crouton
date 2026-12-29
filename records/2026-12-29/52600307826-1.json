@@ -1,0 +1,46 @@
+{
+  "ts": "2026-12-29T19:52:35.549Z",
+  "flow": "on-comment.yml",
+  "skill": null,
+  "harness": "pi",
+  "model": "claude-opus-5-5",
+  "cost_usd": null,
+  "turns": 23,
+  "wall_s": null,
+  "artifact_gate": "na",
+  "ci": "na",
+  "outcome": "pending",
+  "human": null,
+  "fix_rounds": null,
+  "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/52600307826",
+  "notes": null,
+  "issue": 6012,
+  "stage": "plan-review",
+  "run_id": "52600307826",
+  "attempt": "1",
+  "workflow": "on-comment.yml",
+  "started_at": "2026-12-29T19:49:22Z",
+  "ended_at": "2026-12-29T19:52:35.549Z",
+  "conclusion": "success",
+  "attribution": "shared",
+  "source": "live",
+  "rule": "marker",
+  "token": "app",
+  "produced": [
+    "verdict"
+  ],
+  "produced_ids": [
+    8197925145
+  ],
+  "produced_refs": [],
+  "overlap": [
+    "52600827628"
+  ],
+  "api_calls": 24,
+  "tokens": {
+    "input": 48,
+    "output": 8217,
+    "cache_read": 1423930,
+    "cache_write": 59034
+  }
+}
