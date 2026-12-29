@@ -3,6 +3,7 @@ import {
   composeSplitterItems,
   editorSplitterItems,
   splitterHandleClass,
+  editorHandleClass,
   rendererSplitterItems,
   rendererHandleClass,
   collapseAction,
@@ -153,9 +154,41 @@ describe('splitterHandleClass', () => {
     const h = splitterHandleClass('horizontal', 'px')
     expect(h).toContain('w-px')
     expect(h).not.toContain('h-')
-    expect(splitterHandleClass('vertical', '1')).toContain('h-1')
-    expect(splitterHandleClass('horizontal', '1')).toBe('w-1')
     expect(splitterHandleClass('vertical', 'px')).toBe('h-px')
+  })
+})
+
+// T3 — step 11b of #3955: the page editors' handle is one gap wide, the line centred in it.
+describe('editorHandleClass', () => {
+  const tokens = (s: string) => s.split(/\s+/)
+
+  it('horizontal: one gap wide, no background, a centred full-height 1 px / 4 px line', () => {
+    for (const [thickness, line] of [['px', 'after:w-px'], ['1', 'after:w-1']] as const) {
+      const t = tokens(editorHandleClass('horizontal', thickness))
+      expect(t).toContain('w-(--ui-layout-gap)')
+      expect(t).toContain('bg-transparent')
+      expect(t).toEqual(expect.arrayContaining(['after:absolute', 'after:inset-y-0', 'after:left-1/2', 'after:-translate-x-1/2', line, 'after:bg-border', 'hover:after:bg-primary']))
+      // No plain thickness left for the theme's `w-2` to fight with, and no own colour.
+      expect(t).not.toContain('w-px')
+      expect(t).not.toContain('w-1')
+      expect(t).not.toContain('bg-border')
+      expect(t.some(c => c.startsWith('h-'))).toBe(false)
+    }
+  })
+
+  it('vertical: one gap tall, the line centred across the full width', () => {
+    for (const [thickness, line] of [['px', 'after:h-px'], ['1', 'after:h-1']] as const) {
+      const t = tokens(editorHandleClass('vertical', thickness))
+      expect(t).toContain('h-(--ui-layout-gap)')
+      expect(t).toEqual(expect.arrayContaining(['after:absolute', 'after:inset-x-0', 'after:top-1/2', 'after:-translate-y-1/2', line, 'after:bg-border', 'hover:after:bg-primary']))
+      expect(t.some(c => c.startsWith('w-'))).toBe(false)
+    }
+  })
+
+  it('never overrides the theme\'s focus outline', () => {
+    for (const d of ['horizontal', 'vertical'] as const) {
+      for (const k of ['px', '1'] as const) expect(editorHandleClass(d, k)).not.toContain('focus-visible')
+    }
   })
 })
 
@@ -213,18 +246,17 @@ describe('rendererSplitterItems', () => {
 })
 
 describe('rendererHandleClass', () => {
-  it('interactive: the 1px bordered divider per orientation', () => {
-    const h = rendererHandleClass('horizontal', true)
-    expect(h).toContain('w-px')
-    expect(h).toContain('bg-border')
-    expect(h).toContain('hover:bg-primary')
-    expect(rendererHandleClass('vertical', true)).toContain('h-px')
+  it('interactive: the gap-wide handle with a 1 px centred line per orientation', () => {
+    expect(rendererHandleClass('horizontal', true)).toBe(editorHandleClass('horizontal', 'px'))
+    expect(rendererHandleClass('vertical', true)).toBe(editorHandleClass('vertical', 'px'))
+    expect(rendererHandleClass('horizontal', true)).toContain('after:w-px')
   })
 
-  it('not interactive: hidden in both directions (view-only in-place collapse has no seam)', () => {
-    expect(rendererHandleClass('horizontal', false)).toBe('hidden')
-    expect(rendererHandleClass('vertical', false)).toBe('hidden')
-    // View-only in-place collapse still gets collapsible items (paired with the hidden handle).
+  it('not interactive: invisible but one gap wide (the panes keep their gap, no seam, no tab stop)', () => {
+    expect(rendererHandleClass('horizontal', false)).toBe('invisible w-(--ui-layout-gap)')
+    expect(rendererHandleClass('vertical', false)).toBe('invisible h-(--ui-layout-gap)')
+    expect(rendererHandleClass('horizontal', false)).not.toContain('hidden')
+    // View-only in-place collapse still gets collapsible items (paired with the invisible handle).
     const items = rendererSplitterItems(split([leaf('a'), leaf('b')]), () => 0, { collapsed: [true, false], pct: 6, style: 'crt-power-down' })
     expect(items.every(i => i.collapsible === true && i.collapsedSize === 6)).toBe(true)
   })

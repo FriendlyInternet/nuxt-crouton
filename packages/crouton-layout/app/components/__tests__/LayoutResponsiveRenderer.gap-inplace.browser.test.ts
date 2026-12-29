@@ -6,8 +6,9 @@
  * the box minus two gaps. With `:root{--ui-layout-gap:24px}` they sit 24 px in.
  *
  * LIVE harness (`./live/harness.ts`): the real `LayoutResponsiveRenderer` → `LayoutRenderer` →
- * Nuxt UI `USplitter` (reka), `./live/responsive-inplace.entry.ts`. The splitter keeps its own
- * handles between panels (step 11b); only the edge is checked here.
+ * Nuxt UI `USplitter` (reka), `./live/responsive-inplace.entry.ts`. Between panels the gap is
+ * the splitter's own one-gap-wide handle (step 11b, `LayoutRenderer.handle-gap.browser.test.ts`);
+ * only the edge is checked here.
  * No skip: if Chrome cannot launch, this test fails.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
