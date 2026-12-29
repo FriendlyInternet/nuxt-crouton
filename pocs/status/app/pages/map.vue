@@ -5,7 +5,7 @@ import { REREAD_MS, errorText, relistInbox, rereadDue, waitingCards, type InboxC
 import { cardSendFor } from '~/utils/card-answers'
 import type { MapViewNode } from '~/utils/dashboard'
 
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: 'auth', layout: 'with-bar' })
 
 // --- Map (#5749) --- re-read every 30 s while the page is visible (KV + D1 only, no GitHub).
 const { data: mapRes, status: mapStatus, refresh: refreshMap } = await useFetch<{ data: { nodes: MapViewNode[], updatedAt: string | null } | null, error: string | null }>('/api/status/map', { lazy: true })

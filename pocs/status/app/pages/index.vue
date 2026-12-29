@@ -9,7 +9,7 @@ import { cardSendFor } from '~/utils/card-answers'
 import type { ReadAtRecord } from '~~/shared/read-at'
 import { REREAD_MS, errorText, nothingWaits, refreshInbox, relistInbox, rereadDue, waitingCards, type InboxCard, type InboxLoadState } from '~/utils/inbox-core'
 
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: 'auth', layout: 'with-bar' })
 
 const { getTeamId } = useTeamContext()
 // One-team mode: the slug `test1` resolves too if the team is not known yet.
@@ -115,8 +115,6 @@ watch(visibility, (v) => {
   <UContainer class="@container py-4 sm:py-6">
     <div class="mb-4 flex flex-wrap items-center gap-2">
       <h1 class="flex-1 text-xl font-semibold">Waiting for you</h1>
-      <UButton to="/apps" variant="outline" icon="i-lucide-layout-grid" label="All apps" />
-      <UButton to="/connections" variant="outline" icon="i-lucide-plug" label="Connections" />
     </div>
 
     <div class="space-y-4">

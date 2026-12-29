@@ -135,4 +135,10 @@ describe('apps dashboard page server render', () => {
     const html = visible(await renderPage())
     expect(html).toMatch(/data-column="Working"><a href="https:\/\/gh\/501" target="_blank" rel="noopener"/)
   })
+
+  // The bottom bar (layouts/with-bar.vue) is the way back to the inbox now (#5961).
+  it('no "← Inbox" button on top of the tabs', async () => {
+    const html = visible(await renderPage())
+    expect(html).not.toContain('data-c="Inbox"')
+  })
 })

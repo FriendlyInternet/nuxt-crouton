@@ -8,7 +8,7 @@ import { loadFinishedAt, olderReadAt, tabRereadDue } from '~/utils/read-at'
 import type { ReadAtRecord } from '~~/shared/read-at'
 import type { AppRow, BoardRow, ChangelogRow, ClockRow, Decision, ToTestItem } from '~/utils/dashboard'
 
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: 'auth', layout: 'with-bar' })
 
 const TABS = [
   { label: 'Apps', slot: 'apps', icon: 'i-lucide-layout-grid' },
@@ -119,7 +119,6 @@ const filteredRows = computed(() => {
 
 <template>
   <UContainer class="py-4 sm:py-6">
-    <UButton to="/" variant="ghost" color="neutral" icon="i-lucide-arrow-left" label="Inbox" class="mb-2" />
     <UTabs v-model="activeTab" :items="tabs" class="w-full">
       <template #apps>
         <DashboardAppsTab :error="appsRes?.inboxError" :pending="appsStatus === 'pending'" :cards="appCards" :read-at="appsReadAt" />

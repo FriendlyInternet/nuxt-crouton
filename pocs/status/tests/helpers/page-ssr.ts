@@ -29,7 +29,8 @@ export function cleanupPageSsr() {
   tmp = null
 }
 
-async function compile(path: string) {
+/** Compiles one real .vue file for a server render (also used by app-bar-ssr.test.ts, #5961). */
+export async function compile(path: string) {
   const { descriptor } = parse(readFileSync(path, 'utf8'), { filename: path })
   const out = compileScript(descriptor, { id: basename(path), inlineTemplate: true, templateOptions: { ssr: true } })
   tmp ??= mkdtempSync(join(testsDir, '.ssr-'))
