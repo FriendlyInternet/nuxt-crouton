@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resolveApp, readLanding, findDevUrl, waitFor, seedCommand, devSpawnEnv, makeReadyProbe, isDbReady, planSteps, loginSummary } from './app-preview.mjs'
+import { resolveApp, readLanding, findDevUrl, waitFor, seedCommand, devSpawnEnv, makeReadyProbe, isDbReady, planSteps, loginSummary, seedSummary, loginTeamFromOutput, packagesNeedingBuild } from './app-preview.mjs'
 import { buildLoginUrl } from './seed-review-login.mjs'
 
 test('resolveApp finds an app in either workspace, apps/ first', () => {
@@ -23,13 +23,125 @@ test('readLanding reads reviewLogin.landing, and is silent when absent or unread
   assert.equal(readLanding('apps/gone', () => { throw new Error('ENOENT') }), '')
 })
 
-test('#4141 seedCommand: test1 keeps db:seed; another team seeds it through crouton-seed --team', () => {
-  assert.deepEqual(seedCommand('kassa', 'test1', { 'db:seed': 'pnpm db:seed:local' }), ['--filter', 'kassa', 'db:seed'])
-  assert.deepEqual(seedCommand('kassa', 'kdm', { 'db:seed': 'pnpm db:seed:local', 'db:seed:local': 'crouton-seed --db kassa-db' }),
-    ['--filter', 'kassa', 'exec', 'crouton-seed', '--db', 'kassa-db', '--team', 'kdm'])
-  assert.deepEqual(seedCommand('b', 'kdm', { 'db:seed': 'crouton-seed --db b-db' }),
-    ['--filter', 'b', 'exec', 'crouton-seed', '--db', 'b-db', '--team', 'kdm'])
-  assert.deepEqual(seedCommand('x', 'kdm', { 'db:seed': 'node seed.mjs' }), ['--filter', 'x', 'db:seed', '--team', 'kdm'])
+// A fake app tree: files keyed by path; a missing key reads as ENOENT.
+function fakeReader(files) {
+  return (p) => {
+    if (!(p in files)) throw new Error(`ENOENT: ${p}`)
+    return files[p]
+  }
+}
+const CLI_PKG = JSON.stringify({ devDependencies: { '@fyit/crouton-cli': 'workspace:*' } })
+
+// covers: T1
+test('#6009 seedCommand: every team seeds through crouton-seed with the wrangler d1 name, no db:seed', () => {
+  const pins = fakeReader({
+    'pocs/pins/package.json': JSON.stringify({ scripts: {}, devDependencies: { '@fyit/crouton-cli': 'workspace:*' } }),
+    'pocs/pins/wrangler.jsonc': '{\n  // comment\n  "d1_databases": [{ "binding": "DB", "database_name": "pins-db" }],\n}'
+  })
+  const pinsCmd = seedCommand('pins', 'test1', { dir: 'pocs/pins', read: pins })
+  assert.deepEqual(pinsCmd, { argv: ['--filter', 'pins', 'exec', 'crouton-seed', '--db', 'pins-db', '--team', 'test1'] })
+  assert.ok(!pinsCmd.argv.includes('db:seed'))
+
+  const velo = fakeReader({
+    'apps/velo/package.json': JSON.stringify({ scripts: { 'db:seed': 'crouton-seed --db velo-db' }, dependencies: { '@fyit/crouton-cli': 'workspace:*' } }),
+    'apps/velo/deploy.config.json': JSON.stringify({ seed: true }),
+    'apps/velo/wrangler.jsonc': JSON.stringify({ d1_databases: [{ database_name: 'velo-db' }], env: { staging: { d1_databases: [{ database_name: 'velo-staging-db' }] } } })
+  })
+  assert.deepEqual(seedCommand('velo', 'test1', { dir: 'apps/velo', read: velo }),
+    { argv: ['--filter', 'velo', 'exec', 'crouton-seed', '--db', 'velo-db', '--team', 'test1'] })
+})
+
+// covers: T1
+test('#6009 seedCommand: "seed": false opts out; no crouton-cli or no D1 database skips with the reason', () => {
+  const optedOut = fakeReader({
+    'pocs/x/deploy.config.json': JSON.stringify({ seed: false }),
+    'pocs/x/package.json': CLI_PKG,
+    'pocs/x/wrangler.jsonc': JSON.stringify({ d1_databases: [{ database_name: 'x-db' }] })
+  })
+  assert.deepEqual(seedCommand('x', 'test1', { dir: 'pocs/x', read: optedOut }), { skip: 'opted out' })
+
+  const noCli = fakeReader({ 'pocs/x/package.json': JSON.stringify({ dependencies: {} }) })
+  assert.deepEqual(seedCommand('x', 'test1', { dir: 'pocs/x', read: noCli }), { skip: 'no @fyit/crouton-cli dependency' })
+
+  const noWrangler = fakeReader({ 'pocs/x/package.json': CLI_PKG })
+  const a = seedCommand('x', 'test1', { dir: 'pocs/x', read: noWrangler })
+  assert.equal(a.argv, undefined)
+  assert.match(a.skip, /no D1 database/)
+  assert.match(a.skip, /wrangler\.jsonc/)
+
+  const noD1 = fakeReader({ 'pocs/x/package.json': CLI_PKG, 'pocs/x/wrangler.jsonc': JSON.stringify({ name: 'x' }) })
+  assert.deepEqual(seedCommand('x', 'test1', { dir: 'pocs/x', read: noD1 }), { skip: 'no D1 database in wrangler.jsonc' })
+})
+
+// covers: T1
+test('#6009 packagesNeedingBuild: a missing non-wildcard dist target needs a build; present or none does not', () => {
+  const files = {
+    './packages/devtools/package.json': JSON.stringify({ main: './dist/module.mjs', exports: { '.': { import: './dist/module.mjs', types: './dist/types.d.mts' } } }),
+    './packages/core/package.json': JSON.stringify({ exports: { './*': './dist/*' }, main: './nuxt.config.ts' }),
+    './packages/flow/package.json': JSON.stringify({ main: './nuxt.config.ts', scripts: { build: 'nuxi prepare' } }),
+    './packages/mcp/package.json': JSON.stringify({ bin: { 'crouton-mcp': 'dist/index.js' } })
+  }
+  const readdir = () => ['devtools', 'core', 'flow', 'mcp', 'README.md']
+  const read = fakeReader(files)
+
+  const none = packagesNeedingBuild({ readdir, read, exists: () => false })
+  assert.deepEqual(none.sort(), ['./packages/devtools/dist/module.mjs', './packages/devtools/dist/types.d.mts', './packages/mcp/dist/index.js'])
+  assert.ok(!none.some(p => p.includes('/flow/') || p.includes('/core/')), 'a package with no dist target (or only wildcards) never forces a build')
+
+  assert.deepEqual(packagesNeedingBuild({ readdir, read, exists: () => true }), [])
+  const flowOnly = packagesNeedingBuild({ readdir: () => ['flow'], read, exists: () => false })
+  assert.deepEqual(flowOnly, [], 'crouton-flow-like (build script, no dist target) counts as built')
+})
+
+// covers: T1
+test('#6009 seedSummary + loginSummary: a skipped or failed seed says "no example content" with the reason', () => {
+  assert.equal(seedSummary({ ok: true, team: 'test1' }), 'example content: loaded (team test1)')
+  assert.match(seedSummary({ ok: false, reason: 'opted out' }), /no example content.*: opted out/)
+  assert.match(seedSummary({ ok: false, reason: 'crouton-seed failed (exit 1)' }), /no example content.*crouton-seed failed \(exit 1\)/)
+  assert.match(seedSummary({ notRun: true }), /not seeded this run \(--no-seed\)/)
+  assert.doesNotMatch(seedSummary({ notRun: true }), /no example content/)
+
+  const base = { dir: 'pocs/pins', devUrl: 'http://localhost:3000', loginUrl: 'http://localhost:3000/auth/login', landing: '', rerun: 'node x' }
+  const seed = { ok: false, reason: 'no D1 database in wrangler.jsonc' }
+  assert.match(loginSummary({ ...base, ok: true, seed }), /no example content.*no D1 database in wrangler\.jsonc/)
+  assert.match(loginSummary({ ...base, ok: false, seed }), /no example content.*no D1 database in wrangler\.jsonc/)
+})
+
+// The real stdout lines of seed-review-login.mjs (run 52563305358 and its source).
+const FALLBACK_OUT = [
+  '[seed-review-login] signed up review+local@example.com',
+  '[seed-review-login] created team "Review Team" (review-yzyys1)'
+].join('\n')
+const HAPPY_OUT = [
+  '[seed-review-login] attached review+local@example.com to seeded team "test1" (seed:org:test1).',
+  '[seed-review-login] set seeded team active for the session.'
+].join('\n')
+const SET_ACTIVE_FAILED_OUT = [
+  '[seed-review-login] attached review+local@example.com to seeded team "test1" (seed:org:test1).',
+  '[seed-review-login] created team "Review Team" (review-abc123)'
+].join('\n')
+
+// covers: T4
+test('#6009 rule: a login that fell back to a new team is named in the summary, even when the seed loaded', () => {
+  const base = { ok: true, dir: 'pocs/pins', devUrl: 'http://localhost:3000', loginUrl: 'http://localhost:3000/auth/login', landing: '', rerun: 'node x', expectedTeam: 'test1', seed: { ok: true, team: 'test1' } }
+
+  const fallback = loginTeamFromOutput(FALLBACK_OUT, 'test1')
+  assert.deepEqual(fallback, { team: 'Review Team', seeded: false })
+  const fallbackSummary = loginSummary({ ...base, joined: fallback })
+  assert.match(fallbackSummary, /example content: loaded/)
+  assert.match(fallbackSummary, /new empty team "Review Team", not test1/)
+
+  const happy = loginTeamFromOutput(HAPPY_OUT, 'test1')
+  assert.deepEqual(happy, { team: 'test1', seeded: true })
+  const happySummary = loginSummary({ ...base, joined: happy })
+  assert.match(happySummary, /login team: test1/)
+  assert.doesNotMatch(happySummary, /new empty team/)
+
+  const setActiveFailed = loginTeamFromOutput(SET_ACTIVE_FAILED_OUT, 'test1')
+  assert.deepEqual(setActiveFailed, { team: 'Review Team', seeded: false })
+  assert.match(loginSummary({ ...base, joined: setActiveFailed }), /new empty team "Review Team", not test1/)
+
+  assert.match(loginSummary({ ...base, joined: loginTeamFromOutput('', 'test1') }), /login team: unknown/)
 })
 
 test('findDevUrl picks the localhost URL out of a Nuxt boot chunk', () => {
