@@ -159,6 +159,32 @@ describe('where the split is drawn without a splitter (#5795 T4)', () => {
     expect(hasButtonSplit(wrapper)).toBe(true)
   })
 
+  // #5912 T2/T3 — a buttons-only child is never drawn as its own split: its leaves are items of the parent.
+  it('a vertical split over a row of two buttons → one button split, the buttons are its direct items (#5912)', () => {
+    const { wrapper } = render(col([row([leaf('a', 'p1'), leaf('b', 'p2')]), leaf('chart')]), { buttons: ['p1', 'p2'] })
+    const splits = wrapper.findAll('[data-testid="editor-button-split"]')
+    expect(splits).toHaveLength(1)
+    for (const p of ['0.0', '0.1']) {
+      const pane = splits[0]!.find(`[data-path="${p}"]`)
+      expect(pane.exists()).toBe(true)
+      // pane → its item wrapper → the one button split
+      expect(pane.element.parentElement!.parentElement).toBe(splits[0]!.element)
+    }
+  })
+
+  it('a row with a block plus a column of two buttons → the held panel draws both buttons with no split of their own (#5912)', () => {
+    const { wrapper } = render(row([leaf('chart'), col([leaf('a', 'p1'), leaf('b', 'p2')])]), { buttons: ['p1', 'p2'] })
+    expect(hasSplitter(wrapper)).toBe(true)
+    const item = itemsOf(wrapper)[1]!
+    expect(item.minSize).toBe(item.maxSize)
+    const measure = wrapper.find('[data-testid="editor-button-measure"][data-index="1"]')
+    expect(measure.exists()).toBe(true)
+    expect(measure.find('[data-path="1.0"]').exists()).toBe(true)
+    expect(measure.find('[data-path="1.1"]').exists()).toBe(true)
+    expect(measure.find('[data-testid="editor-button-split"]').exists()).toBe(false)
+    expect(measure.find('[data-testid="editor-stack"]').exists()).toBe(false)
+  })
+
   it('a vertical split with a button only deeper → the splitter', () => {
     const { wrapper } = render(col([leaf('a'), row([leaf('b'), leaf('chart', 'p1')])]), { buttons: ['p1'] })
     expect(hasButtonSplit(wrapper)).toBe(false)
