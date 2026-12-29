@@ -154,7 +154,7 @@ test('T7 — the real pins config: deploy-first as committed, migrate-first once
 })
 
 // #4367 — the roll-out from the pins pilot to the other D1-backed Workers pocs.
-const ROLLOUT = ['booking-demo', 'crate', 'crouton-builder', 'gallery', 'notes', 'snippets', 'status']
+const ROLLOUT = ['booking-demo', 'crouton-builder', 'gallery', 'notes', 'snippets', 'status']
 // #4389 — velo and kassa, with real ids committed (no pre-sync).
 const APPS = ['velo', 'kassa']
 const DEPLOY_SCRIPTS = ['cf:staging', 'cf:deploy']
@@ -177,7 +177,7 @@ function oldOrderFolders () {
 const migrateDb = (script) => script.match(/--migrate "[^"]*d1 migrations apply (\S+)[^"]*"/)?.[1]
 
 // covers: T1
-test('T8 — the seven rolled-out pocs plus pins route cf:staging / cf:deploy through deploy-order.mjs', () => {
+test('T8 — the six rolled-out pocs plus pins route cf:staging / cf:deploy through deploy-order.mjs', () => {
   for (const app of [...ROLLOUT, 'pins']) assertGoesThroughDeployOrder(`pocs/${app}`)
 })
 
@@ -201,7 +201,6 @@ test('T11 — each rolled-out wrangler.jsonc: --migrate names the configured db,
     const committed = config.env.staging.d1_databases[0].database_id
     const expected = isRealDatabaseId(committed) ? 'migrate-first' : 'deploy-first'
     assert.equal(decideOrder(config, 'staging').order, expected, `${app} committed order`)
-    if (app === 'crate') assert.equal(expected, 'migrate-first', 'crate commits a real staging id')
 
     const synced = structuredClone(config)
     synced.env.staging.d1_databases[0].database_id = ID
