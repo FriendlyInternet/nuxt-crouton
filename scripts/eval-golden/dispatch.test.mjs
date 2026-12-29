@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  buildMatrix, formatTokens, piArgsFor, prepareScoreFixture, promptFor, rowRecord, scoreRow, siteInfo, summarize, NOT_REPORTED,
+  buildMatrix, formatTokens, piArgsFor, prepareScoreFixture, promptFor, readDetail, rowRecord, scoreRow, siteInfo, summarize, NOT_REPORTED,
 } from './dispatch.mjs'
 import { LAYOUT_RULES, LAYOUT_TASKS, PAGE_EDIT, getTask } from './tasks.mjs'
 
@@ -605,4 +605,126 @@ test('matrix: all includes page-edit and still leaves out leak-selftest', () => 
   const ids = buildMatrix({ task: 'all', runs: 1 }).map((e) => e.task)
   assert.ok(ids.includes('page-edit'))
   assert.ok(!ids.includes('leak-selftest'))
+})
+
+// ── detail and "the model did not run" (#6027) ──
+const DETAIL = ['page book-a-room: heading "Book a room" · layout — saved: yes', 'page-tool calls: 3']
+
+// covers: T3
+test('score: detail reaches the verdict only when present; no detail keeps today\'s exact keys', () => {
+  assert.deepEqual(passing({ leakExit: '0', leakOutput: NONE, detail: DETAIL }), { task: 'scaffold', run: 1, verdict: 'PASS', reason: 'fine', detail: DETAIL })
+  assert.deepEqual(passing({ leakExit: '0', leakOutput: NONE }), { task: 'scaffold', run: 1, verdict: 'PASS', reason: 'fine' })
+  assert.deepEqual(passing({ leakExit: '0', leakOutput: NONE, detail: [] }), { task: 'scaffold', run: 1, verdict: 'PASS', reason: 'fine' })
+  assert.deepEqual(failing({ leakExit: '3', leakOutput: HIT_UPLOAD, detail: DETAIL }).detail, DETAIL)
+  assert.equal('detail' in selftest({ leakExit: '3', leakOutput: HIT_RECORD, detail: DETAIL }), false)
+})
+
+// covers: T3
+test('score: skip-model false + model did not run + row present → FAIL the model did not run, over PASS, no layout and no upload', () => {
+  const notRun = { verdict: 'FAIL', reason: 'the model did not run', detail: ["see the work job's failed step"] }
+  const pick = (v) => ({ verdict: v.verdict, reason: v.reason, detail: v.detail })
+  assert.deepEqual(pick(passing({ leakExit: '0', leakOutput: NONE, modelRan: false, skipModel: 'false', detail: DETAIL })), notRun)
+  const noLayout = scoreRow({ task: 'layout-reception', run: 1, uploadDir: tmp(), verdictExit: '1', verdictLine: 'golden-layout-reception: FAIL — page reception: no layout', leakExit: '0', leakOutput: NONE, modelRan: false, rowPresent: true, skipModel: 'false' })
+  assert.deepEqual(pick(noLayout), notRun)
+  const noUpload = scoreRow({ task: 'page-edit', run: 1, uploadDir: join(tmp(), 'absent'), verdictExit: '', verdictLine: '', leakExit: '', modelRan: false, rowPresent: true, skipModel: 'false' })
+  assert.deepEqual(pick(noUpload), notRun)
+})
+
+// covers: T3
+test('score: skip-model true or absent, no row.json, or a model that ran → today\'s reasons; read the answers and leak-selftest keep theirs', () => {
+  const base = { leakExit: '0', leakOutput: NONE, modelRan: false }
+  assert.equal(failing({ ...base, skipModel: 'true' }).reason, 'missing')
+  assert.equal(failing({ ...base }).reason, 'missing')
+  assert.equal(failing({ ...base, skipModel: '' }).reason, 'missing')
+  assert.equal(failing({ leakExit: '', modelRan: false, rowPresent: false, skipModel: 'false' }).reason, 'leak check did not run')
+  assert.equal(failing({ leakExit: '0', leakOutput: NONE, modelRan: true, skipModel: 'false' }).reason, 'missing')
+  assert.equal(failing({ ...base, leakExit: '3', leakOutput: HIT_UPLOAD, skipModel: 'false' }).reason, 'read the answers')
+  assert.equal(selftest({ modelRan: false, leakExit: '0', leakOutput: NONE, skipModel: 'false' }).reason, 'self-test did not run')
+})
+
+// covers: T3 — the real entry point: run.mjs --detail-file, then the score CLI with --detail-file and --skip-model
+test('score CLI: reads --detail-file into verdict.json and --skip-model; an unreadable detail file changes nothing', () => {
+  const dir = tmp()
+  const up = join(dir, 'upload')
+  write(join(up, 'pages.json'), JSON.stringify(layoutSeedExport('layout-reception')))
+  const detail = join(dir, 'detail.json')
+  const run = spawnSync(process.execPath, [RUN, '--task', 'layout-reception', '--dry-run', '--detail-file', detail, '--pages-path', join(up, 'pages.json'), '--expected-path', layoutKeyPath('layout-reception')], { encoding: 'utf8' })
+  write(join(dir, 'exit.txt'), `${run.status}\n`)
+  write(join(dir, 'line.txt'), run.stdout + run.stderr)
+  write(join(dir, 'leak-exit.txt'), '0\n')
+  write(join(dir, 'leak-out.txt'), NONE + '\n')
+  const score = (rowJson, extra, out) => {
+    write(join(dir, 'row/row.json'), JSON.stringify(rowJson))
+    const r = cli(['score', '--task', 'layout-reception', '--run', '1', '--upload', up, '--exit-file', join(dir, 'exit.txt'), '--line-file', join(dir, 'line.txt'),
+      '--leak-exit-file', join(dir, 'leak-exit.txt'), '--leak-out-file', join(dir, 'leak-out.txt'), '--row-file', join(dir, 'row/row.json'), ...extra, '--out', join(dir, out)])
+    assert.equal(r.status, 0, r.stderr)
+    return JSON.parse(readFileSync(join(dir, out), 'utf8'))
+  }
+  const skipped = score({ modelRan: false }, ['--detail-file', detail, '--skip-model', 'true'], 'v1.json')
+  assert.equal(skipped.reason, 'page reception: no layout')
+  assert.ok(Array.isArray(skipped.detail) && skipped.detail[0].startsWith('page reception: heading "Reception"'), JSON.stringify(skipped.detail))
+  const broke = score({ modelRan: false }, ['--detail-file', detail, '--skip-model', 'false'], 'v2.json')
+  assert.deepEqual([broke.reason, broke.detail], ['the model did not run', ["see the work job's failed step"]])
+  write(join(dir, 'bad.json'), '{not json')
+  const bad = score({ modelRan: false }, ['--detail-file', join(dir, 'bad.json'), '--skip-model', 'true'], 'v3.json')
+  assert.deepEqual(bad, { task: 'layout-reception', run: 1, verdict: 'FAIL', reason: 'page reception: no layout' })
+  const missing = score({ modelRan: false }, ['--detail-file', join(dir, 'none.json')], 'v4.json')
+  assert.equal('detail' in missing, false)
+})
+
+// covers: T3
+test('readDetail: only a non-empty JSON array of strings, capped at 20 lines of 600 characters', () => {
+  const dir = tmp()
+  const f = (name, s) => { write(join(dir, name), s); return join(dir, name) }
+  assert.equal(readDetail(undefined), undefined)
+  assert.equal(readDetail(join(dir, 'none')), undefined)
+  assert.equal(readDetail(f('a', '[]')), undefined)
+  assert.equal(readDetail(f('b', '{"a":1}')), undefined)
+  assert.equal(readDetail(f('c', '[1]')), undefined)
+  const long = readDetail(f('d', JSON.stringify(Array.from({ length: 30 }, (_, i) => `${i} ${'x'.repeat(700)}\nmore`))))
+  assert.equal(long.length, 20)
+  assert.ok(long.every((l) => l.length <= 600 && !l.includes('\n')))
+})
+
+// covers: T3
+test('summary: one folded part per site-task row after the rows-scored line; the table is byte-equal to before', () => {
+  const matrix = [{ task: 'scaffold', run: 1 }, { task: 'layout-visitor', run: 1 }, { task: 'page-edit', run: 1 }]
+  const verdicts = [pass('scaffold'), { task: 'layout-visitor', run: 1, verdict: 'FAIL', reason: 'page book-a-room: no layout', detail: DETAIL }, { task: 'page-edit', run: 1, verdict: 'PASS', reason: 'ok' }]
+  const s = summarize({ matrix, verdicts, rows: [], model: 'm', candidate: 'build' })
+  const table = [
+    '### Model test set — m (candidate `build`, pi not run, pi-claude-bridge not run)',
+    '',
+    '| task | run | verdict | reason | seconds | tokens |',
+    '|---|---|---|---|---|---|',
+    '| scaffold | 1 | ✅ PASS | ok | — | not reported |',
+    '| layout-visitor | 1 | ❌ FAIL | page book-a-room: no layout | — | not reported |',
+    '| page-edit | 1 | ✅ PASS | ok | — | not reported |',
+    '',
+    '3 of 3 row(s) scored · red',
+    '',
+  ].join('\n')
+  const built = [
+    '',
+    '#### What each run built',
+    '',
+    '<details><summary>layout-visitor #1 — FAIL</summary>',
+    '',
+    ...DETAIL.map((l) => `- ${l}`),
+    '',
+    '</details>',
+    '',
+    '<details><summary>page-edit #1 — PASS</summary>',
+    '',
+    '- no detail recorded',
+    '',
+    '</details>',
+    '',
+  ].join('\n') + '\n'
+  assert.equal(s.table, table + built)
+  assert.deepEqual(s.json.rows.find((r) => r.task === 'layout-visitor').detail, DETAIL)
+  assert.equal('detail' in s.json.rows.find((r) => r.task === 'page-edit'), false)
+  // no site-task row: exactly the table, nothing after it
+  const only = summarize({ matrix: [{ task: 'scaffold', run: 1 }], verdicts: [pass('scaffold')], rows: [], model: 'm', candidate: 'build' })
+  assert.doesNotMatch(only.table, /What each run built/)
+  assert.ok(only.table.endsWith('1 of 1 row(s) scored · green\n'))
 })

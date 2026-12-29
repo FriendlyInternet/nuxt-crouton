@@ -24,6 +24,7 @@ run-name: "eval-golden · ${{ inputs.task }} × ${{ inputs.runs }} · candidate 
 # Workflow-change: score searches the model's record and output for the answer marker (answer-leak.mjs) and adds the leak-selftest task (#5909).
 # Workflow-change: adds the page-edit task (a fresh test site, only its page tools); score compares the uploaded pages.json with answers/page-edit.json (#5972).
 # Workflow-change: adds the three layout tasks (layout-visitor, layout-staff, layout-reception); one score line serves every site task with answers/$TASK.json (#6018).
+# Workflow-change: score writes what each site-task run built (detail.json) and reads skip_model, so a model that never started reads "the model did not run" (#6027).
 
 on:
   workflow_dispatch:
@@ -199,7 +200,7 @@ jobs:
             page-edit|layout-visitor|layout-staff|layout-reception) ARGS=(--pages-path "$U/pages.json" --expected-path "scripts/eval-golden/answers/$TASK.json") ;;
             leak-selftest) ARGS=(--report-path "$U/leak-selftest.md") ;;
           esac
-          node scripts/eval-golden/run.mjs --task "$TASK" --dry-run "${ARGS[@]}" > "$RUNNER_TEMP/verdict-line.txt" 2>&1
+          node scripts/eval-golden/run.mjs --task "$TASK" --dry-run --detail-file "$RUNNER_TEMP/detail.json" "${ARGS[@]}" > "$RUNNER_TEMP/verdict-line.txt" 2>&1
           echo $? > "$RUNNER_TEMP/verdict-exit.txt"
           cat "$RUNNER_TEMP/verdict-line.txt"
       # The marker comes from this job's own checkout; the model's copy never had it (#5909).
@@ -217,11 +218,14 @@ jobs:
           exit 0
       - name: Write verdict.json
         if: always()
+        env:
+          SKIP_MODEL: ${{ inputs.skip_model }}
         run: |
           node scripts/eval-golden/dispatch.mjs score --task "$TASK" --run "$RUN" --upload "$RUNNER_TEMP/upload" \
             --exit-file "$RUNNER_TEMP/verdict-exit.txt" --line-file "$RUNNER_TEMP/verdict-line.txt" \
             --leak-exit-file "$RUNNER_TEMP/leak-exit.txt" --leak-out-file "$RUNNER_TEMP/leak-out.txt" \
-            --row-file "$RUNNER_TEMP/row/row.json" --session-dir "$RUNNER_TEMP/session" --out verdict-out/verdict.json
+            --row-file "$RUNNER_TEMP/row/row.json" --session-dir "$RUNNER_TEMP/session" \
+            --detail-file "$RUNNER_TEMP/detail.json" --skip-model "$SKIP_MODEL" --out verdict-out/verdict.json
       - name: Upload verdict.json
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

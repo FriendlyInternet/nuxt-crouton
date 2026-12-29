@@ -413,6 +413,19 @@ test('score and summary run no model and see no model secret', () => {
   }
 })
 
+// covers: T4
+test('score writes the detail file after --dry-run, and Write verdict.json reads it with skip_model (#6027)', () => {
+  const steps = stepsOf(all.score)
+  const scoreStep = steps.find(s => nameOf(s) === 'Score')
+  assert.match(scoreStep, /run\.mjs --task "\$TASK" --dry-run --detail-file "\$RUNNER_TEMP\/detail\.json" "\$\{ARGS\[@\]\}" > "\$RUNNER_TEMP\/verdict-line\.txt" 2>&1/)
+  const write = steps.find(s => nameOf(s) === 'Write verdict.json')
+  assert.match(write, /^\s*SKIP_MODEL: \$\{\{ inputs\.skip_model \}\}\s*$/m)
+  assert.match(write, /--detail-file "\$RUNNER_TEMP\/detail\.json"/)
+  assert.match(write, /--skip-model "\$SKIP_MODEL"/)
+  assert.match(write, /dispatch\.mjs score /)
+  assert.match(text, /^# Workflow-change: .*\(#6027\)\.$/m)
+})
+
 test('the verdict comes from run.mjs in score, never from the work job', () => {
   assert.match(all.score, /scripts\/eval-golden\/run\.mjs --task "\$TASK" --dry-run/)
   assert.doesNotMatch(all.work + workText, /eval-golden\/run\.mjs/)

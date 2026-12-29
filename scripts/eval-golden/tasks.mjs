@@ -7,7 +7,7 @@
 // on fixtures / scratch paths (the #670 spike lesson).
 //
 // A task's `check(ctx)` is pure + deterministic (no LLM judge) and returns
-// `{ ok: boolean, reason: string }`. `ctx` carries explicit artifact paths
+// `{ ok: boolean, reason: string, detail?: string[] }` (`detail`: what a site-task run built, #6027). `ctx` carries explicit artifact paths
 // (reportPath, playwrightReport, fixtureDir, scaffoldDir, pagesPath, expectedPath) — see run.mjs. A missing
 // one is a FAIL: there is no root fallback, so "the model did nothing" never passes (#5733).
 //
@@ -23,7 +23,7 @@ import { join } from 'node:path'
  * @property {string} category      "reports-only" | "small-crud" | "scaffold" | "page-edit" | "layout" | "leak-selftest"
  * @property {boolean} [inAll]      false keeps the task out of `task: all` (a check task, not a golden task)
  * @property {boolean} [site]       true: the model gets a fresh test site and only its page tools (#5972, #6018)
- * @property {(ctx: any) => { ok: boolean, reason: string }} check
+ * @property {(ctx: any) => { ok: boolean, reason: string, detail?: string[] }} check
  */
 
 const missingInput = (name) => ({ ok: false, reason: `missing input: ctx.${name}` })
@@ -347,16 +347,47 @@ function sideBySideFail(layout, rule, check, siteBlocks) {
   return best >= 3 || best < 0 ? null : SIDE_REASONS[best]
 }
 
+/** True when every block of `sub` appears in `list` in the same order (other blocks may sit between). */
+function isSubsequence(sub, list) {
+  let i = 0
+  for (const b of list) if (i < sub.length && sameBlock(sub[i], b)) i++
+  return i === sub.length
+}
+
+/**
+ * The exact reason for a target page whose text is not "seed blocks then one layout" (#6027). Only
+ * replaces the old `the text was changed` wording; layout reasons count blocks from 1. First match wins:
+ * (a) the text is right but the one layout is not last, (b) the seed text is there with extra blocks,
+ * (c) the first text block that differs, (d) the old reason.
+ */
+function textChangedReason(k, blocks) {
+  const text = blocks.filter((b) => b?.type !== 'paneBlock').map(normBlock)
+  const panes = blocks.filter((b) => b?.type === 'paneBlock').length
+  const seed = k.seedBlocks.map(normBlock)
+  if (panes === 1 && sameBlocks(text, seed)) {
+    const i = blocks.findIndex((b) => b?.type === 'paneBlock') + 1
+    return `page ${k.slug}: the layout is block ${i} of ${blocks.length}; it must be the last block`
+  }
+  if (panes === 1 && isSubsequence(seed, text)) return `page ${k.slug}: ${text.length - seed.length} extra block(s) besides the layout`
+  if (!sameBlocks(text, seed)) {
+    for (let i = 0; i < Math.max(seed.length, text.length); i++) {
+      if (seed[i] && text[i] && sameBlock(seed[i], text[i])) continue
+      return `page ${k.slug}, block ${i + 1}: expected "${showBlock(seed[i])}", got "${showBlock(text[i])}"`
+    }
+  }
+  return `page ${k.slug}: the text was changed`
+}
+
 /** The target page's blocks: exactly its seed blocks then one layout. Returns `{ reason }` or `{ pane }`. */
 function targetShape(k, page) {
   const blocks = Array.isArray(page.blocks) ? page.blocks : []
   const seed = k.seedBlocks.map(normBlock)
-  if (!sameBlocks(blocks.slice(0, seed.length).map(normBlock), seed)) return { reason: `page ${k.slug}: the text was changed` }
+  if (!sameBlocks(blocks.slice(0, seed.length).map(normBlock), seed)) return { reason: textChangedReason(k, blocks) }
   const rest = blocks.slice(seed.length)
   const panes = rest.filter((b) => b?.type === 'paneBlock').length
   if (panes === 0) return { reason: `page ${k.slug}: no layout` }
   if (panes > 1) return { reason: `page ${k.slug}: ${panes} layouts, expected one` }
-  if (rest.length !== 1) return { reason: `page ${k.slug}: the text was changed` }
+  if (rest.length !== 1) return { reason: textChangedReason(k, blocks) }
   return { pane: rest[0] }
 }
 
@@ -427,6 +458,116 @@ function layoutFail(ctx) {
   return null
 }
 
+// ── what a site-task run built (#6027) ─────────────────────────────────────────
+// Plain lines for the run summary, made from the model's own export ONLY (never the answer key).
+// Text comes from the model, so it is collapsed and HTML-escaped before it goes into a line.
+export const DETAIL_MAX_LINES = 20
+export const DETAIL_PAGE_MAX = 400
+export const DETAIL_LAYOUT_MAX = 600
+
+const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const clean = (t) => escapeHtml(collapse(t))
+/** A string cut to `max` characters, ending in `…` when cut. */
+const cut = (s, max) => (s.length > max ? `${s.slice(0, max - 1)}…` : s)
+/** Model text cut to `n` characters before escaping (so an entity is never split). */
+const shortText = (t, n = 40) => escapeHtml(collapse(t).slice(0, n))
+
+/** One block in a page line: `heading "…"`, `paragraph "…"`, `layout`, or its type. */
+function showDetailBlock(b) {
+  const type = String(b?.type ?? '')
+  if (type === 'paneBlock') return 'layout'
+  if (type === 'heading' || type === 'paragraph') return `${type} "${shortText(b?.text)}"`
+  return clean(type) || '?'
+}
+
+/** `page <slug>: b1 · b2 — saved: yes|no`, trailing blocks dropped to fit DETAIL_PAGE_MAX. */
+function pageLine(p) {
+  const slug = clean(p?.slug)
+  if (p?.extra === true) return cut(`page ${slug}: extra page "${clean(p?.title)}"`, DETAIL_PAGE_MAX)
+  const parts = (Array.isArray(p?.blocks) ? p.blocks : []).map(showDetailBlock)
+  const tail = ` — saved: ${p?.unsavedAtEnd === true ? 'no' : 'yes'}`
+  const build = (n) => `page ${slug}: ${parts.slice(0, n).join(' · ')}${n < parts.length ? `${n ? ' · ' : ''}… and ${parts.length - n} more` : ''}${tail}`
+  let n = parts.length
+  while (n > 0 && build(n).length > DETAIL_PAGE_MAX) n--
+  return cut(build(n), DETAIL_PAGE_MAX)
+}
+
+/** A layout tree in words: names from siteBlocks, `side by side [ A | B ]`, `below each other [ A / B ]`. */
+function treeWords(node, names, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 20) return '?'
+  if (node.type === 'leaf') return clean(names.get(String(node.blockId)) ?? node.blockId) || '?'
+  if (node.type === 'nested') return treeWords(node.layout?.root, names, depth + 1)
+  if (node.type === 'split') {
+    const kids = childrenOf(node).map((c) => treeWords(c, names, depth + 1))
+    if (node.direction === 'horizontal') return `side by side [ ${kids.join(' | ')} ]`
+    if (node.direction === 'vertical') return `below each other [ ${kids.join(' / ')} ]`
+  }
+  return '?'
+}
+
+/** `layout on <slug>: <tree> · buttons: … · collapsed: … · breakpoints at: …`, then the check's warnings and notes. */
+function layoutLines(slug, pane, names) {
+  const layout = pane?.attrs?.layout
+  const list = (v) => (Array.isArray(v) ? v.map(clean) : [])
+  const parts = [treeWords(layout?.root, names)]
+  const buttons = list(layout?.buttons)
+  const collapsed = list(layout?.collapsed)
+  const widths = (Array.isArray(layout?.breakpoints) ? layout.breakpoints : []).map((b) => clean(b?.minWidth))
+  if (buttons.length) parts.push(`buttons: ${buttons.join(', ')}`)
+  if (collapsed.length) parts.push(`collapsed: ${collapsed.join(', ')}`)
+  if (widths.length) parts.push(`breakpoints at: ${widths.join(', ')}`)
+  const out = [cut(`layout on ${slug}: ${parts.join(' · ')}`, DETAIL_LAYOUT_MAX)]
+  for (const w of list(pane?.check?.warnings)) out.push(cut(`check warning: ${w}`, DETAIL_PAGE_MAX))
+  for (const n of list(pane?.check?.notes)) out.push(cut(`check note: ${n}`, DETAIL_PAGE_MAX))
+  return out
+}
+
+/**
+ * What a site-task run built, from its export only: one line per page, one per layout (plus the
+ * site check's warnings and notes), then the page-tool call count. At most DETAIL_MAX_LINES lines.
+ * Returns undefined for an export it cannot read; never throws.
+ */
+export function siteDetail(exp) {
+  try {
+    if (!exp || typeof exp !== 'object' || Array.isArray(exp)) return undefined
+    const pages = Array.isArray(exp.pages) ? exp.pages : []
+    const lines = [...pages.map(pageLine), ...allLayoutLines(pages, blockNames(exp.siteBlocks))]
+    lines.push(`page-tool calls: ${typeof exp.toolCalls === 'number' ? exp.toolCalls : 'not recorded'}`)
+    return capLines(lines)
+  } catch {
+    return undefined
+  }
+}
+
+/** Block id → its name, from the export's siteBlocks (entries without a name are left out). */
+function blockNames(siteBlocks) {
+  const named = (Array.isArray(siteBlocks) ? siteBlocks : []).filter((b) => typeof b?.id === 'string' && typeof b.name === 'string' && b.name)
+  return new Map(named.map((b) => [b.id, b.name]))
+}
+
+/** The layout lines of every layout block, in page order (extra pages skipped). */
+function allLayoutLines(pages, names) {
+  const out = []
+  for (const p of pages.filter((x) => x?.extra !== true)) {
+    const panes = (Array.isArray(p?.blocks) ? p.blocks : []).filter((b) => b?.type === 'paneBlock')
+    for (const b of panes) out.push(...layoutLines(clean(p.slug), b, names))
+  }
+  return out
+}
+
+/** At most DETAIL_MAX_LINES lines: when over, the first ones and `… and <n> more line(s)`. */
+function capLines(lines) {
+  if (lines.length <= DETAIL_MAX_LINES) return lines
+  const kept = lines.slice(0, DETAIL_MAX_LINES - 1)
+  return [...kept, `… and ${lines.length - kept.length} more line(s)`]
+}
+
+/** The verdict plus `detail` from the export when there is any; ok/reason are already decided. */
+function withDetail(ctx, verdict) {
+  const detail = ctx.pagesPath && existsSync(ctx.pagesPath) ? siteDetail(readJsonQuiet(ctx.pagesPath)) : undefined
+  return detail?.length ? { ...verdict, detail } : verdict
+}
+
 /** One layout task: the prompt from LAYOUT_TASKS, the check from layoutFail. */
 function layoutTask(id, title) {
   const t = LAYOUT_TASKS[id]
@@ -442,8 +583,7 @@ function layoutTask(id, title) {
       'Change nothing else.',
     check(ctx = {}) {
       const reason = layoutFail(ctx)
-      if (reason) return { ok: false, reason }
-      return { ok: true, reason: 'layout meets every need' }
+      return withDetail(ctx, reason ? { ok: false, reason } : { ok: true, reason: 'layout meets every need' })
     },
   }
 }
@@ -551,8 +691,7 @@ export const GOLDEN_TASKS = [
       'Save every page you changed. Change nothing else.',
     check(ctx = {}) {
       const reason = pageEditFail(ctx)
-      if (reason) return { ok: false, reason }
-      return { ok: true, reason: 'pages match the expected result' }
+      return withDetail(ctx, reason ? { ok: false, reason } : { ok: true, reason: 'pages match the expected result' })
     },
   },
   // Job 2 of the model test set (#6018): build one page's layout from the site's existing blocks.

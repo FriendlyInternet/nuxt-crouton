@@ -114,3 +114,37 @@ test('layout-reception with a seed export (no model) → exit 1, FAIL page recep
   assert.equal(r.status, 1, r.stdout + r.stderr)
   assert.match(r.stdout, /^golden-layout-reception: FAIL — page reception: no layout$/m)
 })
+
+// ── --detail-file (#6027): what a site-task run built goes to a file, never after the verdict line ──
+// covers: T2
+test('page-edit --detail-file writes a JSON array; the printed line is unchanged and the last output line', () => {
+  const detail = join(tmp, 'detail-page-edit.json')
+  const plain = runPages('--pages-path', pagesExport('seed'), '--expected-path', KEY)
+  const r = runPages('--detail-file', detail, '--pages-path', pagesExport('seed'), '--expected-path', KEY)
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.equal(r.stdout, plain.stdout)
+  assert.equal(r.stdout, 'golden-page-edit: FAIL — page about unchanged\n')
+  assert.equal(r.stderr, '')
+  const lines = JSON.parse(readFileSync(detail, 'utf8'))
+  assert.ok(Array.isArray(lines) && lines.length === 4, JSON.stringify(lines))
+  assert.match(lines[0], /^page about: heading "About us" · paragraph "/)
+  assert.equal(lines.at(-1), 'page-tool calls: not recorded')
+})
+
+// covers: T2
+test('--detail-file after --dry-run keeps --dry-run a flag; reports-only writes no detail file', () => {
+  const detail = join(tmp, 'detail-reports.json')
+  const report = join(tmp, 'report.md')
+  writeFileSync(report, '# R\n## Summary\n## Findings\n')
+  const r = spawnSync(process.execPath, ['scripts/eval-golden/run.mjs', '--task', 'reports-only', '--dry-run', '--detail-file', detail, '--report-path', report], { cwd: ROOT, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.stdout, 'golden-reports-only: PASS — report present with required sections\n')
+  assert.equal(existsSync(detail), false)
+})
+
+// covers: T2
+test('an unwritable --detail-file changes nothing: same line, same exit', () => {
+  const r = runPages('--detail-file', join(tmp, 'no-such-dir', 'd.json'), '--pages-path', pagesExport('good'), '--expected-path', KEY)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.stdout, 'golden-page-edit: PASS — pages match the expected result\n')
+})
