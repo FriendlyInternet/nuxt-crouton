@@ -30,8 +30,27 @@
  * (`ensureTillTeam`, written only when missing or changed) so a helper's PIN
  * login finds the team. A till that already holds another team's organization
  * applies nothing, keeps its cursor and logs one error per start.
+ *
+ * Print choice (#6020): the reply also carries `printTransports: [{ eventId,
+ * transport }]` — every `print_transports` row of the device's team
+ * (`loadPullPrintTransports`). The till applies it after the team check
+ * (`applyPulledPrintTransports`): one way, only a missing or different row is
+ * written, never the heartbeat columns, no outbox, no cursor change. The till
+ * sends `drainerAge` (ms since its newest `local-drainer` tick,
+ * `localDrainerAge`) and the cloud stamps `lastDrainerTickAt` on that team's
+ * `local-drainer` rows (`stampDrainerHeartbeat`), so the online settings show
+ * the till's printing as alive. An age, not a time, so the till's clock does
+ * not matter.
  */
-import { and, asc, eq, gte, isNull, ne } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNull, ne } from 'drizzle-orm'
+import {
+  getAllPrintTransports,
+  isPrintTransport,
+  PRINT_TRANSPORT,
+  type PrintTransport,
+  shouldStampHeartbeat,
+  upsertPrintTransport,
+} from '@fyit/crouton-printing/server/utils/print-transport'
 import { CONFIG_ENTITY_TYPES, type ConfigEntityType } from './config-capture'
 import { correctTimestamp, resolveConflict, type ConfigVersion, type ConflictReason } from './config-conflict'
 import { syncAuthHeaders, type PushOptions } from './cloud-sync-pusher'
@@ -64,6 +83,105 @@ export interface PullReply {
   serverNow: number
   /** The paired device's team (#5900); absent from an online kassa that predates it. */
   team?: PullTeam
+  /** Each event's print choice for the device's team (#6020); absent from an online kassa that predates it. */
+  printTransports?: PullPrintTransport[]
+}
+
+/** The only print-transport data that reaches a till. */
+export interface PullPrintTransport {
+  eventId: string
+  transport: string
+}
+
+/** Cloud side: every print-transport row of the team, as `{ eventId, transport }` only. */
+export async function loadPullPrintTransports(db: any, teamId: string): Promise<PullPrintTransport[]> {
+  const rows = await getAllPrintTransports(db)
+  return rows
+    .filter((row: any) => row.teamId === teamId)
+    .map((row: any) => ({ eventId: row.eventId, transport: row.transport }))
+}
+
+/**
+ * Cloud side: stamp `lastDrainerTickAt = now - rawAge` on the team's
+ * `local-drainer` rows, throttled against the tick (an older tick never
+ * replaces a newer one). Bad input stamps nothing. Returns rows written.
+ */
+export async function stampDrainerHeartbeat(db: any, teamId: string, rawAge: unknown, now: Date = new Date()): Promise<number> {
+  const tick = drainerTick(rawAge, now)
+  if (!tick) return 0
+  const rows = await getAllPrintTransports(db)
+  const ids = rows
+    .filter((row: any) => row.teamId === teamId && needsDrainerStamp(row, tick))
+    .map((row: any) => row.eventId as string)
+  if (ids.length === 0) return 0
+  const { printTransports } = await import('@fyit/crouton-printing/server/database/schema')
+  await db.update(printTransports)
+    .set({ lastDrainerTickAt: tick.toISOString() })
+    .where(inArray(printTransports.eventId, ids))
+  return ids.length
+}
+
+/**
+ * Till side: apply the pulled print choices. Writes only a missing or
+ * different row (never the heartbeat columns), skips unknown values, leaves
+ * events not in the list alone. No outbox, no cursor. Returns rows written.
+ */
+export async function applyPulledPrintTransports(db: any, list: unknown, teamId?: string | null): Promise<number> {
+  if (!Array.isArray(list)) return 0
+  const current = new Map<string, string>()
+  for (const row of await getAllPrintTransports(db)) current.set(row.eventId, row.transport)
+  const changed = list.filter(isPulledPrintTransport).filter(item => current.get(item.eventId) !== item.transport)
+  for (const item of changed) {
+    await upsertPrintTransport(db, { eventId: item.eventId, transport: item.transport, teamId })
+  }
+  return changed.length
+}
+
+/** A list item with a text event id and a known transport. */
+function isPulledPrintTransport(item: any): item is { eventId: string, transport: PrintTransport } {
+  return typeof item?.eventId === 'string' && item.eventId !== '' && isPrintTransport(item.transport)
+}
+
+/** A number, or non-empty text — never null, an array or an object. */
+const isAgeInput = (raw: unknown): raw is number | string =>
+  typeof raw === 'number' || (typeof raw === 'string' && raw !== '')
+
+/** A drainer age of 0 ms or more, else null. */
+function parseDrainerAge(raw: unknown): number | null {
+  if (!isAgeInput(raw)) return null
+  const n = Number(raw)
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+/** `now - age` as a valid date, else null (bad age, or too large for a date). */
+function drainerTick(raw: unknown, now: Date): Date | null {
+  const age = parseDrainerAge(raw)
+  if (age === null) return null
+  const tick = new Date(now.getTime() - age)
+  return Number.isNaN(tick.getTime()) ? null : tick
+}
+
+/** A `local-drainer` row whose last tick is older than `tick` by the throttle window. */
+const needsDrainerStamp = (row: any, tick: Date): boolean =>
+  row.transport === PRINT_TRANSPORT.LOCAL_DRAINER && shouldStampHeartbeat(row.lastDrainerTickAt, tick)
+
+/** A `local-drainer` row's tick in epoch ms, else null. */
+function drainerTickMs(row: any): number | null {
+  if (row.transport !== PRINT_TRANSPORT.LOCAL_DRAINER || !row.lastDrainerTickAt) return null
+  const ms = Date.parse(row.lastDrainerTickAt)
+  return Number.isNaN(ms) ? null : ms
+}
+
+function warnPrintSync(e: any): undefined {
+  console.warn('[crouton-sales] print choice not synced:', e?.message)
+  return undefined
+}
+
+/** Till side: ms since the newest `local-drainer` tick, or undefined when there is none. */
+export async function localDrainerAge(db: any, now: number = Date.now()): Promise<number | undefined> {
+  const ticks = (await getAllPrintTransports(db)).map(drainerTickMs).filter((ms): ms is number => ms !== null)
+  if (ticks.length === 0) return undefined
+  return Math.max(0, now - Math.max(...ticks))
 }
 
 /** The only team data that reaches a till. */
@@ -364,13 +482,15 @@ export async function pullConfigChanges(db: any, opts: PullOptions = {}): Promis
   let cursor: number = state?.cursor ?? 0
   let skip: number = state?.skip ?? 0
   const out: PullResult = { pages: 0, applied: 0, kept: [], rejected: 0, cursor }
+  // The print choice rides along; it never breaks the config pull (#6020).
+  const drainerAge = await localDrainerAge(db).catch(warnPrintSync)
 
   for (let page = 0; page < (opts.maxPages ?? MAX_PULL_PAGES); page++) {
     const sentAt = Date.now()
     const reply: PullReply = await doFetch(url, {
       method: 'GET',
       headers,
-      query: { since: cursor, skip, limit: opts.limit ?? DEFAULT_PULL_LIMIT },
+      query: { since: cursor, skip, limit: opts.limit ?? DEFAULT_PULL_LIMIT, ...(drainerAge !== undefined ? { drainerAge } : {}) },
       timeout: opts.timeoutMs ?? 15000,
       retry: 0,
     })
@@ -387,6 +507,8 @@ export async function pullConfigChanges(db: any, opts: PullOptions = {}): Promis
         break
       }
     }
+    // After the team check: a till of another team never gets here (#6020).
+    await applyPulledPrintTransports(db, reply?.printTransports, reply?.team?.id ?? opts.teamId ?? null).catch(warnPrintSync)
     const changes = Array.isArray(reply?.changes) ? reply.changes : []
     const res = await applyPulledChanges(db, changes, {
       teamId: opts.teamId, deviceId, tables: opts.tables, tombstones: opts.tombstones, outbox: opts.outbox,

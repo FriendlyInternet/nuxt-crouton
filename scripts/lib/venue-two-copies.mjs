@@ -5,7 +5,9 @@
 // must pair and sync with the online copy (menu, PIN, orders online and
 // offline, no sign-up, live price, no accounts), and its address must show the
 // till screen while the online copy still sends `/` to the login (g10, #5964).
-// g11 (opt-in, VENUE_SHOTS_DIR set) photographs the till screens.
+// g11 (#6020): a stand-in printer and "Local device" chosen online reach the
+// Pi, which then prints its own orders exactly once, also offline.
+// g12 (opt-in, VENUE_SHOTS_DIR set) photographs the till screens.
 //
 // Node built-ins only (scripts/bare-node-imports.test.mjs): `@libsql/client` is
 // loaded from the copied bundle. The pure helpers are tested in
@@ -198,7 +200,7 @@ async function peek(origin, path) {
 
 const idOf = json => json?.id ?? json?.data?.id ?? json?.[0]?.id
 
-// ── The steps (g1–g11) ───────────────────────────────────────────────────────
+// ── The steps (g1–g12) ───────────────────────────────────────────────────────
 // Each returns true on success; the first false stops the rest (they build on it).
 
 async function onlineCreate(s, what, body) {
@@ -398,6 +400,111 @@ async function g10StartPage(s, r) {
   return true
 }
 
+/**
+ * A stand-in ESC/POS printer on 127.0.0.1: answers each connection's status
+ * queries with three "all good" bytes (0x12) and counts tickets. The drainer
+ * opens two connections per ticket, the first with only the 9 status bytes,
+ * so only a connection carrying more than 9 bytes counts as a ticket.
+ */
+function fakePrinter() {
+  const printer = { tickets: 0, port: 0, server: null }
+  printer.server = createServer((socket) => {
+    let bytes = 0
+    let answered = false
+    socket.on('data', (d) => {
+      bytes += d.length
+      if (!answered) { answered = true; socket.write(Buffer.from([0x12, 0x12, 0x12])) }
+    })
+    socket.on('error', () => {})
+    socket.on('close', () => { if (bytes > 9) printer.tickets++ })
+  })
+  return new Promise((ok, ko) => {
+    printer.server.once('error', ko)
+    printer.server.listen(0, '127.0.0.1', () => { printer.port = printer.server.address().port; ok(printer) })
+  })
+}
+
+const piJobs = (s, orderId, status) => count(s.ctx.out, s.piDb,
+  `select count(*) as n from print_jobs where ref_id = ?${status === undefined ? '' : ' and status = ?'}`,
+  status === undefined ? [orderId] : [orderId, status])
+
+async function setTransport(s, transport) {
+  const { origin, teamId, cookie } = s.online
+  const res = await call(origin, 'PUT', `/api/crouton-sales/teams/${teamId}/events/${s.eventId}/print-transport`, { transport }, { cookie })
+  if (res.status !== 200) throw new Error(`print-transport PUT ${transport} online answered ${res.status}: ${res.text}`)
+  const ms = await waitFor(`transport ${transport}`, async () =>
+    (await query(s.ctx.out, s.piDb, 'select transport from print_transports where event_id = ?', [s.eventId]))[0]?.transport === transport)
+  if (ms === null) throw new Error(`"${transport}" chosen online did not reach the Pi within 90 s`)
+  return ms
+}
+
+/** Throws with the first fact that does not hold; returns the facts that did. */
+async function printsOnThePi(s, printer) {
+  const { origin, teamId, cookie } = s.online
+  const facts = []
+  const printerId = await onlineCreate(s, 'printers', {
+    eventId: s.eventId, locationId: s.locationId, title: 'Bar printer', ipAddress: '127.0.0.1', port: String(printer.port)
+  })
+  if (await waitFor('printer', async () =>
+    await count(s.ctx.out, s.piDb, 'select count(*) as n from sales_printers where id = ?', [printerId]) === 1) === null) {
+    throw new Error('the printer added online did not reach the Pi within 90 s')
+  }
+  facts.push(`printer + "Local device" on the Pi after ${await setTransport(s, 'local-drainer')} ms`)
+
+  s.order3 = await piOrder(s)
+  if (await waitFor('ticket 1', () => printer.tickets === 1) === null) throw new Error(`the Pi order reached the printer ${printer.tickets} times within 90 s (want 1)`)
+  await sleep(6000)
+  if (printer.tickets !== 1) throw new Error(`the Pi order reached the printer ${printer.tickets} times (want exactly 1)`)
+  if (await piJobs(s, s.order3, '2') !== 1) throw new Error('the Pi order\'s print job is not done on the Pi')
+  if (await waitFor('online job done', async () =>
+    await count(s.ctx.out, s.onlineDb, 'select count(*) as n from print_jobs where ref_id = ? and status = ?', [s.order3, '2']) === 1) === null) {
+    throw new Error('the Pi order\'s print job is not done on the online copy within 90 s')
+  }
+  facts.push('a Pi order printed exactly once, its job done on both copies')
+
+  if (await waitFor('heartbeat', async () =>
+    !!(await call(origin, 'GET', `/api/crouton-sales/teams/${teamId}/events/${s.eventId}/print-transport`, undefined, { cookie })).json?.lastDrainerTickAt) === null) {
+    throw new Error('the online print-transport endpoint gave no lastDrainerTickAt within 90 s')
+  }
+  facts.push('online shows the Pi\'s printing as alive')
+
+  await s.online.stop()
+  try {
+    s.order4 = await piOrder(s)
+    if (await waitFor('ticket 2', () => printer.tickets === 2) === null) throw new Error(`with the online copy stopped the printer got ${printer.tickets} tickets within 90 s (want 2)`)
+  } finally {
+    if (!await s.online.start()) throw new Error('the online copy did not start again')
+  }
+  facts.push('a second order printed with the online copy stopped')
+
+  await setTransport(s, 'router-spooler')
+  s.order5 = await piOrder(s)
+  await sleep(8000)
+  if (printer.tickets !== 2) throw new Error(`after switching to the router online the printer got ${printer.tickets} tickets (want 2)`)
+  if (await piJobs(s, s.order5, '0') !== 1) throw new Error('after switching to the router the new order\'s job is not pending on the Pi')
+  facts.push('after switching to the router online the Pi sent nothing')
+
+  const old = await piJobs(s, s.order1) + await piJobs(s, s.order2)
+  if (old !== 0) throw new Error(`the g5/g6 orders (made before the printer) have ${old} print job(s) (want 0)`)
+  facts.push('the g5/g6 orders have no print job')
+  return facts
+}
+
+async function g11Prints(s, r) {
+  let printer
+  try {
+    printer = await fakePrinter()
+    const prev = s.cleanup
+    s.cleanup = async () => { printer.server.close(); await prev() }
+    const facts = await printsOnThePi(s, printer)
+    r.pass(`g11) ${facts.join('; ')}`)
+    return true
+  } catch (e) {
+    r.fail(`g11) ${e.message}`)
+    return false
+  }
+}
+
 const SHOT_EXTRA_PRODUCTS = 15
 
 const NEXT_HELPER = /Volgende helper|Next helper|Bénévole suivant/
@@ -421,11 +528,11 @@ async function shootTill(s, browser, dir, width, height) {
   return page
 }
 
-async function g11Shots(s, r) {
+async function g12Shots(s, r) {
   const dir = process.env.VENUE_SHOTS_DIR
   if (!dir) return true
   let chromium
-  try { ({ chromium } = await import('playwright-core')) } catch (e) { r.fail(`g11) playwright-core not loadable: ${e.message}`); return false }
+  try { ({ chromium } = await import('playwright-core')) } catch (e) { r.fail(`g12) playwright-core not loadable: ${e.message}`); return false }
   mkdirSync(dir, { recursive: true })
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || '/usr/bin/google-chrome' })
   try {
@@ -453,16 +560,16 @@ async function g11Shots(s, r) {
       await pages[i].screenshot({ path: join(dir, `till-no-event-${w}.png`), fullPage: true })
     }
   } catch (e) {
-    r.fail(`g11) ${e.message}`)
+    r.fail(`g12) ${e.message}`)
     return false
   } finally {
     await browser.close()
   }
-  r.pass(`g11) six till pictures in ${dir}`)
+  r.pass(`g12) six till pictures in ${dir}`)
   return true
 }
 
-const STEPS = [g1Paired, g2PiStarts, g3Menu, g4Pin, g5OrderOnline, g6Offline, g7NoSignUp, g8Price, g9NothingPrivate, g10StartPage, g11Shots]
+const STEPS = [g1Paired, g2PiStarts, g3Menu, g4Pin, g5OrderOnline, g6Offline, g7NoSignUp, g8Price, g9NothingPrivate, g10StartPage, g11Prints, g12Shots]
 
 /**
  * g) Pair a second ("Pi") copy with the online copy and prove it syncs.

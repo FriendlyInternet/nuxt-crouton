@@ -224,7 +224,9 @@ async function startServer(ctx, r) {
     NITRO_PORT: String(ctx.port),
     NITRO_HOST: '127.0.0.1',
     BETTER_AUTH_SECRET: 'venue-check',
-    BETTER_AUTH_URL: ctx.origin
+    BETTER_AUTH_URL: ctx.origin,
+    // The online copy plays Cloudflare, which has no drainer: its own would fail the Pi's empty mirror jobs and stamp the heartbeat itself (#6020).
+    CROUTON_PRINTING_DRAINER: '0'
   }
   ctx.server = await startBundle({ out: ctx.out, cwd: ctx.tmp, port: ctx.port, env, onLog: (d) => { ctx.log += d } })
   if (ctx.server) { r.pass('c) server started from the temp folder, /auth/login 200'); return true }
