@@ -160,6 +160,84 @@ test.describe('the « Calendar » block composes Locations tabs + Options / Cale
     }
   })
 
+  // #5907: the block draws no outer padding (the layout's gap gives it) and spaces its parts
+  // with `--ui-layout-gap`, falling back to 12 px when the variable is unset
+  // covers: T5
+  test('the block has no outer padding and spaces its parts with the layout gap (12 px fallback)', async ({ page, baseURL }) => {
+    test.setTimeout(300000)
+    const base = baseURL || 'http://localhost:3000'
+    await ensureBookingLocations(page, base, 2)
+    await ensureAuthed(page, base)
+    const { teamId, slug, headers } = await team(page, base)
+
+    const layoutUrl = `${base}/api/teams/${teamId}/crouton-layouts/default`
+    const before = await page.request.get(layoutUrl, { headers })
+    const saved = before.ok() ? (await before.json().catch(() => null))?.tree ?? null : null
+    try {
+      const put = await page.request.put(layoutUrl, {
+        headers,
+        data: { tree: { renderer: 'panes', root: { type: 'leaf', blockId: 'bookings-calendar' } } },
+      })
+      expect(put.ok(), `layout PUT failed: ${put.status()} ${await put.text()}`).toBeTruthy()
+
+      await page.setViewportSize(WIDE)
+      const top = await openPreview(page, base, slug)
+      const root = page.locator('[data-part-root]').first()
+      const sticky = root.locator(':scope > [data-part="sticky"]')
+      const scroll = root.locator(':scope > [data-part="scroll"]')
+      const px = (l: Locator, prop: string) => l.evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop)
+
+      // week view: the top row's first child starts at the block's left edge
+      const [rootLeft, firstLeft] = await Promise.all([
+        root.evaluate(e => e.getBoundingClientRect().left),
+        top.evaluate(e => (e.children[0] as HTMLElement).getBoundingClientRect().left),
+      ])
+      expect(Math.abs(firstLeft - rootLeft)).toBeLessThanOrEqual(1)
+      expect(await px(top, 'padding-bottom')).toBe('12px')
+      expect(await px(sticky, 'padding-bottom')).toBe('12px')
+      // the List block (the scroll area's last element: the Map renders nothing while « Carte » is off)
+      const listPadding = await scroll.evaluate((s) => {
+        const cs = getComputedStyle(s.lastElementChild as HTMLElement)
+        return [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft]
+      })
+      expect(listPadding).toEqual(['0px', '0px', '0px', '0px'])
+
+      // the fallback: with the variable unset the gap is still 12 px; a set value is followed
+      await root.evaluate((e) => { (e as HTMLElement).style.setProperty('--ui-layout-gap', 'initial') })
+      expect(await px(top, 'padding-bottom')).toBe('12px')
+      await root.evaluate((e) => { (e as HTMLElement).style.setProperty('--ui-layout-gap', '20px') })
+      expect(await px(top, 'padding-bottom')).toBe('20px')
+      await root.evaluate((e) => { (e as HTMLElement).style.removeProperty('--ui-layout-gap') })
+
+      // month view: the grid has no side margin; the list starts 12 px under it
+      await root.evaluate((el) => { (el as HTMLElement).style.height = '300px' })
+      const calendarRow = root.locator(':scope > [data-part="sticky"] > [data-part="calendar"]')
+      await calendarRow.getByRole('button', { name: 'Switch between week and month' }).first().click()
+      await expect(calendarRow.getByRole('button', { name: 'Switch between week and month' }).first()).toHaveAttribute('aria-expanded', 'true')
+      const grid = root.locator('[data-flat-month] > :last-child').first()
+      await expect(grid).toBeAttached()
+      expect(await px(grid, 'margin-left')).toBe('0px')
+      const [gridBottom, listTop] = await Promise.all([
+        grid.evaluate(e => e.getBoundingClientRect().bottom),
+        scroll.evaluate(e => e.getBoundingClientRect().top),
+      ])
+      expect(Math.abs(listTop - gridBottom - 12)).toBeLessThanOrEqual(1)
+
+      // the month title still sticks right under the top row while the block scrolls
+      const titleRow = root.getByRole('button', { name: 'Previous month' }).first().locator('xpath=../..')
+      const scrolled = await root.evaluate((el) => { el.scrollTop = 150; return el.scrollTop })
+      expect(scrolled).toBeGreaterThan(0)
+      const bottomOf = (l: Locator) => l.evaluate(e => e.getBoundingClientRect().bottom)
+      await expect.poll(async () => {
+        const [topBottom, titleTop] = await Promise.all([bottomOf(top), titleRow.evaluate(e => e.getBoundingClientRect().top)])
+        return Math.abs(titleTop - topBottom)
+      }).toBeLessThanOrEqual(2)
+    }
+    finally {
+      if (saved) await page.request.put(layoutUrl, { headers, data: { tree: saved } }).catch(() => {})
+    }
+  })
+
   // owner phone test (16 Dec 18:11 Bangkok): locations that don't fit stay in one sideways row
   // (as on main, #4471) — not in the ⋯ menu, which holds only the manage items
   test('at 360 px the location tabs are one sideways-scrolling row; the ⋯ menu only manages', async ({ page, baseURL }) => {
