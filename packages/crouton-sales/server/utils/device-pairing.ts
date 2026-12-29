@@ -23,6 +23,7 @@ import {
 // App-owned collection schema, reached through the consuming app's alias —
 // the same route `server/plugins/scoped-access.ts` already uses.
 import { salesEvents } from '../../collections/events/server/database/schema'
+import { findCurrentEvent } from './current-event'
 
 /** #1366's routers. Listed and revoked alongside tills. */
 const PRINT_DEVICE_RESOURCE_TYPE = 'print-device'
@@ -70,20 +71,11 @@ export type ClaimDeviceResult
   }
 
 /**
- * Resolve the organization's current event.
- *
- * Deliberately tolerant: a till is often provisioned before the event row
- * exists, so "no current event" is a normal state, not an error. The event is
- * resolved again at use time.
+ * The org's current event id (shared lookup with GET /till, #5952). A till can
+ * be provisioned before the event exists — then null; resolved again at use.
  */
-async function findCurrentEventId(organizationId: string): Promise<string | null> {
-  const db = useDB()
-  const [row] = await db
-    .select({ id: salesEvents.id })
-    .from(salesEvents)
-    .where(and(eq(salesEvents.teamId, organizationId), eq(salesEvents.isCurrent, true)))
-    .limit(1)
-  return row?.id ?? null
+async function currentEventId(organizationId: string): Promise<string | null> {
+  return (await findCurrentEvent(useDB(), organizationId))?.id ?? null
 }
 
 export type MintTeamPairingCodeResult
@@ -151,7 +143,7 @@ export async function claimDevice(options: ClaimDeviceOptions): Promise<ClaimDev
     ok: true,
     deviceId: redeemed.grant.resourceId,
     orgId,
-    eventId: await findCurrentEventId(orgId),
+    eventId: await currentEventId(orgId),
     token: redeemed.token,
     tokenExpiresAt: redeemed.tokenExpiresAt,
     deviceSecret: redeemed.deviceSecret

@@ -30,6 +30,7 @@ e2e/                         # the harness (Playwright) — NOT a workspace pack
   document-scroll.smoke.spec.ts  # minimal: at 390×844 admin pages scroll the page with a sticky top bar; opted-out tools and 1280 keep the fixed box (#4594); minimal + with-pages + with-bookings: at 390×844 html and body have the admin frame's colour and exactly the colour the screen paints (light + dark; layout builder, collection list, Members, Pages workspace and under the page editor, Bookings), Safari's bottom-edge pick finds that one colour on the layout builder, the ☰ menu and page editor slide-overs run past the bottom, the pick finds their colour and their last item still ends on screen; 1280 leaves html untouched (#5086)
   team-theme.smoke.spec.ts   # any fixture: after a fresh sign-in (boot on /auth/login), Uiterlijk loads (#4551) and the team's theme applies with no reload (#4563)
   mcp-oauth.smoke.spec.ts    # with-mcp-oauth only: MCP sign-in (DCR + PKCE, French consent, refresh); T2 boots a second dev server with CROUTON_MCP_OAUTH=0 on its own port/build dir (#4096)
+  page-tools.smoke.spec.ts   # with-page-tools only: script sign-in, then list/read/edit/save through the page tools, 401 without a token (#5945)
   printing.smoke.spec.ts     # with-sales only: four-tier order→print→done + transport-routing (#1324) + router self-pairing (#1366) smoke vs an in-test fake :9100 printer (optional)
   team-requests.smoke.spec.ts # with-sales only: Team › Uitnodigingen / Leden ask for their list at most twice in 8 s, no reload loop (#4720)
   public-locale.smoke.spec.ts # with-pages only: server HTML of /<team>/<loc> (and a nested page) has lang=<loc>, the menu and labels in <loc>, over fr→nl→fr→en back to back; a client-side fr→nl→fr move switches them without a reload (#4417); first Tab on each language is the skip-to-content link and Enter moves focus to `<main id="main-content">` (#4422)
@@ -51,6 +52,7 @@ fixtures/                    # the apps under test — real crouton apps, one pe
   with-devtools/             # + @fyit/crouton-devtools + @fyit/crouton-feedback (feedback glasses launcher mounts via devtools installModule)
   with-relations/            # core only: categories ← products (categoryId refTarget FK); CRUD both + CroutonFormReferenceSelect mounts
   with-mcp-oauth/            # crouton-auth as the MCP sign-in provider + @fyit/crouton-mcp-toolkit (genericTools: false); no collections; runs mcp-oauth.smoke.spec.ts, flag on and off (#4096, #4127)
+  with-page-tools/           # + @fyit/crouton-pages + @fyit/crouton-collab + @fyit/crouton-mcp-toolkit with mcpOAuth (page tools); runs page-tools.smoke.spec.ts, signed in by scripts/eval-golden/site-sign-in.mjs (#5945)
   <name>/                    # add more here
     e2e.manifest.json        # declares what to smoke (collections, fields)
 ```
@@ -327,7 +329,9 @@ runs axe on the **live DOM** and **fails on any critical/serious violation**.
   by CI's `pnpm install`. Findings show up in the same Playwright HTML report / trace.
 
 ## Console guard (#2916)
-Every spec imports `test` from `./helpers` (not `@playwright/test`); it adds an auto
+Every spec imports `test` from `./helpers` (not `@playwright/test`) — exception:
+`page-tools.smoke.spec.ts` opens no browser page (it talks to the connector over HTTP),
+so it imports `test` from `@playwright/test` (#5945); it adds an auto
 fixture that collects console warnings/errors and uncaught page errors, and fails the
 test at the end if any match the list in `console-guard.cjs` — today
 `[Vue warn]: Failed to resolve component` (a component looked up by name is missing, so

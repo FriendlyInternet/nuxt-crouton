@@ -55,6 +55,17 @@ export interface HelperLoginOptions {
 }
 
 /**
+ * True when a fetch error is an HTTP 401 — a refused or expired helper token
+ * (`requireScopedAccess` answers 401). Reads `statusCode`, `status` or
+ * `response.status`, whichever the error carries (#5952).
+ */
+export function isUnauthorized(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const e = err as { statusCode?: number, status?: number, response?: { status?: number } }
+  return (e.statusCode ?? e.status ?? e.response?.status) === 401
+}
+
+/**
  * Helper authentication composable
  *
  * Provides backwards-compatible API matching the original useHelperAuth.
@@ -65,6 +76,20 @@ export function useHelperAuth() {
   const helperSession = useState<HelperSession | null>('helper-session', () => null)
   const isLoading = ref(false)
   const error = ref<string | null>(null)
+  // Bumped whenever a child (order history, client create, checkout) gets a
+  // 401 for the helper token — a `helperOnly` SalesPosPanel watches it and
+  // ends the session; every other panel ignores it (#5952).
+  const rejected = useState<number>('helper-rejected', () => 0)
+
+  /**
+   * Report a fetch error. When it is a 401 (token refused/expired) bump the
+   * shared `rejected` signal and return true; otherwise return false.
+   */
+  function reportRejected(err: unknown): boolean {
+    if (!isUnauthorized(err)) return false
+    rejected.value++
+    return true
+  }
 
   // The shared event session (crouton-auth): the page gate writes it when a
   // scoped page redeems the event's helper PIN, and our own PIN login writes
@@ -356,8 +381,10 @@ export function useHelperAuth() {
     helperSession: readonly(helperSession),
     isLoading: readonly(isLoading),
     error: readonly(error),
+    rejected: readonly(rejected),
 
     // Methods
+    reportRejected,
     login,
     loginAsAdmin,
     adoptScopedSession,

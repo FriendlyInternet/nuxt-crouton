@@ -111,6 +111,8 @@ export function usePosOrder(options: UsePosOrderOptions = {}) {
 
   // Always send the helper token explicitly (see useHelperHeaders for why).
   const { helperHeaders } = useHelperHeaders()
+  // A refused helper token (401) on checkout is passed on to the panel (#5952).
+  const { reportRejected } = useHelperAuth()
 
   // Captured at setup: checkout emits crouton:mutation after awaits, where
   // useNuxtApp() would lose the Nuxt context.
@@ -314,6 +316,11 @@ export function usePosOrder(options: UsePosOrderOptions = {}) {
       selectedClientName.value = null
 
       return response
+    }
+    catch (err) {
+      // Report a 401 and rethrow: the caller's "order failed" toast is unchanged.
+      reportRejected(err)
+      throw err
     }
     finally {
       isCheckingOut.value = false
