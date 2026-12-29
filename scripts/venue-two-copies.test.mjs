@@ -11,7 +11,8 @@ import {
   installerDeviceEnvKeys,
   parseEnvFile,
   parseUnitEnvironment,
-  piEnv
+  piEnv,
+  startPageProblems
 } from './lib/venue-two-copies.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -53,10 +54,43 @@ test('cleanEnv drops every CROUTON_SALES_*, FANFARE_* and the sign-up switch', (
     CROUTON_SALES_DEVICE_ID: 'd',
     FANFARE_API_URL: 'x',
     NUXT_PUBLIC_CROUTON_AUTH_SIGNUP: 'invite',
+    NUXT_PUBLIC_CROUTON_AUTH_UI_REDIRECTS_UNAUTHENTICATED: '/',
     NUXT_PUBLIC_OTHER: 'keep'
   }
   assert.deepEqual(cleanEnv(base), { PATH: '/bin', NUXT_PUBLIC_OTHER: 'keep' })
 })
+
+// T2 (#5964): the start-page rules g10 checks on the two running copies.
+const good = () => ({
+  slug: 'venue',
+  pi: {
+    root: { status: 200, location: '' },
+    till: { status: 200, json: { teamSlug: 'venue', eventSlug: 'two-copies' } },
+    admin: { status: 302, location: '/?redirect=/admin/venue/sales/events' }
+  },
+  online: {
+    root: { status: 302, location: '/auth/login' },
+    till: { status: 404, json: null }
+  }
+})
+
+test('startPageProblems: good answers give no problem', () => {
+  assert.deepEqual(startPageProblems(good()), [])
+})
+
+const oneProblem = (name, change) => test(`startPageProblems: ${name} is exactly one problem`, () => {
+  const a = good()
+  change(a)
+  const problems = startPageProblems(a)
+  assert.equal(problems.length, 1, problems.join('; '))
+})
+
+oneProblem('Pi / redirecting to the account login', (a) => { a.pi.root = { status: 302, location: '/auth/login' } })
+oneProblem('a till answer with an extra key', (a) => { a.pi.till.json = { ...a.pi.till.json, deviceId: 'd' } })
+oneProblem('a wrong eventSlug', (a) => { a.pi.till.json = { teamSlug: 'venue', eventSlug: 'other' } })
+oneProblem('Pi admin going to the account login', (a) => { a.pi.admin.location = '/auth/login?redirect=/admin/venue/sales/events' })
+oneProblem('online / answering 200', (a) => { a.online.root = { status: 200, location: '' } })
+oneProblem('online till answering 200', (a) => { a.online.till = { status: 200, json: { teamSlug: null, eventSlug: null } } })
 
 test('piEnv: clean base, port and origin, then the unit, then device.env wins', () => {
   const env = piEnv({

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 // Root dispatcher: send users straight to the sales events page for their team.
+// Signed out on a paired till (`/api/crouton-sales/till` answers): render
+// `<TillStart>` instead (#5964); anywhere else: the account login, as before.
 //
 // The redirect lives in ROUTE MIDDLEWARE, not a watchEffect (#1703). A
 // watchEffect re-runs on every reactive change and re-issues navigateTo, which
@@ -29,9 +31,17 @@ definePageMeta({
       // '/'. runWithContext re-binds it explicitly, which also means this keeps
       // working regardless of the array form or the transform's coverage.
       const nuxtApp = useNuxtApp()
+      const till = useState<{ teamSlug: string | null, eventSlug: string | null } | null>('kassa-till', () => null)
 
       const { loggedIn } = useAuth()
-      if (!loggedIn.value) return navigateTo('/auth/login')
+      if (!loggedIn.value) {
+        // Only a paired till answers; any error (404 on the online kassa) keeps
+        // today's redirect, so the online kassa never shows the till screen.
+        const answer = await $fetch<{ teamSlug: string | null, eventSlug: string | null }>('/api/crouton-sales/till').catch(() => null)
+        if (!answer) return nuxtApp.runWithContext(() => navigateTo('/auth/login'))
+        till.value = answer
+        return // render the till screen
+      }
 
       const slug = await resolveTeamSlug(useTeam())
       // No slug: fall through and render the team-less message. Never spin.
@@ -65,6 +75,8 @@ async function resolveTeamSlug(team: ReturnType<typeof useTeam>): Promise<string
   return pick()
 }
 
+const till = useState<{ teamSlug: string | null, eventSlug: string | null } | null>('kassa-till', () => null)
+
 const { logout } = useAuth()
 
 async function signOut() {
@@ -75,12 +87,14 @@ async function signOut() {
 
 <template>
   <!--
-    Reaching this template means the middleware ran and found no team — the
+    Signed out on a paired till: the till screen (#5964). Otherwise, reaching
+    this template means the middleware ran and found no team — the
     account genuinely belongs to none. That is a terminal, actionable state, not
     a loading state, so there is deliberately no spinner here: if this page
     renders at all, waiting cannot help.
   -->
-  <div class="min-h-screen flex items-center justify-center bg-(--ui-bg)">
+  <TillStart v-if="till" />
+  <div v-else class="min-h-screen flex items-center justify-center bg-(--ui-bg)">
     <div class="text-center space-y-3 px-6">
       <UIcon name="i-lucide-users" class="size-8 text-(--ui-text-dimmed)" aria-hidden="true" />
       <p class="text-(--ui-text-muted)">

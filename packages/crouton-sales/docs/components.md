@@ -248,6 +248,29 @@ File: `app/components/Pos/OrdersList.vue`
 | `printApiBasePath` | `string` | `"/api/pos/events"` | no | API base path for print endpoint |
 | `refreshInterval` | `number` | `10000` | no | Auto-refresh interval in ms (defaults to 10000) |
 
+## SalesPosPanel
+
+Event-keyed POS panel: helper PIN form, then the till
+
+File: `app/components/Pos/Panel.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `eventSlug` | `string` | - | yes | Slug of the event to open the POS for. |
+| `teamParam` | `string` | - | no | Team route param (slug or id). Defaults to `route.params.team`. |
+| `editable` | `boolean` | `true` | no | Allow admin editing affordances (only applies to team-member sessions). |
+| `hideEditToggle` | `boolean` | - | no | Pass-through to OrderInterface: hide the inline edit pencil (host renders its own). |
+| `showHeader` | `boolean` | `true` | no | Show the event title / logged-in-as header row. |
+| `closable` | `boolean` | - | no | Render a close button on the header's right — set when the panel runs inside the fullscreen kassa modal so the volunteer can exit. |
+| `helperOnly` | `boolean` | `false` | no | Helper-only till mode (#5952): no staff-login link, no adopt/admin auto-login, and a refused helper token (401) or a logout always lands on the empty PIN form, emitting `session-ended`. |
+| `editMode` | `boolean` | `false` | no |  |
+
+| Event | Payload |
+| --- | --- |
+| `update:editMode` | `[value: boolean]` |
+| `close` | `[]` |
+| `session-ended` | `[]` |
+
 ## SalesSettingsPrintPreviewModal
 
 Receipt preview with test print
