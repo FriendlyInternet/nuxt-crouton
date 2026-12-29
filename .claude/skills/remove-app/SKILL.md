@@ -91,7 +91,9 @@ run (resolving names from the app's `wrangler.jsonc`, or from the crouton naming
 convention `<app>[-staging]` / `<app>[-staging]-db` / `<app>[-staging]-kv` if the
 code is already gone) (the `env.staging` block when present — a POC deploys as
 `<name>-staging` too — and `deploy.config.json` for the live-sync parts; for removed
-code both files come from git history).
+code both files come from git history). For a site that was never in the repo it also
+tries `<app>-staging-blob`, `<app>.pmcp.dev` and the live-sync Worker/D1 — see
+[A site that was never in the repo](#a-site-that-was-never-in-the-repo).
 
 ### Step 3 — Remove the code (agent, via PR)
 On a feature branch:
@@ -154,6 +156,26 @@ issue, and CF resource it would touch). If correct, re-run with `dry_run: false`
 - `git branch -a | grep -i <app>` → empty.
 - A fresh `crouton init <app>` / `/deploy` works with **no leftover CF resource or
   branch collisions** (the acceptance test in #618).
+
+## A site that was never in the repo
+
+A site put online by hand from a branch (its code never merged) has no settings in the repo or
+in git history, so `teardown-app` guesses every name (#5989). Run it as usual: the dry run first
+(`--dry-run`, or `dry_run: true` in CI), then the real run in CI.
+
+- **Guessed parts (staging only):** Worker `<app>-staging`, D1 `<app>-staging-db`, KV
+  `<app>-staging-kv`, file bucket `<app>-staging-blob`, address `<app>.pmcp.dev`, and the
+  live-sync Worker `<app>-collab-staging` + its D1 `<app>-collab-staging-db`. Each is reported
+  as deleted, not found, or left. The prod half (`--scope both`) guesses no bucket, address or
+  live sync.
+- **A storage (KV) line "not found"** means it was left behind under another title — find it in
+  Cloudflare by the site's settings and remove it by hand.
+- **A bucket that still holds files** is refused by Cloudflare and the run goes red, naming it —
+  after the site and databases are already gone. Empty it in Cloudflare (empty it, do **not**
+  delete it), then run the clean-up again.
+- **A guessed address that still serves** is left with a warning that it may belong to another
+  site: check in Cloudflare which Worker holds it before you remove anything.
+- A run that finds nothing under any of these names fails (exit 1) — the names were wrong.
 
 ## Reference case — library-catalog (the first dogfood)
 
