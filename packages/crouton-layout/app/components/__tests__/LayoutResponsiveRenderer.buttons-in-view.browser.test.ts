@@ -4,8 +4,9 @@
  * (`bounded: true`, as on pages), no script, a 356×480 box. « Locations » beside
  * « Bookings chart » (so stacked at 356), the chart a button:
  *  - with a list of 3 rows and of 30 rows the whole button is inside the box without any
- *    scrolling, at the bottom, not touching the left edge; the last row can be scrolled into
- *    view and is then not covered by the button;
+ *    scrolling, not touching the left edge; the last row can be scrolled into view and is
+ *    then not covered by the button. #5878: the long list fills the box and the button is at
+ *    the bottom; the short one (`hug`) is its content's height, the button one gap under it;
  *  - the same with two blocks left over and one button, with two buttons that need two
  *    lines, and with the button first (then it is at the top);
  *  - at 1000 px the picture is the same as for the same layout without buttons.
@@ -170,16 +171,20 @@ function expectLastRowReachable(s: Seen, pane: string) {
 
 describe('T9 in a fixed-height box the button stays in view (#5687)', () => {
   for (const rows of [3, 30]) {
-    it(`a list of ${rows} rows: the button at the bottom, the last row reachable`, async () => {
+    it(`a list of ${rows} rows: the button ${rows === 3 ? 'right under the list' : 'at the bottom'}, the last row reachable`, async () => {
       const s = await layout(await render(tree(row(leaf('list', 'locations', rows), leaf('chart', 'bookings-chart')), ['chart'])), 356)
       const b = s.buttons['Bookings chart']!
       expect(b, 'the button is drawn').toBeTruthy()
       expectInside(b, s.box, 'button')
-      expectAtBottom(b, s.box, 'button')
-      // The list gets the rest of the height: it ends just above the button.
       const list = s.panes.list!
+      // The list ends one gap above the button.
       expect(list.y + list.h).toBeLessThanOrEqual(b.y + 0.5)
       expect(b.y - (list.y + list.h)).toBeLessThanOrEqual(SPACE.max + 1)
+      // #5878: a long list fills the box (button at the bottom); a short `hug` list is its
+      // content's 3 × 40 px and leaves the rest of the box empty below the button (it used to
+      // stretch to the button at the bottom).
+      if (rows === 30) expectAtBottom(b, s.box, 'button')
+      else expect(Math.abs(list.h - 120), 'short list: its content height').toBeLessThanOrEqual(1)
       expectLastRowReachable(s, 'list')
     }, 30_000)
   }

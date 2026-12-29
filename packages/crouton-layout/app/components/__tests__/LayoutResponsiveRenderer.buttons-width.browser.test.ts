@@ -7,8 +7,10 @@
  *  - at 356, 479, 480 and 1000, in « Aperçu » (view) and in the full-screen editor
  *    (interactive), each leaf is drawn exactly once — as a block or as a button, never both,
  *    never neither;
- *  - at 356×480 with a list of 3 and of 30 rows the button is at the bottom of the box and
- *    fully visible, the list's last row reachable (as `buttons-in-view`, published).
+ *  - at 356×480 with a list of 3 and of 30 rows the button is fully visible, the list's last
+ *    row reachable (as `buttons-in-view`, published). #5878: the short list (3 rows, `hug`) is
+ *    as tall as its content with the button one gap under it; the long one (30 rows) fills
+ *    the box and the button is at the bottom.
  *
  * No skip: if Chrome cannot launch, this test fails (a skipped test reads like a pass).
  */
@@ -198,7 +200,7 @@ describe('T7 rule: at a given width each leaf is drawn exactly once (#5689)', ()
 })
 
 describe('T7 in a fixed-height box at a given width the button stays in view (#5689)', () => {
-  it.each([3, 30])('356×480, a list of %i rows: the button at the bottom of the box, fully visible', async (rows) => {
+  it.each([3, 30])('356×480, a list of %i rows: the button right under the list or at the bottom of the box, fully visible', async (rows) => {
     const t = tree(row(leaf('list', 'locations', rows), leaf('chart', 'bookings-chart')), ['chart'])
     const s = await layout(await render(t, { width: 356 }), 356)
     const b = s.buttons.find(e => e[0] === 'Bookings chart')?.[1]
@@ -209,9 +211,13 @@ describe('T7 in a fixed-height box at a given width the button stays in view (#5
     expect(b!.x + b!.w).toBeLessThanOrEqual(s.box.x + s.box.w + 0.5)
     const gap = s.box.y + s.box.h - (b!.y + b!.h)
     expect(gap, 'space below').toBeGreaterThanOrEqual(11)
-    expect(gap, 'space below').toBeLessThanOrEqual(13)
     const list = s.panes.find(p => p[0] === 'list')![1]
     expect(list.y + list.h).toBeLessThanOrEqual(b!.y + 0.5)
+    // One gap between the list and the button (#5851).
+    expect(Math.abs(b!.y - (list.y + list.h) - 12), 'button one gap under the list').toBeLessThanOrEqual(1)
+    if (rows === 30) expect(gap, 'long list: button at the bottom').toBeLessThanOrEqual(13)
+    // #5878: a short `hug` list is its content's 3 × 40 px (it used to reach the button).
+    else expect(Math.abs(list.h - 120), 'short list: its content height').toBeLessThanOrEqual(1)
     const { row: r, buttons } = s.lastRows.list!
     expect(r.y + r.h, 'last row reachable').toBeLessThanOrEqual(s.box.y + s.box.h + 0.5)
     for (const o of buttons) expect(Math.min(r.y + r.h, o.y + o.h) - Math.max(r.y, o.y), 'last row not covered').toBeLessThanOrEqual(0.5)
