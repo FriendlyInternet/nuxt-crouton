@@ -9,6 +9,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
@@ -17,6 +18,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 // Every app/POC/fixture that uses @fyit/crouton-bookings and has a sqlite migration history.
 const FOLDERS = ['apps/velo', 'pocs/booking-demo', 'pocs/crouton-builder', 'pocs/gallery', 'fixtures/with-bookings']
+
+// Brand-new bookings apps whose first bookings migration already has the final shape (#5986):
+// locations are born with `products` and bookings with `product`, so there is nothing to
+// convert and no conversion migration.
+const FRESH = ['fixtures/with-page-tools']
 
 const migrationsDir = folder => path.join(ROOT, folder, 'server/db/migrations/sqlite')
 
@@ -39,7 +45,48 @@ test('the list covers every bookings app with a sqlite migration history', () =>
       if (deps['@fyit/crouton-bookings']) found.push(folder)
     }
   }
-  assert.deepEqual(found.sort(), [...FOLDERS].sort())
+  assert.deepEqual(found.sort(), [...FOLDERS, ...FRESH].sort())
+})
+
+/** The `CREATE TABLE` statement for `table` in any .sql file in `dir`, or undefined. */
+function createOf(dir, sqls, table) {
+  const re = new RegExp('CREATE TABLE `' + table + '` \\([^;]*?\\);')
+  return sqls.map(f => fs.readFileSync(path.join(dir, f), 'utf8').match(re)?.[0]).find(Boolean)
+}
+
+/** Why a migrations dir is not a fresh bookings baseline (products columns from the start), or null. */
+function freshProblem(dir, label) {
+  const sqls = fs.readdirSync(dir).filter(f => f.endsWith('.sql'))
+  if (sqls.some(f => f.endsWith('_products_per_location.sql'))) return `${label}: a fresh app needs no conversion migration`
+  const locations = createOf(dir, sqls, 'bookings_locations')
+  if (!locations) return `${label}: no migration creates bookings_locations`
+  if (!/`products`/.test(locations)) return `${label}: bookings_locations must be created with products`
+  const bookings = createOf(dir, sqls, 'bookings_bookings')
+  if (!bookings) return `${label}: no migration creates bookings_bookings`
+  if (!/`product`/.test(bookings)) return `${label}: bookings_bookings must be created with product`
+  return null
+}
+
+// covers: T3 (#5986)
+for (const folder of FRESH) {
+  test(`${folder}: a fresh baseline — locations.products and bookings.product exist from the start, no conversion migration`, () => {
+    assert.equal(freshProblem(migrationsDir(folder), folder), null)
+  })
+}
+
+// covers: T3 (#5986)
+test('a folder with no bookings tables, the old shape, or a conversion migration is not a fresh baseline', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fresh-products-'))
+  fs.writeFileSync(path.join(dir, '0000_init.sql'), 'CREATE TABLE `team` (`id` text);')
+  assert.match(freshProblem(dir, 'x') ?? '', /no migration creates bookings_locations/)
+  fs.writeFileSync(path.join(dir, '0001_bookings.sql'), 'CREATE TABLE `bookings_locations` (\n\t`id` text,\n\t`quantity` integer\n);\n--> statement-breakpoint\nCREATE TABLE `bookings_bookings` (\n\t`id` text,\n\t`location` text\n);')
+  assert.match(freshProblem(dir, 'x') ?? '', /locations must be created with products/)
+  fs.writeFileSync(path.join(dir, '0001_bookings.sql'), 'CREATE TABLE `bookings_locations` (\n\t`id` text,\n\t`products` text\n);\n--> statement-breakpoint\nCREATE TABLE `bookings_bookings` (\n\t`id` text,\n\t`location` text\n);')
+  assert.match(freshProblem(dir, 'x') ?? '', /bookings must be created with product/)
+  fs.writeFileSync(path.join(dir, '0001_bookings.sql'), 'CREATE TABLE `bookings_locations` (\n\t`id` text,\n\t`products` text\n);\n--> statement-breakpoint\nCREATE TABLE `bookings_bookings` (\n\t`id` text,\n\t`product` text\n);')
+  assert.equal(freshProblem(dir, 'x'), null)
+  fs.writeFileSync(path.join(dir, '0002_products_per_location.sql'), 'UPDATE `bookings_bookings` SET `product` = 1;')
+  assert.match(freshProblem(dir, 'x') ?? '', /needs no conversion migration/)
 })
 
 const DDL = [

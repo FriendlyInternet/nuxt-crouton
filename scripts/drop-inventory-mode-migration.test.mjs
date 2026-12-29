@@ -12,6 +12,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
@@ -20,6 +21,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 // Every app/POC/fixture that uses @fyit/crouton-bookings and has a sqlite migration history.
 const FOLDERS = ['apps/velo', 'pocs/booking-demo', 'pocs/crouton-builder', 'pocs/gallery', 'fixtures/with-bookings']
+
+// Brand-new bookings apps whose first bookings migration already has the final shape (#5986):
+// `bookings_locations` never had `inventoryMode`/`quantity`, so there is nothing to convert
+// and no drop migration.
+const FRESH = ['fixtures/with-page-tools']
 
 const migrationsDir = folder => path.join(ROOT, folder, 'server/db/migrations/sqlite')
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -75,7 +81,39 @@ test('the list covers every bookings app with a sqlite migration history', () =>
       if (deps['@fyit/crouton-bookings']) found.push(folder)
     }
   }
-  assert.deepEqual(found.sort(), [...FOLDERS].sort())
+  assert.deepEqual(found.sort(), [...FOLDERS, ...FRESH].sort())
+})
+
+/** Why a migrations dir is not a fresh bookings baseline (locations born without the old columns), or null. */
+function freshProblem(dir, label) {
+  const sqls = fs.readdirSync(dir).filter(f => f.endsWith('.sql'))
+  if (sqls.some(f => f.endsWith('_drop_inventory_mode.sql'))) return `${label}: a fresh app needs no drop migration`
+  const create = sqls
+    .map(f => fs.readFileSync(path.join(dir, f), 'utf8').match(/CREATE TABLE `bookings_locations` \([^;]*?\);/))
+    .find(Boolean)
+  if (!create) return `${label}: no migration creates bookings_locations`
+  if (/`inventoryMode`|`quantity`/.test(create[0])) return `${label}: bookings_locations is created with inventoryMode/quantity`
+  return null
+}
+
+// covers: T2 (#5986)
+for (const folder of FRESH) {
+  test(`${folder}: a fresh baseline — bookings_locations is created without inventoryMode/quantity, no drop migration`, () => {
+    assert.equal(freshProblem(migrationsDir(folder), folder), null)
+  })
+}
+
+// covers: T2 (#5986)
+test('a folder with no bookings_locations, the old columns, or a drop migration is not a fresh baseline', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fresh-drop-'))
+  fs.writeFileSync(path.join(dir, '0000_init.sql'), 'CREATE TABLE `team` (`id` text);')
+  assert.match(freshProblem(dir, 'x') ?? '', /no migration creates bookings_locations/)
+  fs.writeFileSync(path.join(dir, '0001_bookings.sql'), 'CREATE TABLE `bookings_locations` (\n\t`id` text,\n\t`inventoryMode` integer,\n\t`quantity` integer\n);')
+  assert.match(freshProblem(dir, 'x') ?? '', /created with inventoryMode\/quantity/)
+  fs.writeFileSync(path.join(dir, '0001_bookings.sql'), 'CREATE TABLE `bookings_locations` (\n\t`id` text,\n\t`slots` text\n);')
+  assert.equal(freshProblem(dir, 'x'), null)
+  fs.writeFileSync(path.join(dir, '0002_drop_inventory_mode.sql'), 'ALTER TABLE `bookings_locations` DROP COLUMN `quantity`;')
+  assert.match(freshProblem(dir, 'x') ?? '', /needs no drop migration/)
 })
 
 // covers: T3

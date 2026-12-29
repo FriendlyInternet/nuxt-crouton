@@ -68,7 +68,7 @@ onBeforeUnmount(() => emit('detach'))
 </script>
 
 <template>
-  <div ref="scrollEl" class="@container" :class="scrollRoot ? 'p-2 @md:p-3' : 'h-full overflow-auto p-2 @md:p-3'">
+  <div ref="scrollEl" class="@container [&_:focus-visible]:-outline-offset-3" :class="scrollRoot ? '' : 'h-full overflow-auto'">
     <CroutonBookingsList
       :bookings="bookings"
       :loading="loading"

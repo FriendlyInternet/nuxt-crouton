@@ -54,22 +54,51 @@ export function resolveAppDb(app, env, repoRoot) {
   return { ...resolveDb(parseJsonc(readFileSync(configPath, 'utf8')), app, env), configPath }
 }
 
+const STORAGE_HOST = /\.cloudflarestorage\.com$/i
+const SIGNED = /X-Amz-Signature=/i
+
+/** True for a URL that must never reach a public log: an R2 storage host or a presigned (X-Amz-Signature) link. */
+function isSecretLink(url) {
+  if (SIGNED.test(url)) return true
+  try {
+    return STORAGE_HOST.test(new URL(url).hostname)
+  } catch {
+    return /^https?:\/\/[^/?#\s]*\.cloudflarestorage\.com(?:[/?#:]|$)/i.test(url)
+  }
+}
+
+/**
+ * Replace every signed download link (an R2 `*.cloudflarestorage.com` host or any URL with an
+ * `X-Amz-Signature=` parameter) with `[link removed]`. `wrangler d1 export` prints such a link —
+ * valid for an hour, no login needed — and our CI logs are public (#6006). A URL stops at
+ * whitespace, quotes and an ANSI escape (wrangler wraps the line in chalk.gray). Other URLs stay.
+ */
+export function redactLinks(text) {
+  if (text == null) return ''
+  return String(text).replace(/https?:\/\/[^\s"'<>`\x1b]+/g, m => (isSecretLink(m) ? '[link removed]' : m))
+}
+
 /** Run `npx wrangler …` from repoRoot. Returns stdout when capture is set; throws on non-zero. */
 export function runWrangler(args, { cwd, capture = false } = {}) {
   const full = ['wrangler', ...args]
-  // stderr is ALWAYS piped (not inherited) so wrangler's real error text — e.g.
-  // "This Worker does not exist … [code: 10007]" — ends up in the thrown Error's
-  // message, where callers can classify it (see isAlreadyGone). We re-emit it live
-  // afterwards so console output is unchanged. stdout stays inherit unless captured.
+  // stderr is ALWAYS piped so wrangler's real error text — e.g. "This Worker does not exist …
+  // [code: 10007]" — ends up in the thrown Error's message, where callers can classify it (see
+  // isAlreadyGone). stderr and a non-terminal stdout are re-printed afterwards through redactLinks,
+  // so a signed download link (`d1 export` prints one) becomes `[link removed]` in public CI logs
+  // (#6006; the export files themselves stopped being uploaded in #3067). stdout is inherited only
+  // in a terminal, for live output. A `capture` return stays raw: parsers (queryD1Json) need it.
+  const passthrough = !capture && process.stdout.isTTY
   const res = spawnSync('npx', full, {
     cwd,
     encoding: 'utf8',
-    stdio: ['inherit', capture ? 'pipe' : 'inherit', 'pipe']
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ['inherit', passthrough ? 'inherit' : 'pipe', 'pipe']
   })
-  if (res.stderr) process.stderr.write(res.stderr)
-  const err = wranglerError(res, full)
-  if (err) throw new Error(err)
-  return res.stdout ?? ''
+  if (!capture && !passthrough && res.stdout) process.stdout.write(redactLinks(res.stdout))
+  if (res.stderr) process.stderr.write(redactLinks(res.stderr))
+  const err = wranglerError({ ...res, stdout: capture ? res.stdout : '' }, full)
+  if (err) throw new Error(redactLinks(err))
+  return capture ? (res.stdout ?? '') : ''
 }
 
 /** Error message for a finished wrangler spawn, or null on success. Includes stdout: with `--json` wrangler prints its error JSON there, not on stderr. */

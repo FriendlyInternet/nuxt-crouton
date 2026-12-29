@@ -52,8 +52,9 @@ exact word they reply.
      epic counts as finished (epic→main PR, postmortem) only when every step has a closed ticket.
      An epic whose own text has a steps heading (`## Steps …`) with a numbered list also waits until
      every listed step is covered: a sub-issue marked `step=<k>` covers step k once, `step=none` and
-     split tickets cover none, and an unmarked sub-issue counts as one (strike a dropped step
-     through, or close it with `/close-epic`) (#4936, #5720).
+     split tickets cover none, an unmarked sub-issue named under a listed step (`#<n>` in its
+     lines) covers that step, once; one named nowhere counts as one (strike a dropped step
+     through, optionally followed by 'Dropped', or close it with `/close-epic`) (#4936, #5720, #5978).
      The issue-close job finds the epic from the branch in the closed ticket's pipeline line, else
      from GitHub's parent link (nearest open parent with an `epic/<n>-*` branch, same rule as the
      worker), else the epic in the line, else the ticket's own number (`scripts/epic-ready-pr.mjs`,

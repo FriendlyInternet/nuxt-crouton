@@ -106,7 +106,7 @@ const popupOpen = computed({
 </script>
 
 <template>
-  <div :class="flat ? 'contents' : ['@container p-2 @md:p-3', natural ? '' : 'h-full overflow-auto']" data-calendar-only>
+  <div :class="flat ? 'contents' : ['@container [&_:focus-visible]:-outline-offset-3', natural ? '' : 'h-full overflow-auto']" data-calendar-only>
     <CroutonBookingsCalendar
       :bookings="bookings"
       :locations="locations"
