@@ -1,19 +1,17 @@
 // The PR status comment logic behind .github/workflows/status.yml's `pr-comment` job (#3617):
-// the sticky CI note, the red / sign-off pings and the epic card. Moved out of a 467-line inline
+// the sticky CI note, the red pings and the epic card. Moved out of a 467-line inline
 // script so it can be tested; the workflow step only calls runStatus(). GitHub I/O over an injected
 // `github`/`core` (same shape as v1-merge-io.mjs); the pure rendering lives in pr-status.mjs.
 import { liveCheckRuns, needsLiveFilter } from './required-check-state.mjs'
 import { causesOf, redNoteAction, statusScope, rollupChildNote } from './red-note.mjs'
 import { fixBotWillTry, redPingHeading } from './fix-bot-dispatch.mjs'
-import { uiTouchedFromFiles } from '../ui-touched.mjs'
-import { hasCaptureEvidence } from './review-captures.mjs'
 import { stepSummary, ticketOutcome } from './epic-steps.mjs'
 import {
   PR_STICKY, EPIC_ROLLUP, labelNames, stamp, tallyCi, renderSticky, failureList, failureExcerpts, logTailBlock,
-  fixBotFailures, renderRedPing, signoffPingBody, withheldBody, epicCard, prSourceSha, epicFromIssue,
+  fixBotFailures, renderRedPing, epicCard, prSourceSha, epicFromIssue,
 } from './pr-status.mjs'
 
-export async function runStatus({ github, context, core, owner: OWNER = 'pmcp' }) {
+export async function runStatus({ github, context, core }) {
   const { owner, repo } = context.repo
   const now = stamp()
 
@@ -172,78 +170,6 @@ export async function runStatus({ github, context, core, owner: OWNER = 'pmcp' }
     core.info(`Red ping on #${pr.number} (${pr.head.sha.slice(0, 7)}): no mention (decision: ${dec.code}).`)
   }
 
-  // #2135: one-shot @mention the moment an epic shows "Awaiting your sign-off" — the
-  // rollup card above is silent otherwise, so a fresh sign-off hold produced ZERO signal
-  // an owner would notice (three real PRs — #2132/#2133/#2134 — sat unpinged until asked
-  // about directly). Keyed by epic number only, deduped like pingOnRed's SHA marker: a
-  // repeat status refresh on the SAME still-held epic must never re-ping. Known
-  // limitation, accepted deliberately: if this epic is unblocked and later blocked again
-  // by a second, unrelated hold, it will NOT re-ping — pingOnRed's per-SHA key can afford
-  // per-instance precision because a SHA changes; a sign-off hold has no equally cheap
-  // "which instance" signal, and a false skip here is safe (the rollup card still shows
-  // it), while spamming on every sweep re-evaluation would not be.
-  async function pingOnSignoffHold(epicNumber, title) {
-    const marker = `<!-- signoff-ping:${epicNumber} -->`
-    const comments = await github.paginate(github.rest.issues.listComments,
-      { owner, repo, issue_number: epicNumber, per_page: 100 })
-    if (comments.some(c => (c.body || '').includes(marker))) return // already pinged this hold
-    const body = signoffPingBody({ epicNumber, owner: OWNER, title })
-    await github.rest.issues.createComment({ owner, repo, issue_number: epicNumber, body })
-    core.info(`Pinged @${OWNER} on fresh sign-off hold for epic #${epicNumber}.`)
-  }
-
-  // #2171: never ASK for a visual sign-off the flow can't SHOW. Read the PR's OWN
-  // committed files (not a body claim — the #1849 rule). `isVisual` uses the SAME rule as
-  // work-issue-pidev.yml (scripts/ui-touched.mjs, #3228): script-only .vue is not visual.
-  // Old-side text is read at the MERGE BASE (patch line numbers refer to it, not
-  // pr.base.sha). Any error → visual (fail toward holding). `hasEvidence` = a capture
-  // = a review-capture screenshot comment on the PR (#3351).
-  async function visualEvidenceState(prNumber) {
-    const files = await github.paginate(github.rest.pulls.listFiles,
-      { owner, repo, pull_number: prNumber, per_page: 100 })
-    let isVisual = true
-    try {
-      const pr = (await github.rest.pulls.get({ owner, repo, pull_number: prNumber })).data
-      const cmp = await github.rest.repos.compareCommits(
-        { owner, repo, base: pr.base.sha, head: pr.head.sha, per_page: 1 })
-      const mergeBase = cmp.data.merge_base_commit.sha
-      const readText = async (ref, path) => {
-        const r = await github.rest.repos.getContent({ owner, repo, path,
-          ref: ref === 'head' ? pr.head.sha : mergeBase,
-          mediaType: { format: 'raw' } })
-        return typeof r.data === 'string' ? r.data : null
-      }
-      isVisual = (await uiTouchedFromFiles(files, readText)) === 1
-    } catch (e) {
-      core.warning(`visual check failed, treating as visual: ${e.message}`)
-    }
-    // One rule (#3351): a bot comment tagged review-capture that embeds a raw image.
-    let hasEvidence = false
-    try {
-      hasEvidence = hasCaptureEvidence(await github.paginate(github.rest.issues.listComments,
-        { owner, repo, issue_number: prNumber, per_page: 100 }))
-    } catch (e) {
-      core.warning(`capture-evidence check failed, treating as none: ${e.message}`)
-    }
-    return { isVisual, hasEvidence }
-  }
-
-  // A visual PR with NO capture must not become a sign-off ASK — that sends the owner to
-  // approve a surface the flow never showed them (#2057). Say so ONCE, and do NOT
-  // @mention: there is no action for the owner here — closing the gap (a capture, or a
-  // real preview of the changed surface) is the flow's job. When a capture later lands,
-  // pingOnSignoffHold fires normally (its marker is independent of this one), so this
-  // self-heals rather than wedging the PR.
-  async function withholdSignoffNoCapture(epicNumber, prNumber, title) {
-    const marker = `<!-- signoff-withheld-nocapture:${epicNumber} -->`
-    const comments = await github.paginate(github.rest.issues.listComments,
-      { owner, repo, issue_number: epicNumber, per_page: 100 })
-    if (comments.some(c => (c.body || '').includes(marker))) return
-    const body = withheldBody({ epicNumber, prNumber, title })
-    await github.rest.issues.createComment({ owner, repo, issue_number: epicNumber, body })
-    core.info(`Withheld sign-off for epic #${epicNumber}: visual PR #${prNumber} has no capture.`)
-  }
-
   // A live flow-status CARD on the epic (#1838) — stage + child tree + current activity,
   // computed deterministically from sub-issue state + each child's work-<n> PR. Replaces
   // the old thin count line. Renders even with 0 children (the sign-off / decompose stages).
@@ -311,40 +237,9 @@ export async function runStatus({ github, context, core, owner: OWNER = 'pmcp' }
         { owner, repo, issue_number: epicNumber, per_page: 100 })
     } catch (e) { core.warning(`comments for epic #${epicNumber}: ${e.message}`) }
     const summary = stepSummary({ labels: names(epic), comments: epicComments, subIssues: subs })
-    const card = epicCard({ title, epicBlocked, subs, childLines: lines, now, summary })
-    if (card.needsSignoffCheck) {
-      await askForSignoff()
-    }
-    async function askForSignoff() {
-      // #2156: only ASK for sign-off once the held PR is actually reviewable — its CI
-      // is green. Pinging the instant the draft opens asks for a decision that can't be
-      // made yet: on #2156 the sign-off ping fired 4 minutes BEFORE CI went red on a
-      // real type error, so the owner got "needs your sign-off" and "CI failed" back to
-      // back. A red or still-running draft is the red-ping's / fix-bot's job, not a
-      // sign-off ask. This re-fires on the next CI-completion event (workflow_run,
-      // above), so a later green still pings — and the signoff-ping marker keeps it
-      // one-shot. A design-only hold (#1821) has no work-<n> PR yet and already
-      // @mentions the owner at creation (apply-decompose-plan.mjs), so skipping it here
-      // avoids a double-ping rather than dropping a signal.
-      if (epicBlocked) {
-        const heldPr = await childPr(epicNumber)
-        if (!heldPr) {
-          core.info(`epic #${epicNumber}: sign-off hold with no work-<n> PR (design hold?) — owner already @mentioned at creation; not double-pinging.`)
-        } else {
-          const heldSt = await ciState(heldPr.head.sha)
-          if (heldSt.word !== 'passing') {
-            core.info(`epic #${epicNumber}: held PR #${heldPr.number} CI is ${heldSt.word} — deferring sign-off ping until green.`)
-          } else {
-            // Green — but never ASK for a visual sign-off the flow can't SHOW (#2171/#2057).
-            const vis = await visualEvidenceState(heldPr.number)
-            if (vis.isVisual && !vis.hasEvidence) await withholdSignoffNoCapture(epicNumber, heldPr.number, title)
-            else await pingOnSignoffHold(epicNumber, title)
-          }
-        }
-      }
-    }
-
-    const body = card.body
+    // The held epic's own sign-off message is gone (#6029): the "Ready for your ok" note on the
+    // held PR (held-draft-ready.mjs) is the one ask on GitHub, and the status app asks with it.
+    const { body } = epicCard({ title, epicBlocked, subs, childLines: lines, now, summary })
     await upsert(epicNumber, EPIC_ROLLUP, body)
   }
 

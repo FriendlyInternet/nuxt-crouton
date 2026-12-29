@@ -3,7 +3,6 @@
 // workflow script; scripts/lib/pr-status-io.test.mjs pins the rendered bodies.
 import { logTail, failingLines, stoppedAtBlock } from './log-tail.mjs'
 import { expectedRunConclusion } from './fix-bot-dispatch.mjs'
-import { okAsk } from './ok-ask.mjs'
 
 export const PR_STICKY = '<!-- crouton-pipeline-status -->'
 export const EPIC_ROLLUP = '<!-- crouton-epic-rollup -->'
@@ -143,25 +142,6 @@ export function renderRedPing({ marker, hd, why, tails, pr }) {
     `<sub>🤖 agent pipeline (CI) · failure notify (#1815/#1909/#3373)</sub>`
 }
 
-export function signoffPingBody({ epicNumber, owner, title }) {
-  return `<!-- signoff-ping:${epicNumber} -->\n` +
-    `🎨 **@${owner} — this needs your sign-off** (${title}).\n\n` +
-    `A draft PR is waiting on you — ${okAsk('releases the draft PR (does not merge)', { notOk: "what's wrong" })}. ` +
-    `Open this issue's latest comment (or its PR) to see what changed.\n\n` +
-    `<sub>🤖 agent pipeline (CI) · sign-off notify (#1815/#2135)</sub>`
-}
-
-export function withheldBody({ epicNumber, prNumber, title }) {
-  return `<!-- signoff-withheld-nocapture:${epicNumber} -->\n` +
-    `🚫 **Sign-off withheld — nothing to show yet** (${title}).\n\n` +
-    `PR #${prNumber} changes a visual surface, but no screenshot was captured this run ` +
-    `(no screenshot comment on the PR yet). The flow will not ask you to approve a ` +
-    `surface it hasn't shown you — a capture (or a working preview of the changed ` +
-    `surface) has to land first. Nothing for you to do here; the gap is the flow's to ` +
-    `close (#2057).\n\n` +
-    `<sub>🤖 agent pipeline (CI) · visual sign-off gate (#2171)</sub>`
-}
-
 /** Stage bar: 0 children ⇒ sign-off · some open ⇒ build · all closed ⇒ assemble. */
 export function stageBar(total, done) {
   const stages = ['sign-off', 'build', 'assemble', 'review']
@@ -170,8 +150,7 @@ export function stageBar(total, done) {
 }
 
 /**
- * The epic card: `needsSignoffCheck` is true for an epic with 0 children that is blocked.
- * `summary` (optional, #4316) = epic-steps.mjs stepSummary(): a rolling epic counts STEPS, not
+ * The epic card. `summary` (optional, #4316) = epic-steps.mjs stepSummary(): a rolling epic counts STEPS, not
  * tickets, and a not-planned ticket is named as dropped — never counted as merged. Absent ⇒ the
  * children count computed from `subs` (today's card).
  */
@@ -190,7 +169,7 @@ export function epicCard({ title, epicBlocked, subs, childLines, now, summary })
     (childLines.length ? childLines.join('\n') + '\n\n' : '') +
     `${activity}\n\n` +
     `<sub>🤖 agent pipeline · live status (#1838) · updated ${now}</sub>`
-  return { body, needsSignoffCheck: total === 0 && epicBlocked }
+  return { body }
 }
 
 /** 0 children: waiting on the design sign-off, or still decomposing. */

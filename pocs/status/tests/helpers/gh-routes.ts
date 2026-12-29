@@ -171,7 +171,10 @@ function commentsRoute(n: number) {
   if (n === 900) return json([EPIC_CONFLICT])
   if (gh.quizComments[n]) return json(gh.quizComments[n])
   if (gh.comments[n]) return json(gh.comments[n])
-  return n === gh.failComments ? json({ message: 'boom' }, 500) : json([])
+  if (n === gh.failComments) return json({ message: 'boom' }, 500)
+  // the held sign-off PRs #10/#12 carry their "Ready for your ok" note, so they get their card (#6029)
+  if (n === 10 || n === 12) return json([{ id: 6029_00 + n, user: BOT, created_at: OLD, body: `✅ Ready for your ok\n<!-- held-draft-ready:sha${n} -->` }])
+  return json([])
 }
 function prFilesRoute(url: URL, n: number) {
   const page = Number(url.searchParams.get('page') ?? 1)

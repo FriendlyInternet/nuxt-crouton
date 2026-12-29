@@ -647,17 +647,19 @@ function addReviewPayload(ask: Ask, i: SyncItem) {
   if (changes) ask.payload = { ...ask.payload, changes }
 }
 
-/** True when the PR was claimed (a hold rule or link card) or unreadable. */
-function collectPr(i: SyncItem, sink: AskSink, closers: Set<number>): boolean {
+/** The claim (a hold rule or link card), `true` when unreadable, or null when the PR is unclaimed. */
+function collectPr(i: SyncItem, sink: AskSink, closers: Set<number>): Hit | true {
+  let claim: Hit | true = true
   if (i.readError) sink.skip(i.number)
   else {
     const hit = holdRules(i) ?? (isBlocked(i) ? { ask: linkAsk(i) } : null)
-    if (!hit) return false
+    if (!hit) return null
     if (hit.ask?.kind === 'review') addReviewPayload(hit.ask, i)
     sink.add(i.number, hit.ask)
+    claim = hit
   }
   if (i.closesIssue) closers.add(i.closesIssue)
-  return true
+  return claim
 }
 
 /** True when the issue was claimed (a hold rule, a link card, or a claimed PR names it) or unreadable. */
@@ -685,11 +687,15 @@ interface StuckCtx {
 
 const ageMs = (iso: string | undefined, now: number) => (validTime(iso ?? '') ? now - new Date(iso!).getTime() : -1)
 
-/** Hold rules first; an unclaimed readable PR then runs the `draft` stuck rule. */
+/**
+ * Hold rules first; an unclaimed readable PR then runs the `draft` stuck rule. A held draft claimed
+ * with nothing waiting because its "Ready for your ok" note is missing gets the held `draft` card (#6029).
+ */
 function collectPrWithDraft(i: SyncItem, sink: AskSink, closers: Set<number>, ctx: StuckCtx) {
   notePrActivity(i, ctx)
-  if (collectPr(i, sink, closers)) return
-  const a = draftAsk(i, ctx)
+  const claim = collectPr(i, sink, closers)
+  if (claim && (claim === true || claim.ask || !awaitsReadyNote(i))) return
+  const a = draftAsk(i, ctx, !!claim)
   if (!a) return
   sink.add(i.number, a)
   if (i.closesIssue) ctx.noQuiet.add(i.closesIssue)
@@ -702,19 +708,25 @@ function notePrActivity(i: SyncItem, ctx: StuckCtx) {
   if (i.labels.includes('status:needs-merge')) ctx.prNeedsMerge.add(i.closesIssue)
 }
 
-/** Stuck rule `draft` — a pipeline-bot draft PR untouched for > 1 h waits for "Ready for review". */
-function draftAsk(i: SyncItem, ctx: StuckCtx): Ask | null {
+/**
+ * Stuck rule `draft` — a pipeline-bot draft PR untouched for > 1 h waits for "Ready for review".
+ * `held`: a sign-off draft still waiting for its "Ready for your ok" note (#6029) — its ticket is
+ * always blocked, so the blocked-issue exception does not apply.
+ */
+function draftAsk(i: SyncItem, ctx: StuckCtx, held = false): Ask | null {
   if (i.draft !== true || i.user?.type !== 'Bot' || lower(i.user?.login) !== DRAFT_BOT) return null
   if (ageMs(i.updatedAt, ctx.now) <= DRAFT_MS) return null
   if (i.labels.includes('status:needs-merge')) return null
-  if (i.closesIssue && ctx.blockedIssues.has(i.closesIssue)) return null
+  if (!held && i.closesIssue && ctx.blockedIssues.has(i.closesIssue)) return null
   return {
     ...base(i),
     kind: 'issue',
     // keyed on the quiet stretch too: a touch that adds no commit stales the card, and the next silence must make a new one
     sourceCommentId: i.headSha ? `draft:${i.headSha}:${i.updatedAt ?? ''}` : '',
-    title: `Stuck: draft PR #${i.number} waits for "Ready for review"`,
-    ask: 'A bot draft PR gets no review until someone marks it ready — open it on GitHub.',
+    title: held ? `Stuck: draft PR #${i.number} is not ready for your ok yet` : `Stuck: draft PR #${i.number} waits for "Ready for review"`,
+    ask: held
+      ? 'This screen change has been quiet for over an hour and is not ready for your ok yet — open it on GitHub.'
+      : 'A bot draft PR gets no review until someone marks it ready — open it on GitHub.',
     payload: { stuck: 'draft' },
     askedAt: i.updatedAt ?? ''
   }
@@ -765,12 +777,43 @@ const prKey = (i: SyncItem) => {
 
 const isVerdict = (body: string | null | undefined) => isApproval(body) || isNotOk(body)
 
-/** 1. sign-off preview — a bot PR with the marker, no owner ok / not ok since the newest counted commit. */
+/** Copy of `readyMarker` in `scripts/lib/held-draft-ready.mjs` — keep in step (#6029). */
+const HELD_READY_MARKER = (sha: string) => `<!-- held-draft-ready:${sha} -->`
+
+const isSignoffPr = (i: SyncItem) => isPipelineBot(i) && bodyHasOwnLine(i.body, SIGNOFF_PREVIEW_MARKER)
+const ownerAnsweredSinceCount = (i: SyncItem) => {
+  const { date } = prKey(i)
+  return i.comments.some(c => isOwnerReply(c) && isVerdict(c.body) && after(c.created_at, date))
+}
+
+/** The newest "Ready for your ok" note by a pipeline bot on the head commit, or null. */
+function heldReadyNote(i: SyncItem): GhComment | null {
+  if (!i.headSha) return null
+  const marker = HELD_READY_MARKER(i.headSha)
+  let best: GhComment | null = null
+  for (const c of i.comments) {
+    if (!isPipelineBot(c) || !String(c.body ?? '').includes(marker)) continue
+    if (!best || after(c.created_at, best.created_at)) best = c
+  }
+  return best
+}
+
+/** A held sign-off draft still waiting for its "Ready for your ok" note (#6029) — the held `draft` stuck card's case. */
+export function awaitsReadyNote(i: SyncItem): boolean {
+  return isSignoffPr(i) && !ownerAnsweredSinceCount(i) && !heldReadyNote(i) && i.draft === true
+}
+
+/**
+ * 1. sign-off preview — a bot PR with the marker, no owner ok / not ok since the newest counted
+ * commit, asked only once the "Ready for your ok" note is on the head (#6029). Keyed `look:<head sha>`
+ * so every new note is a new card; with no note a draft is claimed with nothing waiting.
+ */
 const signoffRule: Rule = (i) => {
-  if (!isPipelineBot(i) || !bodyHasOwnLine(i.body, SIGNOFF_PREVIEW_MARKER)) return null
-  const { key, date } = prKey(i)
-  if (i.comments.some(c => isOwnerReply(c) && isVerdict(c.body) && after(c.created_at, date))) return { ask: null }
-  return { ask: { ...base(i), kind: 'review', sourceCommentId: key, ask: 'Look at the preview, then reply ok or not ok.', payload: {}, askedAt: date } }
+  if (!isSignoffPr(i)) return null
+  if (ownerAnsweredSinceCount(i)) return { ask: null }
+  const note = heldReadyNote(i)
+  if (!note) return i.draft === true ? { ask: null } : null
+  return { ask: { ...base(i), kind: 'review', sourceCommentId: `look:${i.headSha}`, ask: 'Look at the preview, then reply ok or not ok.', payload: {}, askedAt: note.created_at } }
 }
 
 const REVIEW_ASK: Record<string, string> = {

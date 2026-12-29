@@ -48,11 +48,14 @@ staging."; the card lists up to 5 tickets from the PR body's `**Children (N):**`
 `ready:` card whose ask returns goes back to waiting; every other stale card stays stale. A failed checks/merge-state read
 skips the PR for that sync.
 
+Sign-off card (#6029): a held draft's "Look at the preview" card waits for the `<!-- held-draft-ready:<head sha> -->`
+note by a pipeline bot; key `look:<head sha>`, askedAt = the note's time, so each new note is a new card.
+
 Stuck cards (#3880): also `issue` link cards (a `Stuck` badge, no buttons), `payload.stuck` =
 `quiet` (an open `work-this`/`delegate`/`delegate-pi` ticket — not an epic, not `status:blocked`/`traffic:waiting`,
 no open `Closes #n` PR labelled `status:needs-merge` — with no activity and no `Closes #n` PR updated for 3 h;
 key `quiet:<updated_at>`), `draft` (a `nuxt-harness[bot]` draft PR untouched for 1 h that is not a sign-off hold,
-not `status:needs-merge`, and whose issue is not blocked; key `draft:<head sha>:<updated_at>`, so a touch then a new silence makes a new card; its issue gets no quiet card)
+not `status:needs-merge`, and whose issue is not blocked; also a held sign-off draft untouched for 1 h with no "Ready for your ok" note on its head and no owner verdict since the newest counted commit, even when its issue is blocked (title "is not ready for your ok yet", #6029); key `draft:<head sha>:<updated_at>`, so a touch then a new silence makes a new card; its issue gets no quiet card)
 (an `epic-sync` rule existed until #5885; an epic's clash with main makes no card — the pipeline solves it).
 The sync response adds `stuck: { quiet, draft }` — stuck cards waiting after the sync.
 

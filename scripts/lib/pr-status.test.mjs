@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   tallyCi, stamp, failureList, failureExcerpts, logTailBlock, fixBotFailures, stageBar, epicCard,
-  prSourceSha, epicFromIssue, signoffPingBody, withheldBody,
+  prSourceSha, epicFromIssue,
 } from './pr-status.mjs'
 import { normalizeSteps, renderSteps, stepSummary, HARNESS_BOT, ROLLING_LABEL } from './epic-steps.mjs'
 
@@ -138,14 +138,14 @@ test('stageBar: 0 / partial / all closed', () => {
   assert.equal(stageBar(3, 3), 'sign-off ✓ → build ✓ → **assemble** ◀ → review')
 })
 
-test('epicCard: headline per state, and only a blocked empty epic wants the sign-off check', () => {
+test('epicCard: headline per state', () => {
   const base = { title: 'T', childLines: [], now: 'N' }
   const a = epicCard({ ...base, epicBlocked: true, subs: [] })
-  assert.ok(a.body.includes('## 🎨 Awaiting your sign-off — T') && a.needsSignoffCheck)
+  assert.ok(a.body.includes('## 🎨 Awaiting your sign-off — T'))
   const b = epicCard({ ...base, epicBlocked: false, subs: [] })
-  assert.ok(b.body.includes('## ⏳ Decomposing — T') && !b.needsSignoffCheck)
+  assert.ok(b.body.includes('## ⏳ Decomposing — T'))
   const c = epicCard({ ...base, epicBlocked: true, subs: [{ state: 'closed' }, { state: 'open' }] })
-  assert.ok(c.body.includes('## 🔨 Building — T  (1/2)') && !c.needsSignoffCheck)
+  assert.ok(c.body.includes('## 🔨 Building — T  (1/2)'))
   assert.ok(epicCard({ ...base, epicBlocked: false, subs: [{ state: 'closed' }] }).body.includes('## ✅ Assembled — T  (1/1)'))
 })
 
@@ -160,11 +160,6 @@ test('epicFromIssue: itself if it has sub-issues, else the epic=N marker, else n
   assert.equal(epicFromIssue({ hasSubs: true, body: 'epic=9', number: 4 }), 4)
   assert.equal(epicFromIssue({ hasSubs: false, body: '<!-- pipeline: epic=9 -->', number: 4 }), 9)
   assert.equal(epicFromIssue({ hasSubs: false, body: null, number: 4 }), null)
-})
-
-test('sign-off bodies carry their one-shot markers', () => {
-  assert.ok(signoffPingBody({ epicNumber: 3, owner: 'o', title: 'T' }).startsWith('<!-- signoff-ping:3 -->'))
-  assert.ok(withheldBody({ epicNumber: 3, prNumber: 8, title: 'T' }).startsWith('<!-- signoff-withheld-nocapture:3 -->'))
 })
 
 // 7 of 16 red notes on 18–19 Nov said only "<check>: Process completed with exit code 1." under

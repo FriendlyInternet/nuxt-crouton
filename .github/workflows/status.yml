@@ -89,10 +89,8 @@ jobs:
           sparse-checkout: scripts
           persist-credentials: false
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          OWNER_LOGIN: ${{ vars.PIPELINE_OWNER || 'pmcp' }}
         with:
           script: |
             // Logic lives in scripts/lib/pr-status-io.mjs (+ pr-status.mjs), tested by pr-status*.test.mjs (#3617).
             const { runStatus } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/pr-status-io.mjs`)
-            await runStatus({ github, context, core, owner: process.env.OWNER_LOGIN || 'pmcp' })
+            await runStatus({ github, context, core })
