@@ -221,43 +221,37 @@ describe('block button tap (#5688)', () => {
     expect(stack.croutonStates.value).toEqual([])
   })
 
-  // covers: T4
-  it('(T4) a fold still opens in the box after a button panel closed, and while one is open', async () => {
-    const tree = (): LayoutTree => ({
+  // covers: T4 (rewritten by #6004: a fold on the published path is a button)
+  it('(T4) a saved fold is a second button: each opens its own leaf over the page', async () => {
+    const tree: LayoutTree = {
       renderer: 'panes',
       root: split(p('p1', 'one'), p('p2', 'two')),
       breakpoints: [{ minWidth: 0, collapsed: ['p1'], buttons: ['p2'] }, { minWidth: 480, collapsed: [], buttons: [] }],
-    })
+    }
+    const [l1, l2] = (tree.root as LayoutSplit).children
     width.value = 300
-    const w = mount(LayoutResponsiveRenderer, { props: { tree: tree(), interactive: false }, global })
+    const w = mount(LayoutResponsiveRenderer, { props: { tree, interactive: false }, global })
     await flush()
-    await buttonIn(w).trigger('click')
+    // The whole layout is buttons below 480: one wrapping row, in walk order, no side tab.
+    expect(tabs(w)).toHaveLength(0)
+    const row = () => w.findAll('[data-crouton-button-row] [data-crouton-button] button')
+    expect(row()).toHaveLength(2)
+
+    await row()[0]!.trigger('click')
     await flush()
+    expect(toRaw(vm(w).openLeaf)).toBe(l1)
     expect(panel(w).exists()).toBe(true)
+    expect(panel(w).find('.cfg-block').text()).toBe('one:-1')
+    expect(dialog(w).exists()).toBe(false)
     panel(w).vm.$emit('update:open', false)
     await flush()
     expect(stack.croutonStates.value).toEqual([])
-    expect(tabs(w)).toHaveLength(1)
-    await tabs(w)[0]!.trigger('click')
-    await flush()
-    expect(dialog(w).exists()).toBe(true)
-    expect(dialog(w).find('.cfg-block').text()).toBe('one:-1')
-    expect(stack.openBlockPanel).toHaveBeenCalledTimes(1)
-    w.unmount()
 
-    // Button panel still open → tapping the fold tab shows the in-box drawer.
-    stack = fakeStack()
-    const w2 = mount(LayoutResponsiveRenderer, { props: { tree: tree(), interactive: false }, global })
+    await row()[1]!.trigger('click')
     await flush()
-    await buttonIn(w2).trigger('click')
-    await flush()
-    expect(panel(w2).exists()).toBe(true)
-    await tabs(w2)[0]!.trigger('click')
-    await flush()
-    expect(panel(w2).exists()).toBe(false)
-    expect(dialog(w2).exists()).toBe(true)
-    expect(dialog(w2).find('.cfg-block').text()).toBe('one:-1')
-    expect(stack.croutonStates.value).toEqual([])
+    expect(toRaw(vm(w).openLeaf)).toBe(l2)
+    expect(panel(w).find('.cfg-block').text()).toBe('two:-1')
+    expect(stack.openBlockPanel).toHaveBeenCalledTimes(2)
   })
 
   // covers: T5

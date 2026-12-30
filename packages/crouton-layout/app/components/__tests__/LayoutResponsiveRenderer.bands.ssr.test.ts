@@ -48,8 +48,9 @@ const MARKED: LayoutTree = {
   exactBreakpoints: true,
   root: row(40, 60),
   breakpoints: [
-    { minWidth: 0, collapsed: ['stats'] },
-    { minWidth: 561, collapsed: [], root: row(50, 50) },
+    // (#6004: the published path reads a fold as a button, so band 0 is written as a button.)
+    { minWidth: 0, buttons: ['stats'] },
+    { minWidth: 561, buttons: [], root: row(50, 50) },
     { minWidth: 851, root: row(60, 40) },
   ],
 }

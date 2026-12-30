@@ -45,7 +45,8 @@ describe('planLayoutTiers buttons (#5687)', () => {
     const plan = planLayoutTiers(tree)
     expect(plan.buttonIds[0]).toEqual(['bookings-chart'])
     expect(plan.buttons.map(b => [b.key, b.tiers])).toEqual([['1', [361]]])
-    expect(plan.folds.map(f => [f.key, f.tiers])).toEqual([['1', [0]]])
+    // Folded at 0 only (read from `collapsed`; the plan has no `folds` list since #6004).
+    expect(plan.collapsed).toEqual({ 0: ['chart'], 361: [], 561: [] })
   })
 
   it('a tree without buttons gives buttons: [] and empty lists per band', () => {

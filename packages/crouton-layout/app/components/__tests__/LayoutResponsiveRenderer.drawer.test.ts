@@ -3,13 +3,14 @@
  * two panes of the same block open with their own config, a sourced pane gets its
  * store feed, and the drawer follows the same pane across a checkpoint copy.
  *
- * Also the PUBLISHED path (#4866, T13): no `width`, `interactive=false`. Every fold's
- * tab is in the DOM at every width (CSS hides it per tier); clicking one opens that
- * pane's own leaf, and the drawer closes once the measured tier no longer folds it.
- * `useElementSize` is swapped for a controllable width; the measured-path tests pass
- * `width`, so they never read it. The SSR suite next door runs the real module.
+ * The PUBLISHED path (no `width`, `interactive=false`) draws no side tabs since #6004: its
+ * folds are block buttons. `useElementSize` is swapped for a controllable width; the
+ * measured-path tests pass `width`, so they never read it. The SSR suite next door runs the
+ * real module.
  *
- * PAGE PANEL (#5015, L1/L2): `useCrouton` is a small in-memory panel stack (the same
+ * PAGE PANEL (#5015, #5688, #6004): on the published path a block button opens over the page.
+ * The tests use a one-block layout, so the button is drawn in the renderer's own root row
+ * (the split renderer is a stub here). `useCrouton` is a small in-memory panel stack (the same
  * open / close / closeAll-with-300ms-clean-up / removeState / reset semantics as the
  * real composable) and `CroutonPanel` a stub that draws its body while open and emits
  * `after:leave` once it closes — so a test can assert the stack ends up empty.
@@ -18,11 +19,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref, toRaw, watch, type Ref } from 'vue'
 import * as vueuse from '@vueuse/core'
-import type { LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { LayoutLeaf, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import { createLayoutStoreRegistry } from '@fyit/crouton-core/app/utils/layout-store-registry'
 import LayoutResponsiveRenderer from '../LayoutResponsiveRenderer.vue'
-import { hideClasses } from '../../utils/layout-responsive'
 
 vi.mock('@vueuse/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@vueuse/core')>()
@@ -202,61 +202,35 @@ describe('LayoutResponsiveRenderer drawer (measured path)', () => {
 
 type Vm = { openLeaf: LayoutLeaf | null, currentTier: number | null }
 
-describe('LayoutResponsiveRenderer drawer (published path)', () => {
-  it('(T13) the tab is always in the DOM; it opens its own leaf and closes when the tier unfolds it', async () => {
-    const tree: LayoutTree = {
-      renderer: 'panes',
-      root: { type: 'split', direction: 'horizontal', children: [p('p1', 'one'), p('p2', 'two', { source: 'test' })] },
-      breakpoints: [{ minWidth: 0, collapsed: ['p2'] }, { minWidth: 720, collapsed: [] }],
-    }
-    width.value = 800
-    const w = mount(LayoutResponsiveRenderer, { props: { tree, interactive: false }, global })
-    await nextTick()
-    // Folded at 0 and 480 (480 inherits the 0 checkpoint) → hidden at 720 and 960.
-    expect(tabs(w)).toHaveLength(1)
-    const tab = tabs(w)[0]!
-    // The host's container id, read from its band `<style>` (every class carries it, #5576).
-    const id = /\.g-([A-Za-z0-9-]+)\{/.exec(w.find('style').text())?.[1] ?? ''
-    expect(id).toMatch(/^cl/)
-    for (const c of hideClasses(id, [720, 960]).split(' ')) expect(tab.classes()).toContain(c)
-    expect((w.vm as unknown as Vm).currentTier).toBe(720)
-
-    width.value = 300
-    await nextTick()
-    expect((w.vm as unknown as Vm).currentTier).toBe(0)
-    await tabs(w)[0]!.trigger('click')
-    await nextTick()
-    expect(w.find('.cfg-block').text()).toBe('two:7')
-    expect(w.emitted('expand')).toEqual([['cfg']])
-    expect(toRaw((w.vm as unknown as Vm).openLeaf)).toBe((tree.root as LayoutSplit).children[1])
-
-    width.value = 800
-    await nextTick()
-    await nextTick()
-    expect((w.vm as unknown as Vm).openLeaf).toBeNull()
-  })
-})
-
 // --- #5015: folded blocks open over the page -----------------------------------
 
 const panel = (w: ReturnType<typeof mount>) => w.findComponent({ name: 'CroutonPanel' })
 const dialog = (w: ReturnType<typeof mount>) => w.find('[role="dialog"]')
 const flush = async () => { await nextTick(); await nextTick(); await nextTick() }
 
-describe('LayoutResponsiveRenderer page panel — measured path (#5015 L1)', () => {
-  // interactive (default) and no `width`: the self-measuring renderer, opened through `openAt`.
+/** The block buttons in the renderer's own root row (a one-block layout that is a button). */
+const rowButtons = (w: ReturnType<typeof mount>) => w.findAll('[data-crouton-button-row] [data-crouton-button] button')
+
+describe('LayoutResponsiveRenderer page panel — published path (#5015 L1, #6004)', () => {
+  // The live page's props (crouton-pages PaneBlock): interactive=false, no width. One sourced
+  // block, a button below 720 → drawn in the root row, opened through `openButton`.
+  const solo = (): LayoutLeaf => p('p2', 'two', { source: 'test' })
   const tree = (): LayoutTree => ({
     renderer: 'panes',
-    root: pair([50, 50], { source: 'test' }),
-    breakpoints: [{ minWidth: 0, collapsed: ['p2'] }, { minWidth: 720, collapsed: [] }],
-    foldedOpen: 'page',
+    root: solo(),
+    breakpoints: [{ minWidth: 0, buttons: ['p2'] }, { minWidth: 720, buttons: [] }],
   })
+  const mountAt = async (t: LayoutTree, px = 400) => {
+    width.value = px
+    const w = mount(LayoutResponsiveRenderer, { props: { tree: t, interactive: false }, global })
+    await flush()
+    return w
+  }
 
-  it('(T5) opens the folded leaf in CroutonPanel with its component and bound props, not the in-box drawer', async () => {
-    width.value = 400
-    const w = mount(LayoutResponsiveRenderer, { props: { tree: tree() }, global })
-    await nextTick()
-    await tabs(w)[0]!.trigger('click')
+  it('(T5) the block button opens the leaf in CroutonPanel with its component and bound props, not the in-box drawer', async () => {
+    const w = await mountAt(tree())
+    expect(tabs(w)).toHaveLength(0)
+    await rowButtons(w)[0]!.trigger('click')
     await flush()
     expect(stack.openBlockPanel).toHaveBeenCalledTimes(1)
     expect(stack.openBlockPanel).toHaveBeenCalledWith('Cfg')
@@ -273,10 +247,8 @@ describe('LayoutResponsiveRenderer page panel — measured path (#5015 L1)', () 
   it('(T5) closeAll() from outside closes it and leaves the stack empty after the 300 ms clean-up', async () => {
     vi.useFakeTimers()
     try {
-      width.value = 400
-      const w = mount(LayoutResponsiveRenderer, { props: { tree: tree() }, global })
-      await nextTick()
-      await tabs(w)[0]!.trigger('click')
+      const w = await mountAt(tree())
+      await rowButtons(w)[0]!.trigger('click')
       await flush()
       stack.closeAll()
       await flush()
@@ -291,18 +263,16 @@ describe('LayoutResponsiveRenderer page panel — measured path (#5015 L1)', () 
     }
   })
 
-  it('(T5) reset() closes the leaf; the next tab opens a fresh panel', async () => {
-    width.value = 400
-    const w = mount(LayoutResponsiveRenderer, { props: { tree: tree() }, global })
-    await nextTick()
-    await tabs(w)[0]!.trigger('click')
+  it('(T5) reset() closes the leaf; the next tap opens a fresh panel', async () => {
+    const w = await mountAt(tree())
+    await rowButtons(w)[0]!.trigger('click')
     await flush()
     stack.reset()
     await flush()
     expect((w.vm as unknown as Vm).openLeaf).toBeNull()
     expect(stack.croutonStates.value).toEqual([])
 
-    await tabs(w)[0]!.trigger('click')
+    await rowButtons(w)[0]!.trigger('click')
     await flush()
     expect(stack.openBlockPanel).toHaveBeenCalledTimes(2)
     expect(stack.croutonStates.value).toHaveLength(1)
@@ -310,10 +280,8 @@ describe('LayoutResponsiveRenderer page panel — measured path (#5015 L1)', () 
   })
 
   it('(T5) closing the panel (✕ / Esc) closes the leaf and removes the entry', async () => {
-    width.value = 400
-    const w = mount(LayoutResponsiveRenderer, { props: { tree: tree() }, global })
-    await nextTick()
-    await tabs(w)[0]!.trigger('click')
+    const w = await mountAt(tree())
+    await rowButtons(w)[0]!.trigger('click')
     await flush()
     panel(w).vm.$emit('update:open', false)
     await flush()
@@ -322,22 +290,20 @@ describe('LayoutResponsiveRenderer page panel — measured path (#5015 L1)', () 
   })
 
   it('(T5) unmounting leaves the stack empty', async () => {
-    width.value = 400
-    const w = mount(LayoutResponsiveRenderer, { props: { tree: tree() }, global })
-    await nextTick()
-    await tabs(w)[0]!.trigger('click')
+    const w = await mountAt(tree())
+    await rowButtons(w)[0]!.trigger('click')
     await flush()
     expect(stack.croutonStates.value).toHaveLength(1)
     w.unmount()
     expect(stack.croutonStates.value).toEqual([])
   })
 
-  it('(T5) a width change that unfolds the pane removes the entry', async () => {
-    width.value = 400
-    const w = mount(LayoutResponsiveRenderer, { props: { tree: tree() }, global })
-    await nextTick()
-    await tabs(w)[0]!.trigger('click')
+  it('(T5) a width change where the block is drawn again removes the entry', async () => {
+    const t = tree()
+    const w = await mountAt(t)
+    await rowButtons(w)[0]!.trigger('click')
     await flush()
+    expect(toRaw((w.vm as unknown as Vm).openLeaf)).toBe(t.root)
     width.value = 1000
     await flush()
     expect((w.vm as unknown as Vm).openLeaf).toBeNull()
@@ -346,42 +312,35 @@ describe('LayoutResponsiveRenderer page panel — measured path (#5015 L1)', () 
 
   it('(T5) a full stack falls back to the in-box drawer', async () => {
     for (let i = 0; i < 5; i++) stack.openBlockPanel(`x${i}`)
-    width.value = 400
-    const w = mount(LayoutResponsiveRenderer, { props: { tree: tree() }, global })
-    await nextTick()
-    await tabs(w)[0]!.trigger('click')
+    const w = await mountAt(tree())
+    await rowButtons(w)[0]!.trigger('click')
     await flush()
     expect(panel(w).exists()).toBe(false)
     expect(dialog(w).exists()).toBe(true)
     expect(dialog(w).find('.cfg-block').text()).toBe('two:7')
   })
-})
 
-describe('LayoutResponsiveRenderer page panel — published path (#5015 L1)', () => {
-  it('(T9) on the live page\'s props (interactive=false, no width) the tab opens CroutonPanel; unfolding the tier removes the entry', async () => {
-    const tree: LayoutTree = {
+  it('(#6004 T4) a RAW saved fold is a block button; with a full stack it opens the in-box drawer and ✕ closes it', async () => {
+    for (let i = 0; i < 5; i++) stack.openBlockPanel(`x${i}`)
+    const raw: LayoutTree = {
       renderer: 'panes',
-      root: { type: 'split', direction: 'horizontal', children: [p('p1', 'one'), p('p2', 'two', { source: 'test' })] },
+      root: solo(),
       breakpoints: [{ minWidth: 0, collapsed: ['p2'] }, { minWidth: 720, collapsed: [] }],
       foldedOpen: 'page',
     }
-    width.value = 300
-    // Same props as crouton-pages PaneBlock.vue renders a published layout with.
-    const w = mount(LayoutResponsiveRenderer, { props: { tree, interactive: false }, global })
-    await nextTick()
-    expect((w.vm as unknown as Vm).currentTier).toBe(0)
-    await tabs(w)[0]!.trigger('click')
+    const w = await mountAt(raw, 300)
+    expect(tabs(w)).toHaveLength(0)
+    expect(rowButtons(w)).toHaveLength(1)
+    await rowButtons(w)[0]!.trigger('click')
     await flush()
-    expect(stack.openBlockPanel).toHaveBeenCalledTimes(1)
-    expect(panel(w).exists()).toBe(true)
-    expect(panel(w).find('.cfg-block').text()).toBe('two:7')
-    expect(dialog(w).exists()).toBe(false)
-    expect(toRaw((w.vm as unknown as Vm).openLeaf)).toBe((tree.root as LayoutSplit).children[1])
-
-    width.value = 800
+    expect(panel(w).exists()).toBe(false)
+    expect(dialog(w).exists()).toBe(true)
+    expect(dialog(w).find('.cfg-block').text()).toBe('two:7')
+    expect(stack.croutonStates.value).toHaveLength(5)
+    await dialog(w).find('button[aria-label="form.close"]').trigger('click')
     await flush()
     expect((w.vm as unknown as Vm).openLeaf).toBeNull()
-    expect(stack.croutonStates.value).toEqual([])
+    expect(dialog(w).exists()).toBe(false)
   })
 })
 
@@ -399,7 +358,8 @@ describe('LayoutResponsiveRenderer page panel — editor frame and default (#501
   it('(T6) with the key absent the in-box drawer opens as today: no "overlay" pill, translated close label', async () => {
     width.value = 300
     const tree: LayoutTree = { renderer: 'panes', root: pair([50, 50]), breakpoints: [{ minWidth: 0, collapsed: ['p2'] }] }
-    const cases: { tree: LayoutTree, width?: number, interactive?: boolean }[] = [{ tree, width: 500 }, { tree, interactive: false }, { tree }]
+    // (The published path — interactive=false, no width — draws no side tab since #6004.)
+    const cases: { tree: LayoutTree, width?: number, interactive?: boolean }[] = [{ tree, width: 500 }, { tree }]
     for (const props of cases) {
       const w = mount(LayoutResponsiveRenderer, { props, global })
       await nextTick()

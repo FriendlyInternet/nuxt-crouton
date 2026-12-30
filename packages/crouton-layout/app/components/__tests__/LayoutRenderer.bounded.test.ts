@@ -148,18 +148,19 @@ describe('L2 bounded vertical rows share the box at every size (#5222)', () => {
   })
 
   // covers: T2
-  it('published: a folded row drops out of that size\'s tracks', async () => {
+  // (#6004: the published path reads a fold as a button, so this case is written with `buttons`.)
+  it('published: a button row hugs its button at that size; the others share the rest', async () => {
     const tree: LayoutTree = {
       renderer: 'panes',
       root: { type: 'split', direction: 'vertical', children: [leaf('a', { defaultSize: 50 }), leaf('b', { defaultSize: 30 }), leaf('c', { defaultSize: 20 })] },
-      breakpoints: [{ minWidth: 0, collapsed: ['b'] }, { minWidth: 960, collapsed: [] }],
+      breakpoints: [{ minWidth: 0, buttons: ['b'] }, { minWidth: 960, buttons: [] }],
     }
     const plan = planLayoutTiers(tree)
-    expect(plan.collapsed[0]).toEqual(['b'])
-    expect(plan.collapsed[960]).toEqual([])
+    expect(plan.buttonIds[0]).toEqual(['b'])
+    expect(plan.buttonIds[960]).toEqual([])
     const { el } = await ssr(treeApp(tree, true))
     const g = grid(el)
-    expect(styleOf(g, '--r-0')).toBe(fr(50, 20))
+    expect(styleOf(g, '--r-0')).toBe('minmax(0, 50fr) auto minmax(0, 20fr)')
     expect(styleOf(g, '--r-960')).toBe(fr(50, 30, 20))
   })
 

@@ -133,10 +133,14 @@ function genTree(seed: number): LayoutTree {
 /** What each size draws: widths per split, the folded panes, collapse style. */
 function drawnAt(tree: LayoutTree, t: LayoutTier) {
   const plan = planLayoutTiers(tree)
+  // The plan no longer carries folds or collapse style (#6004): read both from the layout
+  // resolved at that size — the same `prepareTiers` tree the plan is built from.
+  const r = resolveLayoutAtWidth(prepareTiers(tree), t)
+  const ids = new Set(r.collapsed)
   return {
     sizes: [...plan.sizes.entries()].map(([k, v]) => [k, v[t]!.map(n => Math.round(n * 10) / 10)]),
-    folded: plan.folds.filter(f => f.tiers.includes(t)).map(f => f.key),
-    collapseStyle: plan.collapseStyle[t],
+    folded: nodesWithPath(r.root, '').filter(({ node }) => node.type === 'leaf' && isLeafCollapsed(node, ids)).map(({ path }) => path),
+    collapseStyle: r.collapseStyle,
   }
 }
 /** What one width draws (marked trees too): widths per split, the folded panes by path, collapse style. */

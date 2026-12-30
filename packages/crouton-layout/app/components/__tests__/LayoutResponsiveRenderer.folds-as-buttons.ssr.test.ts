@@ -5,8 +5,11 @@
  * 480. crouton-pages hands the renderer `foldsToButtons(tree)` (T5 in crouton-pages proves
  * that hand-over); here the real renderer draws that converted tree: the server HTML holds a
  * button with `aria-haspopup="dialog"` and the block's registry name, and no side-tab rail.
- * The control case draws the unconverted tree and does find the rail tab, so the "no rail"
- * check can't pass by matching nothing.
+ *
+ * #6004 T1 — the renderer converts by itself on the published path: a RAW tree with a saved
+ * fold (never through `foldsToButtons`, like the gallery sample) draws a button and no side
+ * tab; with every block folded it draws buttons and no « Every pane is tucked ». (On main this
+ * drew 1 tab / 0 buttons, and 2 tabs / 0 buttons / the message.)
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createSSRApp, defineComponent, h, ref } from 'vue'
@@ -70,14 +73,32 @@ async function serverHtml(tree: LayoutTree): Promise<HTMLElement> {
   el.innerHTML = await renderToString(a)
   return el
 }
+/** Both blocks folded below 480 — the whole layout is away there. */
+const ALL_FOLDED: LayoutTree = {
+  ...SAVED_FOLD,
+  breakpoints: [{ minWidth: 0, collapsed: ['locations', 'bookings-chart'] }, { minWidth: 480, collapsed: [] }],
+}
+
 /** A side-tab rail entry: the tuck button, titled with « Open {name} ». */
 const railTabs = (el: HTMLElement) => el.querySelectorAll('button[title="layout.editor.expandBlock"]')
 
 describe('a saved fold on a page is a button, from the server (#5832 T4)', () => {
-  it('control: the unconverted tree draws a side-tab rail and no button', async () => {
+  it('(#6004 T1) a raw tree with a fold draws a button and no side tab', async () => {
     const el = await serverHtml(SAVED_FOLD)
-    expect(railTabs(el).length).toBeGreaterThan(0)
-    expect(el.querySelectorAll('[data-crouton-button]')).toHaveLength(0)
+    const items = el.querySelectorAll('[data-crouton-button]')
+    expect(items).toHaveLength(1)
+    expect(items[0]!.querySelector('[data-label]')!.textContent).toBe('Bookings chart')
+    expect(railTabs(el)).toHaveLength(0)
+  })
+
+  it('(#6004 T1) a raw tree with every block folded draws buttons, no side tab and no message', async () => {
+    const el = await serverHtml(ALL_FOLDED)
+    const labels = [...el.querySelectorAll('[data-crouton-button] [data-label]')].map(n => n.textContent)
+    // Each block is a button in its pane AND in the whole-layout row (CSS picks one per band).
+    expect(labels.length).toBeGreaterThanOrEqual(2)
+    expect(new Set(labels)).toEqual(new Set(['Locations', 'Bookings chart']))
+    expect(railTabs(el)).toHaveLength(0)
+    expect(el.textContent).not.toContain('Every pane is tucked')
   })
 
   it('foldsToButtons(saved fold): a button with aria-haspopup="dialog" and « Bookings chart », no rail', async () => {

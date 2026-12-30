@@ -100,11 +100,12 @@ const cases: Array<[string, LayoutTree, string, string]> = [
   ['Locations 90, chart 10', { renderer: 'panes', root: row([leaf('loc', 'bookings-locations', 90), leaf('chart', 'bookings-chart', 10)]) }, 'loc', 'chart'],
   ['Calendar 30, Locations 70', { renderer: 'panes', root: row([leaf('cal', 'bookings-calendar', 30), leaf('loc', 'bookings-locations', 70)]) }, 'cal', 'loc'],
   ['Calendar beside an inner row', { renderer: 'panes', root: row([leaf('cal', 'bookings-calendar', 50), row([leaf('loc', 'bookings-locations'), leaf('chart', 'bookings-chart')], 50)]) }, 'cal', 'loc'],
-  ['Calendar folded below 1100', {
+  // (#6004: the published page reads a fold as a button, so this case is written with `buttons`.)
+  ['Calendar a button below 1100', {
     renderer: 'panes',
     exactBreakpoints: true,
     root: row([leaf('loc', 'bookings-locations', 30), leaf('chart', 'bookings-chart', 30), leaf('cal', 'bookings-calendar', 40)]),
-    breakpoints: [{ minWidth: 0, collapsed: ['bookings-calendar'] }, { minWidth: 1100, collapsed: [] }],
+    breakpoints: [{ minWidth: 0, buttons: ['bookings-calendar'] }, { minWidth: 1100, buttons: [] }],
   }, 'loc', 'chart'],
 ]
 

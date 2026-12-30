@@ -481,19 +481,6 @@ function leavesWithLabel(node: LayoutNode, contextLabel?: string): { leaf: Layou
   return planChildren(node).flatMap(c => leavesWithLabel(c, label))
 }
 
-/** One base leaf that folds at one or more bands. */
-export interface PlanFold {
-  /** The base leaf (by reference — `plan.root`'s own object). */
-  leaf: LayoutLeaf
-  /** `findPlanPath(plan.root, leaf).join('.')`. */
-  key: string
-  /** The enclosing nested-app label, if any. */
-  label?: string
-  recipe: LayoutCollapseRecipe
-  /** The band edges this leaf is folded at, ascending. */
-  tiers: number[]
-}
-
 /** One base leaf drawn as a button at one or more bands (#5687). Folded wins over button. */
 export interface PlanButton {
   /** The base leaf (by reference — `plan.root`'s own object). */
@@ -512,14 +499,10 @@ export interface LayoutTierPlan {
   tiers: number[]
   /** The main arrangement (the input tree's `root`, same object). */
   root: LayoutNode
-  /** Collapsed ids per band edge. */
+  /** Collapsed ids per band edge (no per-leaf fold list since #6004 — the published renderer draws folds as buttons). */
   collapsed: Record<number, string[]>
-  /** Authored collapse motion per band edge (undefined = default). */
-  collapseStyle: Record<number, LayoutCollapseStyle | undefined>
   /** Per split (keyed by `findPlanPath(root, split).join('.')`, root = `''`) → child sizes per band edge. */
   sizes: Map<string, Record<number, number[]>>
-  /** Leaves folded at some band, in `partitionCollapsed` order. */
-  folds: PlanFold[]
   /** Raw `buttons` ids per band edge (#5687) — match per leaf with `isLeafButton`. */
   buttonIds: Record<number, string[]>
   /** Leaves drawn as a button at some band (#5687), in walk order. */
@@ -540,7 +523,6 @@ export function planLayoutTiers(tree: LayoutTree): LayoutTierPlan {
 
   const collapsed: Record<number, string[]> = {}
   const buttonIds: Record<number, string[]> = {}
-  const collapseStyle: Record<number, LayoutCollapseStyle | undefined> = {}
   const sizes = new Map<string, Record<number, number[]>>()
 
   // `resolvedNode` is always the same shape as `baseNode` (prepare dropped every other shape).
@@ -561,19 +543,8 @@ export function planLayoutTiers(tree: LayoutTree): LayoutTierPlan {
     const r = resolveLayoutAtWidth(prepared, t)
     collapsed[t] = r.collapsed
     buttonIds[t] = r.buttons
-    collapseStyle[t] = r.collapseStyle
     walkSizes(r.root, root, t)
   }
-
-  const folds: PlanFold[] = leavesWithLabel(root)
-    .map(({ leaf, label }) => ({
-      leaf,
-      key: (findPlanPath(root, leaf) ?? []).join('.'),
-      ...(label ? { label } : {}),
-      recipe: normalizeCollapseRecipe(leaf.collapse),
-      tiers: bands.filter(t => isLeafCollapsed(leaf, new Set(collapsed[t]))),
-    }))
-    .filter(f => f.tiers.length > 0)
 
   const buttons: PlanButton[] = leavesWithLabel(root)
     .map(({ leaf, label }) => ({
@@ -584,7 +555,7 @@ export function planLayoutTiers(tree: LayoutTree): LayoutTierPlan {
     }))
     .filter(b => b.tiers.length > 0)
 
-  return { tiers: bands, root, collapsed, collapseStyle, sizes, folds, buttonIds, buttons, ignoredShapeTiers }
+  return { tiers: bands, root, collapsed, sizes, buttonIds, buttons, ignoredShapeTiers }
 }
 
 /**
