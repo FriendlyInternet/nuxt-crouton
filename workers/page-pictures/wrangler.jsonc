@@ -1,0 +1,15 @@
+{
+  // page-pictures (#6036): photographs a site's page editor preview at phone and laptop width.
+  // Private: no routes, no workers.dev address, no preview URLs. Sites reach it through a service
+  // binding (`services: [{ binding, service: "page-pictures" }]`, step 3 of epic #4121). No secrets.
+  "name": "page-pictures",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-03-24",
+  // So this Worker's own fetch to a site in this account reaches that site's Worker (as velo does for collab).
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Cloudflare Browser Run. `remote` only matters for `wrangler dev`: it uses the real browser, not a local Chrome.
+  "browser": { "binding": "BROWSER", "remote": true },
+  "observability": { "enabled": true }
+}
