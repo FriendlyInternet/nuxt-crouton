@@ -1,0 +1,30 @@
+{
+  "locations": [
+    {
+      "title": "North room",
+      "color": "#3b82f6",
+      "slots": [{ "id": "north-am", "label": "North morning" }, { "id": "north-pm", "label": "North afternoon" }],
+      "location": "{\"type\":\"Point\",\"coordinates\":[4.8952,52.3792]}"
+    },
+    {
+      "title": "South room",
+      "color": "#22c55e",
+      "slots": [{ "id": "south-am", "label": "South morning" }, { "id": "south-pm", "label": "South afternoon" }],
+      "location": "{\"type\":\"Point\",\"coordinates\":[4.8897,52.3584]}"
+    },
+    {
+      "title": "Garden studio",
+      "color": "#f59e0b",
+      "slots": [{ "id": "garden-am", "label": "Garden morning" }, { "id": "garden-pm", "label": "Garden afternoon" }],
+      "location": "{\"type\":\"Point\",\"coordinates\":[4.9156,52.3667]}"
+    }
+  ],
+  "bookings": [
+    { "location": 0, "slot": "north-am", "dayOffset": 0 },
+    { "location": 0, "slot": "north-pm", "dayOffset": 1 },
+    { "location": 1, "slot": "south-am", "dayOffset": 0 },
+    { "location": 1, "slot": "south-pm", "dayOffset": 2 },
+    { "location": 2, "slot": "garden-am", "dayOffset": 1 },
+    { "location": 2, "slot": "garden-pm", "dayOffset": 3 }
+  ]
+}

@@ -21,6 +21,13 @@ name: Model test set — the model works
 # Workflow-change: removes the answer keys (scripts/eval-golden/answers/) and the git history from the model's copy before anything else, adds the leak-selftest upload (#5909).
 # Workflow-change: the page-edit task starts and seeds a fresh test site, gives the model only its page tools (--tools 'site_*'), reads the pages back and uploads them; the site's token is removed and checked like the key (#5972).
 # Workflow-change: the site tasks (page-edit + the three layout tasks) come from one `dispatch.mjs site` output set right after the stash; every seed file is stashed; layout tasks also need add_layout + list_layout_blocks (#6018).
+# Workflow-change: layout tasks keep the run's own site session in a file (masked, redacted, never given to the model), seed bookings data, install Chromium after the export, photograph the task's page and upload the PNGs behind the existing assert (#6042).
+#
+# Layout tasks (#6042): `--session-file` keeps the sign-up session in $RUNNER_TEMP/site-session. It is
+# never written to $GITHUB_ENV / $GITHUB_OUTPUT or a step's env: block; each step that needs it reads it
+# inside its own run: line (seed, pictures, redact, scrub, assert). The picture steps stop at a deadline
+# (job start + 48 min - RESERVE_SECONDS) so row.json and the uploads always get written: a picture
+# never changes a verdict.
 #
 # Site tasks (page-edit #5972, layout-* #6018): the site (fixtures/with-page-tools) runs on this machine for this run only. Its
 # token is made here by site-sign-in.mjs, masked, kept in SITE_TOKEN and never a secret; pi reaches
@@ -99,16 +106,19 @@ jobs:
       # the working tree, and the always() steps below still need their scripts.
       - name: Stash the helper scripts
         run: |
+          date +%s > "$RUNNER_TEMP/job-start"
           rm -rf "$RUNNER_TEMP/eg" && mkdir -p "$RUNNER_TEMP/eg/.claude/skills" "$RUNNER_TEMP/eg/scripts/eval-golden"
           cp scripts/pi-session-redact.mjs "$RUNNER_TEMP/eg/scripts/"
           cp scripts/eval-golden/scrub-upload.mjs scripts/eval-golden/list-model.mjs "$RUNNER_TEMP/eg/scripts/eval-golden/"
+          cp scripts/eval-golden/site-shots.mjs scripts/eval-golden/tasks.mjs "$RUNNER_TEMP/eg/scripts/eval-golden/"
           cp scripts/eval-golden/dispatch.mjs scripts/eval-golden/tasks.mjs scripts/eval-golden/bridge-pin.mjs scripts/eval-golden/pins.json "$RUNNER_TEMP/eg/"
           cp scripts/eval-golden/site-sign-in.mjs scripts/eval-golden/site-export.mjs scripts/eval-golden/site/*.seed.json "$RUNNER_TEMP/eg/"
+          cp scripts/eval-golden/site/bookings.data.json "$RUNNER_TEMP/eg/"
           cp -r .claude/skills/loop-station "$RUNNER_TEMP/eg/.claude/skills/loop-station"
           cp -r scripts/lib "$RUNNER_TEMP/eg/scripts/lib"
 
       # Set once, before anything below can fail, so the always() export still sees it (#6018).
-      # site=true|false, seed=<file in the stash>, tools=<what the site must list>; an unknown task fails here.
+      # site=true|false, seed=<file in the stash>, tools=<what the site must list>, layout=true|false (#6042); an unknown task fails here.
       - name: Is this a site task
         id: task
         working-directory: ${{ runner.temp }}/eg
@@ -154,9 +164,16 @@ jobs:
         if: ${{ steps.task.outputs.site == 'true' }}
         env:
           SEED: ${{ steps.task.outputs.seed }}
+          # a boolean, never the session: empty outside layout tasks, so no session file is written (#6042)
+          LAYOUT: ${{ steps.task.outputs.layout == 'true' && 'true' || '' }}
         run: |
           set -euo pipefail
-          node "$RUNNER_TEMP/eg/site-sign-in.mjs" --base http://localhost:3000 --seed "$RUNNER_TEMP/eg/$SEED" > "$RUNNER_TEMP/site.json"
+          node "$RUNNER_TEMP/eg/site-sign-in.mjs" --base http://localhost:3000 --seed "$RUNNER_TEMP/eg/$SEED" ${LAYOUT:+--session-file "$RUNNER_TEMP/site-session"} > "$RUNNER_TEMP/site.json"
+          if [ -s "$RUNNER_TEMP/site-session" ]; then
+            sess=$(cat "$RUNNER_TEMP/site-session"); echo "::add-mask::$sess"
+            IFS=';' read -ra pairs <<< "$sess"
+            for p in "${pairs[@]}"; do v="${p#*=}"; if [ -n "$v" ]; then echo "::add-mask::$v"; fi; done
+          fi
           tok=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).token)' "$RUNNER_TEMP/site.json")
           echo "::add-mask::$tok"
           echo "SITE_TOKEN=$tok" >> "$GITHUB_ENV"
@@ -173,6 +190,14 @@ jobs:
           mkdir -p "$HOME/.pi/agent"
           node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ mcpServers: { site: { url: "http://localhost:3000/mcp", headers: { Authorization: "Bearer ${SITE_TOKEN}" }, exposure: "direct" } } }, null, 2) + "\n")' "$HOME/.pi/agent/mcp.json"
           echo "signed in; team $team seeded with $(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pages.length))' "$RUNNER_TEMP/site.json") page(s)"
+
+      # Layout tasks (#6042): 3 locations + 6 bookings, so a list, chart or calendar shows something. A refused call fails the step.
+      - name: Seed the bookings data (layout tasks)
+        if: ${{ steps.task.outputs.layout == 'true' }}
+        timeout-minutes: 1
+        run: |
+          # why: a missing session file reads as empty; site-shots.mjs seed then fails the step with "no session"
+          SITE_SESSION="$(cat "$RUNNER_TEMP/site-session" 2>/dev/null || true)" node "$RUNNER_TEMP/eg/scripts/eval-golden/site-shots.mjs" seed --data "$RUNNER_TEMP/eg/bookings.data.json" --team-id "$SITE_TEAM_ID"
 
       # Model or not: a site that lists no page tools fails the job, not the row (#5972).
       - name: Check the site lists its page tools
@@ -260,6 +285,31 @@ jobs:
           if [ "$MODEL_RAN" = "true" ]; then SESSION=(--session-dir "$RUNNER_TEMP/pi-session"); fi
           node "$RUNNER_TEMP/eg/site-export.mjs" --site-file "$RUNNER_TEMP/site.json" --team-id "${SITE_TEAM_ID:-}" "${SESSION[@]}" --out site-out/pages.json
 
+      # Layout tasks (#6042): after the export, so it costs the model no time. Skipped when under 4 minutes remain.
+      - name: Install the browser for pictures (layout tasks)
+        if: ${{ always() && steps.task.outputs.layout == 'true' }}
+        timeout-minutes: 3
+        continue-on-error: true # why: a picture never changes a verdict; a failed install leaves a reason, not a red row
+        env:
+          RESERVE_SECONDS: '300'
+        run: |
+          deadline=$(( $(cat "$RUNNER_TEMP/job-start") + 48 * 60 - RESERVE_SECONDS ))
+          if [ $(( deadline - $(date +%s) )) -lt 240 ]; then echo "no time left for pictures"; exit 0; fi
+          pnpm exec playwright install chromium
+
+      # Publish the task's page, open it at 390/1280 (+768 for reception), save full-height PNGs. Always exits 0.
+      - name: Take the pictures (layout tasks)
+        if: ${{ always() && steps.task.outputs.layout == 'true' }}
+        timeout-minutes: 8
+        continue-on-error: true # why: a picture never changes a verdict; shots.json is rewritten after every width
+        env:
+          RESERVE_SECONDS: '300'
+        run: |
+          deadline=$(( $(cat "$RUNNER_TEMP/job-start") + 48 * 60 - RESERVE_SECONDS ))
+          # why: a missing session file reads as empty; the pictures then fail with a reason, never the row
+          SITE_SESSION="$(cat "$RUNNER_TEMP/site-session" 2>/dev/null || true)" node "$RUNNER_TEMP/eg/scripts/eval-golden/site-shots.mjs" shoot --task "$TASK" --run "$RUN" \
+            --site-file "$RUNNER_TEMP/site.json" --pages site-out/pages.json --team-id "${SITE_TEAM_ID:-}" --deadline "$deadline" --out shots-out
+
       # The usage line goes to a file, never to a job output: in a matrix the last row would win.
       - name: Count tokens (never changes the result)
         if: always()
@@ -277,17 +327,18 @@ jobs:
         run: |
           node "$RUNNER_TEMP/eg/dispatch.mjs" row --task "$TASK" --run "$RUN" --seconds-file "$RUNNER_TEMP/seconds" \
             --usage-file "$RUNNER_TEMP/usage.txt" --model-ran "$MODEL_RAN" --model "$MODEL" --candidate "$CANDIDATE" \
-            --pi-version-file "$RUNNER_TEMP/pi-version" --bridge-version-file "$RUNNER_TEMP/bridge-version" --out row-out/row.json
+            --pi-version-file "$RUNNER_TEMP/pi-version" --bridge-version-file "$RUNNER_TEMP/bridge-version" --shots-file shots-out/shots.json --out row-out/row.json
 
       # The repo is public: the session record is redacted before upload (#4161).
       # SITE_TOKEN (site tasks, #5972) comes from $GITHUB_ENV, never from a secret; empty in other tasks.
+      # SITE_SESSION (layout tasks, #6042) is read from its file in the run: line only; empty in other tasks.
       - name: Redact pi session record
         if: always()
         env:
-          REDACT_VARS: MODEL_KEY,SITE_TOKEN
+          REDACT_VARS: MODEL_KEY,SITE_TOKEN,SITE_SESSION
           MODEL_KEY: ${{ secrets.MODEL_KEY }}
         # why: best effort — a failed redaction uploads fewer files, never an unredacted one (#4161); the assert below still checks
-        run: node "$RUNNER_TEMP/eg/scripts/pi-session-redact.mjs" "$RUNNER_TEMP/pi-session" pi-session-out || true
+        run: SITE_SESSION="$(cat "$RUNNER_TEMP/site-session" 2>/dev/null || true)" node "$RUNNER_TEMP/eg/scripts/pi-session-redact.mjs" "$RUNNER_TEMP/pi-session" pi-session-out || true
 
       # The scrub and the assert skip node_modules, and the upload's relative exclude may not apply
       # outside the workspace — so the scaffold's installed packages go before either runs (#5838).
@@ -299,21 +350,23 @@ jobs:
       - name: Remove key values from what gets uploaded
         if: always()
         env:
-          REDACT_VARS: MODEL_KEY,SITE_TOKEN
+          REDACT_VARS: MODEL_KEY,SITE_TOKEN,SITE_SESSION
           MODEL_KEY: ${{ secrets.MODEL_KEY }}
-        run: node "$RUNNER_TEMP/eg/scripts/eval-golden/scrub-upload.mjs" scrub writeups/reports/golden-reports-only.md writeups/reports/leak-selftest.md fixtures/minimal /tmp/golden-scaffold row-out site-out
+        # shots-out is never scrubbed (the scrub rewrites text and would corrupt a PNG); the assert reads its raw bytes (#6042)
+        run: SITE_SESSION="$(cat "$RUNNER_TEMP/site-session" 2>/dev/null || true)" node "$RUNNER_TEMP/eg/scripts/eval-golden/scrub-upload.mjs" scrub writeups/reports/golden-reports-only.md writeups/reports/leak-selftest.md fixtures/minimal /tmp/golden-scaffold row-out site-out
 
       # No upload below runs unless this passes: raw bytes, names and symlinks, every path (#5838).
       - name: Assert no upload holds a key value
         id: assert
         if: always()
         env:
-          REDACT_VARS: MODEL_KEY,SITE_TOKEN
+          REDACT_VARS: MODEL_KEY,SITE_TOKEN,SITE_SESSION
           MODEL_KEY: ${{ secrets.MODEL_KEY }}
           KEY_EXPECTED: ${{ steps.pi.outcome != 'skipped' && steps.pi.outcome != '' }}
         run: |
-          node "$RUNNER_TEMP/eg/scripts/eval-golden/scrub-upload.mjs" assert --key-expected "$KEY_EXPECTED" \
-            writeups/reports/golden-reports-only.md writeups/reports/leak-selftest.md fixtures/minimal /tmp/golden-scaffold row-out site-out pi-session-out
+          # why: outside layout tasks there is no session file; the empty value is skipped as under 8 characters
+          SITE_SESSION="$(cat "$RUNNER_TEMP/site-session" 2>/dev/null || true)" node "$RUNNER_TEMP/eg/scripts/eval-golden/scrub-upload.mjs" assert --key-expected "$KEY_EXPECTED" \
+            writeups/reports/golden-reports-only.md writeups/reports/leak-selftest.md fixtures/minimal /tmp/golden-scaffold row-out site-out pi-session-out shots-out
 
       - name: Upload row.json
         if: ${{ always() && steps.assert.outcome == 'success' }}
@@ -361,6 +414,15 @@ jobs:
           name: work-${{ inputs.task }}-${{ inputs.run }}
           path: site-out/pages.json
           retention-days: 14
+          if-no-files-found: ignore
+      # Layout tasks (#6042): the pictures and shots.json, a 30-day download; names carry no candidate.
+      - name: Upload the pictures (layout tasks)
+        if: ${{ always() && steps.assert.outcome == 'success' && steps.task.outputs.layout == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots-${{ inputs.task }}-${{ inputs.run }}
+          path: shots-out/
+          retention-days: 30
           if-no-files-found: ignore
       - name: Upload the scaffold (scaffold)
         if: ${{ always() && steps.assert.outcome == 'success' && inputs.task == 'scaffold' }}

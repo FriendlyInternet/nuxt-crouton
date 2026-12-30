@@ -213,6 +213,9 @@ JSON line on stdout:
   "pages": [{ "id": "…", "title": "About us", "slug": "about-us" }] }
 ```
 
+`--session-file <path>` also writes the sign-up session cookie to that file (mode 0o600);
+stdout never carries it. The work job uses it for layout tasks only (#6042).
+
 Call the page tools at `url` with `Authorization: Bearer <token>` (the `team` slug
 is their `team` argument). On a failure it prints `site-sign-in: <step>: …` to
 stderr and exits 1; the password is never printed. `e2e/page-tools.smoke.spec.ts`
@@ -326,8 +329,35 @@ page tools (`--tools 'site_*'`), a run where the model did nothing is a FAIL.
   `minWidth` from `siteBlocks`, horizontal = the sum, vertical = the largest, nested = its root) and
   no `at 768px` note puts the two names in different ` / ` groups. A 768 note about other blocks
   never fails it. Known gap: a squeezed row inside an outer row that itself stacks can slip through.
-- **Not scored here:** how the page looks, and whether a block shows data. Notes at other widths
+- **Not scored here:** how the page looks, and whether a block shows data; the pictures (see
+  Layout tasks: data and pictures) show it, but never score it. Notes at other widths
   never fail a row; they stay in the export for the pictures step.
+
+### Layout tasks: data and pictures (#6042)
+
+- **Data.** Before the model starts, "Seed the bookings data (layout tasks)" runs
+  `site-shots.mjs seed`: 3 locations (with a GeoJSON map pin) and 6 bookings from
+  `site/bookings.data.json` (dates from the run day on, no two on the same location, date and
+  slot). A refused call fails the step. `page-edit` gets no data.
+- **The session.** For layout tasks only (`dispatch.mjs site` prints `layout=true`), the sign-in
+  passes `--session-file`; the cookie and each of its values are masked at once. It is never
+  written to `$GITHUB_ENV` / `$GITHUB_OUTPUT` or an `env:` block; only the seed, pictures,
+  redact, scrub and assert steps read it, inside their own `run:` line, and it is in
+  `REDACT_VARS` (`MODEL_KEY,SITE_TOKEN,SITE_SESSION`). The model never sees it.
+- **Pictures.** After "Read the pages back" (with `always()`), Chromium is installed and
+  `site-shots.mjs shoot` publishes the task's page (the `LAYOUT_TASKS` slug, read back by
+  `GET …/pages-pages?ids=<id>` for its current slug; `PATCH` to published, so no draft bar;
+  no `save_page`), opens `/<team>/en/<slug>` at 390 and 1280 px (plus 768 for
+  `layout-reception`), reloads past Nuxt's loading screen, waits for the layout when the export
+  has one, and saves a full-height `shots-out/<task>-<run>-<width>.png`. `shots-out/shots.json`
+  (`{ files, failed: [{ width, reason }] }`) is rewritten after every width.
+- **Time.** Both picture steps stop at job start + 48 min − `RESERVE_SECONDS` (300), so
+  row.json and the uploads are always written; the browser step skips with
+  `no time left for pictures` when under 4 minutes remain.
+- **Result.** The PNGs are uploaded as `shots-<task>-<run>` (30 days) behind the same assert
+  (they are never scrubbed: the scrub rewrites text). row.json keeps `shots`, and the result page
+  prints `pictures: a.png, b.png` or `pictures: none (<reason>)` in the row's part. A picture
+  never changes a verdict.
 
 **Known difference from the Claude app:** with directly declared tools pi does not pass the
 connector's own instructions (the server's `instructions` text) to the model, so the model

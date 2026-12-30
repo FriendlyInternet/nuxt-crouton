@@ -10,10 +10,11 @@
 //
 // Node built-ins only: the test set's model job runs it on a plain runner.
 //
-//   node scripts/eval-golden/site-sign-in.mjs --base http://localhost:3000 --seed seed.json
+//   node scripts/eval-golden/site-sign-in.mjs --base http://localhost:3000 --seed seed.json [--session-file <path>]
+//   (--session-file: also write the sign-up session cookie to that file, mode 0o600; stdout never carries it, #6042)
 //   (seed.json: [{ "title": "About", "slug": "about", "markdown": "Hello" }, …])
 import { createHash, randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 
@@ -88,8 +89,8 @@ export async function callTool(base, token, name, args = {}, fetchImpl = globalT
 /**
  * The whole sign-in, then the seed. `fetch` is injected so the test can drive it.
  * `keepSession: true` also returns `cookie` (the sign-up session, for an e2e test
- * that calls the app's API or opens the site as that user, #6011). The CLI never
- * passes it, so its output never carries a session.
+ * that calls the app's API or opens the site as that user, #6011). Only the CLI's
+ * `--session-file` keeps it: written to that file with mode 0o600, never to stdout (#6042).
  * @param {{ base: string, seed?: Array<{ title: string, slug: string, markdown?: string }>, fetch?: typeof fetch, log?: (line: string) => void, keepSession?: boolean }} opts
  */
 export async function signIn({ base, seed = [], fetch: fetchImpl = globalThis.fetch, log = () => {}, keepSession }) {
@@ -224,21 +225,43 @@ function withSession(out, cookie, keepSession) {
   return keepSession === true ? { ...out, cookie } : out
 }
 
-async function main() {
-  const { values } = parseArgs({ options: { base: { type: 'string' }, seed: { type: 'string' } } })
+/**
+ * The CLI, callable from a test (#6042). Returns the exit code. `--session-file <path>` keeps the
+ * sign-up session: the cookie goes to that file (mode 0o600) and is left out of stdout.
+ */
+export async function runCli(argv, { fetch: fetchImpl = globalThis.fetch, stdout = process.stdout, stderr = process.stderr } = {}) {
+  let values
+  try {
+    ({ values } = parseArgs({ args: argv, options: { base: { type: 'string' }, seed: { type: 'string' }, 'session-file': { type: 'string' } } }))
+  } catch (e) {
+    stderr.write(`site-sign-in: ${e?.message ?? e}\n`)
+    return 2
+  }
   if (!values.base) {
-    process.stderr.write('usage: node scripts/eval-golden/site-sign-in.mjs --base <url> [--seed <file.json>]\n')
-    process.exit(2)
+    stderr.write('usage: node scripts/eval-golden/site-sign-in.mjs --base <url> [--seed <file.json>] [--session-file <path>]\n')
+    return 2
   }
   try {
     const seed = values.seed ? JSON.parse(readFileSync(values.seed, 'utf8')) : []
     if (!Array.isArray(seed)) throw new StepError('seed', 'the seed file must hold a JSON list')
-    const out = await signIn({ base: values.base, seed, log: line => process.stderr.write(`site-sign-in: ${line}\n`) })
-    process.stdout.write(`${JSON.stringify(out)}\n`)
+    const sessionFile = values['session-file']
+    const out = await signIn({
+      base: values.base, seed, fetch: fetchImpl,
+      log: line => stderr.write(`site-sign-in: ${line}\n`),
+      ...(sessionFile ? { keepSession: true } : {})
+    })
+    if (sessionFile) {
+      const { cookie, ...rest } = out
+      writeFileSync(sessionFile, cookie, { mode: 0o600 })
+      stdout.write(`${JSON.stringify(rest)}\n`)
+    } else {
+      stdout.write(`${JSON.stringify(out)}\n`)
+    }
+    return 0
   } catch (e) {
-    process.stderr.write(`site-sign-in: ${e?.message ?? e}\n`)
-    process.exit(1)
+    stderr.write(`site-sign-in: ${e?.message ?? e}\n`)
+    return 1
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main()
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exit(await runCli(process.argv.slice(2)))

@@ -126,7 +126,7 @@ test('the model job holds no write token, keeps no git credentials and runs in n
 test('no upload runs unless the assert passed; scrub and assert run first, always', () => {
   const steps = stepsOf(work.work)
   const uploads = steps.map((s, i) => [s, i]).filter(([s]) => /uses:\s*actions\/upload-artifact@/.test(s))
-  assert.equal(uploads.length, 7, 'seven uploads')
+  assert.equal(uploads.length, 8, 'eight uploads')
   for (const [s] of uploads) assert.ok(ifOf(s).includes("steps.assert.outcome == 'success'"), `${nameOf(s)} is not gated on the assert`)
   const scrub = steps.findIndex(s => nameOf(s) === 'Remove key values from what gets uploaded')
   const check = steps.findIndex(s => /^\s*id: assert\s*$/m.test(s))
@@ -385,14 +385,94 @@ test('the model step takes its tool arguments from dispatch.mjs pi-args, never a
 })
 
 // covers: T5
-test('REDACT_VARS is MODEL_KEY,SITE_TOKEN in the redact, scrub and assert steps; SITE_TOKEN is no secret', () => {
+// covers: T5 (#6042) — SITE_SESSION joins the list
+test('REDACT_VARS is MODEL_KEY,SITE_TOKEN,SITE_SESSION in the redact, scrub and assert steps; SITE_TOKEN is no secret', () => {
   const steps = stepsOf(work.work)
   for (const n of ['Redact pi session record', 'Remove key values from what gets uploaded', 'Assert no upload holds a key value']) {
     const s = steps.find(x => nameOf(x) === n)
-    assert.match(s, /^\s*REDACT_VARS: MODEL_KEY,SITE_TOKEN\s*$/m, n)
+    assert.match(s, /^\s*REDACT_VARS: MODEL_KEY,SITE_TOKEN,SITE_SESSION\s*$/m, n)
+    // the session is read from its file inside the run: line, never from the env: block
+    assert.match(s, /SITE_SESSION="\$\(cat "\$RUNNER_TEMP\/site-session" 2>\/dev\/null \|\| true\)" node /, n)
   }
   assert.equal((code(workText).match(/REDACT_VARS:/g) || []).length, 3)
   assert.doesNotMatch(code(workText), /SITE_TOKEN: \$\{\{/)
+})
+
+// ── layout tasks: bookings data and pictures (#6042) ──
+const LAYOUT_IF = "${{ steps.task.outputs.layout == 'true' }}"
+const LAYOUT_ALWAYS_IF = "${{ always() && steps.task.outputs.layout == 'true' }}"
+const SEED_STEP = 'Seed the bookings data (layout tasks)'
+const BROWSER_STEP = 'Install the browser for pictures (layout tasks)'
+const SHOTS_STEP = 'Take the pictures (layout tasks)'
+
+// covers: T5
+test('the session never reaches $GITHUB_ENV, $GITHUB_OUTPUT, an env: block or the pi step; the sign-in masks it', () => {
+  const steps = stepsOf(work.work)
+  for (const line of code(workText).split('\n')) {
+    if (/SITE_SESSION|site-session/.test(line)) assert.doesNotMatch(line, /GITHUB_ENV|GITHUB_OUTPUT/, line)
+    assert.doesNotMatch(line, /^\s*SITE_SESSION:/, `SITE_SESSION in an env: block: ${line}`)
+  }
+  const pi = steps.find(s => /^\s*id: pi\s*$/m.test(s))
+  assert.doesNotMatch(pi, /SITE_SESSION|site-session/)
+  const sign = steps.find(s => nameOf(s) === 'Sign in to the test site and seed it')
+  assert.match(sign, /\n {10}LAYOUT: \$\{\{ steps\.task\.outputs\.layout == 'true' && 'true' \|\| '' \}\}\n/)
+  assert.match(sign, /\$\{LAYOUT:\+--session-file "\$RUNNER_TEMP\/site-session"\} > "\$RUNNER_TEMP\/site\.json"/)
+  const file = sign.indexOf('--session-file')
+  const mask = sign.indexOf('echo "::add-mask::$sess"')
+  const maskValue = sign.indexOf('echo "::add-mask::$v"')
+  assert.ok(file >= 0 && mask > file && maskValue > mask, 'mask the whole cookie and each value right after sign-in')
+  // which steps read the file: exactly seed, pictures, redact, scrub, assert
+  const readers = steps.filter(s => s.includes('"$RUNNER_TEMP/site-session"') && !/--session-file/.test(s)).map(nameOf)
+  assert.deepEqual(readers, [SEED_STEP, SHOTS_STEP, 'Redact pi session record', 'Remove key values from what gets uploaded', 'Assert no upload holds a key value'])
+})
+
+// covers: T5
+test('the seed, browser and pictures steps read the layout output, carry their time limits and sit in the right places', () => {
+  const steps = stepsOf(work.work)
+  const at = n => steps.findIndex(s => nameOf(s) === n)
+  const [sign, seed, tools, pi, exp, browser, shots, count, row] = ['Sign in to the test site and seed it', SEED_STEP, 'Check the site lists its page tools', 'The model works the task', 'Read the pages back', BROWSER_STEP, SHOTS_STEP, 'Count tokens (never changes the result)', 'Write row.json'].map(at)
+  assert.ok([sign, seed, tools, pi, exp, browser, shots, count, row].every(i => i >= 0))
+  assert.equal(seed, sign + 1, 'the seed comes right after the sign-in')
+  assert.ok(seed < pi, 'the seed comes before the model')
+  assert.ok(exp < browser && browser < shots && shots < count && count < row, `order export=${exp} browser=${browser} shots=${shots} count=${count} row=${row}`)
+  assert.equal(ifOf(steps[seed]), LAYOUT_IF)
+  assert.equal(ifOf(steps[browser]), LAYOUT_ALWAYS_IF)
+  assert.equal(ifOf(steps[shots]), LAYOUT_ALWAYS_IF)
+  const limit = s => Number((s.match(/^\s*timeout-minutes:\s*(\d+)/m) || [])[1])
+  assert.deepEqual([seed, browser, shots].map(i => limit(steps[i])), [1, 3, 8])
+  assert.doesNotMatch(steps[seed], /continue-on-error/, 'a failed seed fails the step')
+  for (const i of [browser, shots]) assert.match(steps[i], /^\s*continue-on-error: true\b/m, nameOf(steps[i])) // # why: checks the workflow, sets nothing
+  // no if: names a layout task literally
+  for (const s of steps) assert.doesNotMatch(ifOf(s), /layout-(visitor|staff|reception)/, nameOf(s))
+  assert.match(steps[seed], /site-shots\.mjs" seed --data "\$RUNNER_TEMP\/eg\/bookings\.data\.json" --team-id "\$SITE_TEAM_ID"/)
+  assert.match(steps[browser], /if \[ \$\(\( deadline - \$\(date \+%s\) \)\) -lt 240 \]; then echo "no time left for pictures"; exit 0; fi\n\s*pnpm exec playwright install chromium/)
+  assert.match(steps[shots], /site-shots\.mjs" shoot --task "\$TASK" --run "\$RUN"/)
+  for (const f of ['--site-file "$RUNNER_TEMP/site.json"', '--pages site-out/pages.json', '--deadline "$deadline"', '--out shots-out']) assert.ok(steps[shots].includes(f), f)
+  // the deadline: job start (first stash line) + 48 min - the reserve, in both picture steps
+  for (const i of [browser, shots]) {
+    assert.match(steps[i], /deadline=\$\(\( \$\(cat "\$RUNNER_TEMP\/job-start"\) \+ 48 \* 60 - RESERVE_SECONDS \)\)/)
+    assert.match(steps[i], /\n {10}RESERVE_SECONDS: '300'\n/)
+  }
+  assert.match(workText, /\n    timeout-minutes: 50\n/, 'the job limit stays 50 minutes')
+  assert.match(steps[row], /--shots-file shots-out\/shots\.json --out row-out\/row\.json/)
+})
+
+// covers: T5
+test('pictures: shots-out is asserted, never scrubbed; the upload sits behind the assert, kept 30 days; the stash carries what the steps need', () => {
+  const steps = stepsOf(work.work)
+  const find = n => steps.find(s => nameOf(s) === n)
+  assert.ok(find('Assert no upload holds a key value').includes(' shots-out'))
+  assert.doesNotMatch(code(find('Remove key values from what gets uploaded')), /shots-out/)
+  const up = find('Upload the pictures (layout tasks)')
+  assert.ok(up, 'no picture upload')
+  assert.equal(ifOf(up), "${{ always() && steps.assert.outcome == 'success' && steps.task.outputs.layout == 'true' }}")
+  assert.match(up, /\n {10}name: shots-\$\{\{ inputs\.task \}\}-\$\{\{ inputs\.run \}\}\n/)
+  assert.match(up, /\n {10}path: shots-out\/\n/)
+  assert.match(up, /\n {10}retention-days: 30\n/)
+  const stash = find('Stash the helper scripts')
+  assert.match(runBlock(stash), /^date \+%s > "\$RUNNER_TEMP\/job-start"\n/, 'job-start is the first stash line')
+  assert.match(stash, /\n {10}cp scripts\/eval-golden\/site-shots\.mjs scripts\/eval-golden\/tasks\.mjs "\$RUNNER_TEMP\/eg\/scripts\/eval-golden\/"\n/)
+  assert.match(stash, /\n {10}cp scripts\/eval-golden\/site\/bookings\.data\.json "\$RUNNER_TEMP\/eg\/"\n/)
 })
 
 // covers: T5
