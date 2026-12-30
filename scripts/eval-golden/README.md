@@ -359,6 +359,42 @@ page tools (`--tools 'site_*'`), a run where the model did nothing is a FAIL.
   prints `pictures: a.png, b.png` or `pictures: none (<reason>)` in the row's part. A picture
   never changes a verdict.
 
+### Pictures side by side (#6055)
+
+`.github/workflows/eval-golden-pictures.yml` ("Model test pictures", by hand, from main only)
+puts the layout pictures of 2–4 finished runs, each from a different model, side by side under
+the letters A, B, … in one new comment on epic #5732. No model runs there and no model key is in it.
+
+- **Inputs.** `runs` (2–4 run numbers of "Model test set", comma-separated) and `run_index`
+  (default 1: which run of each round to show). Each run is downloaded into its own `in/<id>/`
+  (`shots-*` and `eval-golden-summary`); runs are never merged, the picture names are the same.
+- **Refused** (one line `run <id> refused: <why>`, nothing published or posted): not a run of
+  `eval-golden.yml`; not started on `main`; started from another repo; not finished (any
+  conclusion is fine, a round with one FAIL ends red); a skipped run (title ends in
+  `· model skipped`); no summary or no pictures upload (expired after 30 days, or before #6042);
+  two runs with the same summary `model` (also under two candidate names). Zero accepted pictures
+  (eg. a `run_index` above the round's runs) prints `no pictures for run index N`.
+- **Files.** Only `shotName(task, run_index, width)` for a `LAYOUT_TASKS` key and a width in
+  `widthsFor(task)` (imported from `site-shots.mjs`, no second list), with a PNG signature and at
+  most 5 MB. Anything else is ignored and counted in the log. A row whose reason is
+  `the model did not run` shows "no picture".
+- **Letters.** S = the run ids sorted and comma-joined; runs are ordered by `sha256(S|id)` and get
+  A, B, C, D in that order, so the same runs always get the same letters. Files are copied to
+  `<task>-<width>-<letter>.png`.
+- **Publish.** The App token (contents + issues write) is minted only after the runs are accepted.
+  If `refs/review-captures/issue5732` exists, a copy `refs/review-captures/issue5732-<sha12>` is
+  made first, so the commit an older comment points to stays reachable; then
+  `publish-review-captures.mjs --key issue5732`.
+- **The key** (letter → candidate, model, run id) is written to the button's step summary only;
+  the comment and the file names carry letters only.
+
+Try it on fake files (no token, no network, placeholder sha):
+
+```bash
+node scripts/eval-golden/pictures-comment.mjs accept --runs 101,202 --run-index 1 \
+  --in /tmp/pics/in --out /tmp/pics/pub/pictures --dry-run
+```
+
 **Known difference from the Claude app:** with directly declared tools pi does not pass the
 connector's own instructions (the server's `instructions` text) to the model, so the model
 sees only the tool descriptions.
