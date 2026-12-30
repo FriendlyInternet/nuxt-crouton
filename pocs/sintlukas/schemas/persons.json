@@ -33,13 +33,6 @@
       "type": "image",
       "label": "Portrait",
       "area": "sidebar"
-    },
-    {
-      "name": "order",
-      "type": "number",
-      "label": "Sort Order",
-      "default": 0,
-      "area": "sidebar"
     }
   ]
 }

@@ -61,13 +61,6 @@
       "default": false,
       "area": "sidebar",
       "description": "Highlighted as the primary school"
-    },
-    {
-      "name": "order",
-      "type": "number",
-      "label": "Sort Order",
-      "default": 0,
-      "area": "sidebar"
     }
   ]
 }

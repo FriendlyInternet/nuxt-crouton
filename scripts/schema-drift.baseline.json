@@ -45,7 +45,6 @@
       "+background",
       "+color",
       "+isSidebar",
-      "+order",
       "+thumbnail",
       "title.translatable"
     ]
@@ -61,7 +60,6 @@
       "+info",
       "+isMain",
       "+location",
-      "+order",
       "+street",
       "+zip",
       "title.maxLength",
