@@ -1,6 +1,6 @@
 import { defineNuxtModule, createResolver, addServerHandler } from '@nuxt/kit'
 import { onDevtoolsReady } from '@nuxt/devtools-kit'
-import { DEVFRAME_ROUTES, DOCK_URL } from '../server/devframe/paths'
+import { DEVFRAME_ROUTES, DOCK_URL } from '../server/devframe/paths.ts'
 
 export default defineNuxtModule({
   meta: { name: 'crouton-devframe' },
