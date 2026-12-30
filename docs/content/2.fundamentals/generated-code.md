@@ -41,7 +41,26 @@ A run also updates a few shared files. It **adds to** them rather than replacing
 
 ## Regenerating
 
-Run `crouton config` again and the generator **skips every collection file that already exists**. It lists them at the end:
+Run `crouton config` again and the generator **never overwrites a file you edited**. What it does with an existing file depends on the app's generation record, `.crouton-generated.json`. That file lists a fingerprint of every collection file the generator wrote, so the generator can tell whether a file changed since then.
+
+In an app with a record, a plain `crouton config` (no `--force`) handles each existing file like this:
+
+- **Nobody touched it** since it was generated: it is updated to the generator's current output and listed as `↻ updated <file>`.
+- **You edited it:** it is kept and listed under `kept N file(s) you edited:`.
+- **It has no entry in the record:** it is kept and listed under `kept N file(s) without a record:`.
+- **It already equals the current output:** nothing happens and it is not listed.
+
+```
+  ↻ updated app/components/_Form.vue
+  updated 1 file(s) nobody edited since they were generated
+  kept 1 file(s) you edited:
+     · app/components/List.vue
+  kept files are yours: run the app's typecheck after an update
+```
+
+When some files were updated and others kept, run the app's typecheck afterwards: a kept file may no longer fit the updated ones. The generator checks one case itself. It stops a collection before writing anything when an updated file would stop exporting something a kept file imports, or when a new file needs something a kept file lacks. It checks one collection at a time, so an earlier collection may already be updated when a later one stops.
+
+In an app **without a record** (or with an unreadable one), and with `crouton generate`, every existing file is kept and listed at the end, as before:
 
 ```
   ⏭ preserved 13 existing file(s) — use --force to overwrite:
@@ -51,7 +70,7 @@ Run `crouton config` again and the generator **skips every collection file that 
 
 Files that don't exist yet are always written. So deleting one file and regenerating restores only that file.
 
-This means **a changed field file has no effect on an existing collection** until you overwrite:
+A **changed field list** (a field added, removed or renamed) is never applied without `--force`: the generator stops before writing anything and names the fields. To apply it, overwrite:
 
 ```bash
 npx crouton config --dry-run   # shows the plan, writes nothing

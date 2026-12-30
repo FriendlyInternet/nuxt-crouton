@@ -89,8 +89,11 @@ describe('regeneration never writes a half-new set (#4439)', () => {
   it('case 5: non-sortable → sortable without --force stops and writes nothing; with --force writes all', async () => {
     const first = await config('')
     expect(first.exitCode, first.stdout + first.stderr).toBe(0)
-    const before = await snapshot(join(dir, BASE))
+    // Since #6046 an untouched queries.ts would simply be updated; edit it so it is
+    // kept and the half-new stop is still exercised.
     const queriesBefore = await readFile(join(dir, QUERIES_FILE), 'utf8')
+    await writeFile(join(dir, QUERIES_FILE), `// hand edit\n${queriesBefore}`)
+    const before = await snapshot(join(dir, BASE))
     expect(queriesBefore).not.toContain('reorderSiblings')
 
     const res = await config('sortable: true')
@@ -116,7 +119,8 @@ describe('regeneration never writes a half-new set (#4439)', () => {
 
     const again = await config('')
     expect(again.exitCode, again.stdout + again.stderr).toBe(0)
-    expect(again.stdout).toContain('preserved')
+    // Since #6046 unchanged files are no longer listed; nothing is updated either.
+    expect(again.stdout).not.toContain('↻ updated')
     expect(await snapshot(join(dir, BASE))).toEqual(before)
   }, 180_000)
 

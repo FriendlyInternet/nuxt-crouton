@@ -4,7 +4,9 @@
 // wrote: a sha256 of the exact content, the crouton-cli version, and (when the generator
 // runs from a crouton git checkout) the checkout's commit and whether it was dirty.
 // An entry changes only when a written file's fingerprint changes, so a re-run leaves the
-// record byte-identical. Nothing reads it yet; a later rebuild step will compare sha256s.
+// record byte-identical. A plain `crouton config` (no --force) reads it to tell files
+// nobody edited since they were generated (updated) from edited ones (kept) — see
+// planScaffoldWrites (#6046). `crouton generate` never reads it.
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -145,9 +147,11 @@ export function saveGeneratedRecord(appDir: string, writes: RecordWrite[], prov:
 }
 
 // Write when an entry changed, or when there is no valid record yet and this run wrote files.
+// An unreadable record is warned about only when this run writes (the only case where
+// "writing a fresh record" is true) — a config run already said it once (#6046).
 function updateRecord(appDir: string, writes: RecordWrite[], prov: Provenance): number {
   const current = readRecord(appDir)
-  warnIfUnreadable(current.warning)
+  if (writes.length > 0) warnIfUnreadable(current.warning)
   const { record: next, changed } = applyWrites(current.record, writes, prov)
   if (changed > 0 || needsFreshRecord(current, writes)) writeRecord(appDir, next)
   console.log(recordedLine(changed))
@@ -168,6 +172,72 @@ function warnIfUnreadable(warning: string | undefined, suffix = ''): void {
 
 function writeRecord(appDir: string, record: GeneratedRecord): void {
   writeFileSync(path.join(appDir, RECORD_FILE), serializeRecord(record), 'utf8')
+}
+
+// ── Write plan for a regeneration (#6046) ────────────────────────────────────
+
+export interface PlannedFile { path: string; content: string }
+
+export interface ScaffoldPlan<F extends PlannedFile> {
+  /** Files to write: missing ones, updated ones, or all under --force. */
+  toWrite: F[]
+  /** Existing files nobody edited since they were generated — rewritten (absolute paths). */
+  updated: string[]
+  /** Existing files whose content no longer matches their record entry — kept. */
+  keptEdited: string[]
+  /** Existing files with no record entry — kept. */
+  keptNoRecord: string[]
+  /** Existing files kept because there is no readable record (or `crouton generate`). */
+  preserved: string[]
+}
+
+export interface PlanOptions {
+  force: boolean
+  /** The app's record, or null: keep every existing file (generate, no/unreadable record). */
+  updateFrom: GeneratedRecord | null
+  appDir: string
+  exists: (p: string) => boolean
+  read: (p: string) => string
+}
+
+type Bucket = 'write' | 'updated' | 'keptEdited' | 'keptNoRecord' | 'preserved' | 'skip'
+
+// One file's fate, in the table's order: force/missing → write; no record → preserved.
+function classify(file: PlannedFile, opts: PlanOptions): Bucket {
+  if (opts.force || !opts.exists(file.path)) return 'write'
+  return opts.updateFrom ? classifyAgainstRecord(file, opts.updateFrom, opts) : 'preserved'
+}
+
+// With a record: seed.json and content equal to today's output are skipped, the rest by entry.
+function classifyAgainstRecord(file: PlannedFile, record: GeneratedRecord, opts: PlanOptions): Bucket {
+  if (path.basename(file.path) === 'seed.json') return 'skip' // example content, never updated (#6017)
+  const disk = opts.read(file.path)
+  if (disk === file.content) return 'skip'
+  return entryBucket(record.files[toRecordKey(opts.appDir, file.path)], disk)
+}
+
+// Only `sha256` of the entry decides.
+function entryBucket(entry: RecordEntry | undefined, disk: string): Bucket {
+  if (!entry) return 'keptNoRecord'
+  return sha256(disk) === entry.sha256 ? 'updated' : 'keptEdited'
+}
+
+const WRITTEN_BUCKETS = new Set<Bucket>(['write', 'updated'])
+
+// The list a bucket is reported in, or undefined for written-new / skipped files.
+function listFor<F extends PlannedFile>(plan: ScaffoldPlan<F>, bucket: Bucket): string[] | undefined {
+  return bucket === 'write' || bucket === 'skip' ? undefined : plan[bucket]
+}
+
+/** Which of this run's files to write, update, keep or preserve (#6046). Pure apart from `exists`/`read`. */
+export function planScaffoldWrites<F extends PlannedFile>(files: F[], opts: PlanOptions): ScaffoldPlan<F> {
+  const plan: ScaffoldPlan<F> = { toWrite: [], updated: [], keptEdited: [], keptNoRecord: [], preserved: [] }
+  for (const file of files) {
+    const bucket = classify(file, opts)
+    if (WRITTEN_BUCKETS.has(bucket)) plan.toWrite.push(file)
+    listFor(plan, bucket)?.push(file.path)
+  }
+  return plan
 }
 
 /** Rollback hook: drop a collection's keys when its files were really removed. Never throws. */

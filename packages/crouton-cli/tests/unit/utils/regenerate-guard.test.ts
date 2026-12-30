@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   findHalfNewConflicts,
+  findDroppedExportConflicts,
   exportsName,
   parseTypesFieldsLine,
   findFieldDrift,
@@ -97,6 +98,56 @@ const TYPES = `/**
 export interface ShopWidget {}
 `
 const TYPES_PATH = '/app/layers/shop/collections/widgets/types.ts'
+
+// covers: T3
+describe('findHalfNewConflicts with willWrite (#6046)', () => {
+  const POST = '/app/layers/shop/collections/x/server/api/teams/[id]/shop-x/index.post.ts'
+  const IMPORT_CREATE = `import { createX } from '../../../../database/queries'\n`
+
+  it('an updated target (on disk, but written this run) counts as consistent', () => {
+    const { exists, readFile } = fs({ [Q]: 'export const old = 1' })
+    const files = [{ path: Q, content: 'export function reorderSiblingsX() {}' }, { path: REORDER, content: IMPORT_Q }]
+    expect(findHalfNewConflicts(files, exists, readFile, () => true)).toEqual([])
+  })
+
+  it('an updated importer (on disk) is checked against a kept target', () => {
+    const { exists, readFile } = fs({ [Q]: 'export const old = 1', [POST]: 'old' })
+    const files = [{ path: Q, content: '' }, { path: POST, content: IMPORT_CREATE }]
+    expect(findHalfNewConflicts(files, exists, readFile, p => p === POST)).toEqual([
+      { newFile: POST, keptFile: Q, missing: ['createX'] }
+    ])
+  })
+
+  it('default willWrite = not on disk: same result as before', () => {
+    const { exists, readFile } = fs({ [Q]: 'export const old = 1', [POST]: 'old' })
+    const files = [{ path: Q, content: '' }, { path: POST, content: IMPORT_CREATE }]
+    expect(findHalfNewConflicts(files, exists, readFile)).toEqual([])
+  })
+})
+
+// covers: T3
+describe('findDroppedExportConflicts (#6046)', () => {
+  const POST = '/app/layers/shop/collections/x/server/api/teams/[id]/shop-x/index.post.ts'
+
+  it('a kept file importing a name the updated file drops → names kept file, updated file and the name', () => {
+    const kept = [{ path: POST, content: `import { createX, legacyHelper } from '../../../../database/queries'\n` }]
+    const updated = [{ path: Q, content: 'export async function createX() {}' }]
+    expect(findDroppedExportConflicts(kept, updated)).toEqual([
+      { keptFile: POST, updatedFile: Q, missing: ['legacyHelper'] }
+    ])
+  })
+
+  it('names still exported → no conflict', () => {
+    const kept = [{ path: REORDER, content: IMPORT_Q }]
+    const updated = [{ path: Q, content: 'export { reorderSiblingsX }' }]
+    expect(findDroppedExportConflicts(kept, updated)).toEqual([])
+  })
+
+  it('package imports and imports from files that are not updated are ignored', () => {
+    const content = `import { z } from 'zod'\nimport { helper } from './elsewhere'\n`
+    expect(findDroppedExportConflicts([{ path: POST, content }], [{ path: Q, content: '' }])).toEqual([])
+  })
+})
 
 describe('field drift (#5172) — case d', () => {
   it('parseTypesFieldsLine reads the names from a real header', () => {
