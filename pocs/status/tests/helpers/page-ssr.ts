@@ -58,13 +58,22 @@ const linkStub = defineComponent({
     ? h('a', { href: attrs.to, target: attrs.target, rel: attrs.rel, class: attrs.class }, slots.default?.())
     : h((attrs.as as string | undefined) ?? 'button', { type: 'button', class: attrs.class }, slots.default?.())
 })
-// UTabs prints each tab's label (data-tab) and its label class (data-tab-label) before every slot.
-const tabsStub = defineComponent({
+// UPageFeature (#6040) makes the whole row a link: an <a href> holding the title and the description.
+const pageFeatureStub = defineComponent({
   inheritAttrs: false,
-  setup: (_, { slots, attrs }) => () => h('div', [
+  setup: (_, { attrs }) => () => h('a', { 'href': attrs.to, 'data-icon': attrs.icon }, [
+    h('span', attrs.title as string),
+    h('span', attrs.description as string)
+  ])
+})
+// UTabs prints each tab's label (data-tab) and its label class (data-tab-label) before every slot, and hands
+// its attrs (modelValue, onUpdate:modelValue) to `onTabs`.
+const tabsStub = (onTabs: (attrs: Record<string, unknown>) => void) => defineComponent({
+  inheritAttrs: false,
+  setup: (_, { slots, attrs }) => () => (onTabs(attrs), h('div', [
     ...((attrs.items ?? []) as Array<{ label: string, ui?: { label?: string } }>).map(i => h('span', { 'data-tab': i.label, 'data-tab-label': i.ui?.label ?? '' })),
     ...Object.values(slots).map(s => s?.())
-  ])
+  ]))
 })
 // UCollapsible renders its content only while open, like the real one (unmountOnHide is on by default).
 const collapsibleStub = defineComponent({
@@ -175,6 +184,12 @@ export interface RenderOptions {
   fetchCalls?: unknown[][]
   /** The answer of the `$fetch` stub per URL (default `null`); the call is recorded first. */
   fetchAnswer?: (url: string) => unknown
+  /** What `useRoute().query` returns (default `{}`), e.g. `{ tab: 'clock' }` for `/apps?tab=clock` (#6040). */
+  query?: Record<string, unknown>
+  /** The `navigateTo` stub (default a no-op). */
+  navigateTo?: (...a: unknown[]) => unknown
+  /** Called with the UTabs attrs on each render (modelValue, onUpdate:modelValue). */
+  onTabs?: (attrs: Record<string, unknown>) => void
 }
 
 /**
@@ -199,12 +214,16 @@ export async function renderPage(path: string, fixtures: Record<string, unknown>
   vi.stubGlobal('useDocumentVisibility', () => ref('visible'))
   vi.stubGlobal('useFetch', async (url: string) => ({ data: ref(fixtures[url] ?? null), error: ref(null), status: ref(status), refresh: async () => {} }))
   vi.stubGlobal('useTeamContext', () => ({ getTeamId: () => 'team-1' }))
+  const query = options.query ?? {}
+  vi.stubGlobal('useRoute', () => ({ query }))
+  vi.stubGlobal('navigateTo', options.navigateTo ?? (() => {}))
   const Page = await compile(path)
   const app = createSSRApp(defineComponent({ setup: () => () => h(Page) }))
-  for (const n of ['UContainer', 'UAlert', 'UBadge', 'UCard', 'UInput', 'USwitch', 'UProgress', 'UModal']) app.component(n, ui('div'))
+  for (const n of ['UContainer', 'UAlert', 'UBadge', 'UCard', 'UInput', 'USwitch', 'UProgress', 'UModal', 'UPageList']) app.component(n, ui('div'))
+  app.component('UPageFeature', pageFeatureStub)
   app.component('UButton', buttonStub)
   app.component('ULink', linkStub)
-  app.component('UTabs', tabsStub)
+  app.component('UTabs', tabsStub(options.onTabs ?? (() => {})))
   app.component('UCollapsible', collapsibleStub)
   app.component('ReplyButtons', replyButtons)
   app.component('CroutonKanban', kanbanStub)
