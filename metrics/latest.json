@@ -1,486 +1,8 @@
 {
-  "as_of": "2026-12-29T20:20:57Z",
-  "data_commit": "9d0905ae4e746bae130ebe6d8becf125ab35b205",
+  "as_of": "2026-12-30T00:20:15Z",
+  "data_commit": "344899c277a776bb8d3f12c5db0f999df81b7da9",
   "gh_calls": {
     "by_hour": {
-      "2026-12-23T00": {
-        "by_workflow": {
-          "automerge-epic-subpr": 42,
-          "pipeline-metrics": 5
-        },
-        "core": 47,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 47
-      },
-      "2026-12-23T01": {
-        "by_workflow": {
-          "automerge-epic-subpr": 17,
-          "pipeline-metrics": 2
-        },
-        "core": 19,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 19
-      },
-      "2026-12-23T02": {
-        "by_workflow": {
-          "automerge-epic-subpr": 17,
-          "pipeline-metrics": 3
-        },
-        "core": 20,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 20
-      },
-      "2026-12-23T03": {
-        "by_workflow": {
-          "automerge-epic-subpr": 17,
-          "pipeline-metrics": 476
-        },
-        "core": 493,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 493
-      },
-      "2026-12-23T04": {
-        "by_workflow": {
-          "automerge-epic-subpr": 20,
-          "pipeline-metrics": 3
-        },
-        "core": 23,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 23
-      },
-      "2026-12-23T05": {
-        "by_workflow": {
-          "automerge-epic-subpr": 17,
-          "pipeline-metrics": 3
-        },
-        "core": 20,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 20
-      },
-      "2026-12-23T06": {
-        "by_workflow": {
-          "automerge-epic-subpr": 114,
-          "build-review": 31,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "label-router": 20,
-          "loop-station-inventory": 6,
-          "on-comment": 52,
-          "on-issue-close": 61,
-          "on-pr-close": 2,
-          "pipeline-metrics": 2,
-          "preview-screenshot": 16,
-          "release": 0,
-          "sync-changelogs": 6,
-          "teardown-on-removal": 0,
-          "verify-fix-evidence": 1,
-          "work-issue-pidev": 81
-        },
-        "core": 326,
-        "graphql": 2,
-        "other": 62,
-        "search": 2,
-        "total": 392
-      },
-      "2026-12-23T07": {
-        "by_workflow": {
-          "automerge-epic-subpr": 165,
-          "build-review": 48,
-          "decompose-on-issue-pidev": 45,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "fix-ci-on-failure": 9,
-          "label-router": 34,
-          "on-comment": 77,
-          "on-issue-close": 88,
-          "on-pr-close": 7,
-          "pipeline-metrics": 294,
-          "preview-screenshot": 51,
-          "release": 0,
-          "teardown-on-removal": 0,
-          "ticket-review": 27,
-          "verify-fix-evidence": 4,
-          "work-issue-pidev": 178
-        },
-        "core": 913,
-        "graphql": 0,
-        "other": 111,
-        "search": 3,
-        "total": 1027
-      },
-      "2026-12-23T08": {
-        "by_workflow": {
-          "automerge-epic-subpr": 289,
-          "build-review": 147,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "fix-ci-on-failure": 23,
-          "label-router": 22,
-          "on-comment": 117,
-          "on-issue-close": 7,
-          "on-pr-close": 2,
-          "pipeline-metrics": 10,
-          "preview-screenshot": 63,
-          "release": 0,
-          "ticket-review": 9,
-          "verify-fix-evidence": 7,
-          "work-issue-pidev": 389
-        },
-        "core": 892,
-        "graphql": 1,
-        "other": 191,
-        "search": 1,
-        "total": 1085
-      },
-      "2026-12-23T09": {
-        "by_workflow": {
-          "automerge-epic-subpr": 335,
-          "build-review": 149,
-          "decompose-on-issue-pidev": 20,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "fix-ci-on-failure": 13,
-          "label-router": 39,
-          "on-comment": 66,
-          "on-issue-close": 13,
-          "pipeline-metrics": 75,
-          "preview-screenshot": 56,
-          "release": 0,
-          "ticket-review": 18,
-          "verify-fix-evidence": 6,
-          "work-issue-pidev": 310
-        },
-        "core": 926,
-        "graphql": 0,
-        "other": 173,
-        "search": 1,
-        "total": 1100
-      },
-      "2026-12-23T10": {
-        "by_workflow": {
-          "automerge-epic-subpr": 249,
-          "build-review": 134,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "label-router": 29,
-          "loop-station-inventory": 18,
-          "on-comment": 88,
-          "on-issue-close": 159,
-          "on-pr-close": 15,
-          "pipeline-metrics": 7,
-          "preview-screenshot": 22,
-          "release": 0,
-          "teardown-on-removal": 0,
-          "ticket-review": 37,
-          "verify-fix-evidence": 1,
-          "work-issue-pidev": 89
-        },
-        "core": 736,
-        "graphql": 1,
-        "other": 104,
-        "search": 7,
-        "total": 848
-      },
-      "2026-12-23T11": {
-        "by_workflow": {
-          "automerge-epic-subpr": 257,
-          "build-review": 104,
-          "decompose-on-issue-pidev": 47,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "fix-ci-on-failure": 59,
-          "label-router": 38,
-          "on-comment": 47,
-          "on-issue-close": 7,
-          "on-pr-close": 1,
-          "pipeline-metrics": 9,
-          "preview-screenshot": 64,
-          "release": 0,
-          "teardown-on-removal": 0,
-          "ticket-review": 37,
-          "ticket-revise": 16,
-          "verify-fix-evidence": 5,
-          "work-issue-pidev": 274
-        },
-        "core": 765,
-        "graphql": 0,
-        "other": 199,
-        "search": 1,
-        "total": 965
-      },
-      "2026-12-23T12": {
-        "by_workflow": {
-          "automerge-epic-subpr": 146,
-          "build-review": 85,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "label-router": 28,
-          "on-comment": 137,
-          "on-issue-close": 80,
-          "on-pr-close": 8,
-          "pipeline-metrics": 8,
-          "preview-screenshot": 13,
-          "release": 0,
-          "teardown-on-removal": 0,
-          "ticket-review": 28,
-          "verify-fix-evidence": 4,
-          "work-issue-pidev": 231
-        },
-        "core": 649,
-        "graphql": 1,
-        "other": 116,
-        "search": 2,
-        "total": 768
-      },
-      "2026-12-23T13": {
-        "by_workflow": {
-          "automerge-epic-subpr": 239,
-          "build-review": 164,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "fix-ci-on-failure": 52,
-          "label-router": 53,
-          "on-comment": 138,
-          "on-issue-close": 112,
-          "on-pr-close": 13,
-          "pipeline-metrics": 9,
-          "postmortem": 39,
-          "preview-screenshot": 43,
-          "release": 0,
-          "teardown-on-removal": 0,
-          "verify-fix-evidence": 8,
-          "work-issue-pidev": 326
-        },
-        "core": 1007,
-        "graphql": 0,
-        "other": 176,
-        "search": 13,
-        "total": 1196
-      },
-      "2026-12-23T14": {
-        "by_workflow": {
-          "automerge-epic-subpr": 287,
-          "build-review": 144,
-          "decompose-on-issue-pidev": 47,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "label-router": 58,
-          "on-comment": 158,
-          "on-issue-close": 40,
-          "on-pr-close": 3,
-          "pipeline-metrics": 1500,
-          "preview-screenshot": 51,
-          "release": 0,
-          "ticket-review": 91,
-          "ticket-revise": 48,
-          "verify-fix-evidence": 10,
-          "work-issue-pidev": 407
-        },
-        "core": 2600,
-        "graphql": 0,
-        "other": 243,
-        "search": 1,
-        "total": 2844
-      },
-      "2026-12-23T15": {
-        "by_workflow": {
-          "automerge-epic-subpr": 280,
-          "build-review": 186,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "fix-ci-on-failure": 58,
-          "label-router": 24,
-          "on-comment": 32,
-          "on-issue-close": 11,
-          "pipeline-metrics": 323,
-          "preview-screenshot": 30,
-          "verify-fix-evidence": 5,
-          "work-issue-pidev": 176
-        },
-        "core": 997,
-        "graphql": 0,
-        "other": 128,
-        "search": 0,
-        "total": 1125
-      },
-      "2026-12-23T16": {
-        "by_workflow": {
-          "automerge-epic-subpr": 72,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "fix-ci-on-failure": 33,
-          "pipeline-metrics": 71,
-          "preview-screenshot": 9
-        },
-        "core": 161,
-        "graphql": 0,
-        "other": 24,
-        "search": 0,
-        "total": 185
-      },
-      "2026-12-23T17": {
-        "by_workflow": {
-          "automerge-epic-subpr": 70,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "label-router": 14,
-          "on-comment": 48,
-          "on-issue-close": 29,
-          "on-pr-close": 10,
-          "pipeline-metrics": 3,
-          "preview-screenshot": 2,
-          "release": 0,
-          "ticket-review": 27,
-          "work-issue-pidev": 129
-        },
-        "core": 291,
-        "graphql": 0,
-        "other": 39,
-        "search": 2,
-        "total": 332
-      },
-      "2026-12-23T18": {
-        "by_workflow": {
-          "automerge-epic-subpr": 205,
-          "build-review": 36,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "fix-ci-on-failure": 13,
-          "label-router": 53,
-          "loop-station-inventory": 6,
-          "on-comment": 288,
-          "on-issue-close": 24,
-          "on-pr-close": 4,
-          "pipeline-metrics": 5,
-          "postmortem": 10,
-          "preview-screenshot": 38,
-          "release": 0,
-          "ticket-review": 48,
-          "verify-fix-evidence": 10,
-          "work-issue-pidev": 338
-        },
-        "core": 908,
-        "graphql": 0,
-        "other": 165,
-        "search": 5,
-        "total": 1078
-      },
-      "2026-12-23T19": {
-        "by_workflow": {
-          "automerge-epic-subpr": 196,
-          "build-review": 136,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "fix-ci-on-failure": 59,
-          "pipeline-metrics": 10,
-          "preview-screenshot": 40,
-          "verify-fix-evidence": 4,
-          "work-issue-pidev": 270
-        },
-        "core": 540,
-        "graphql": 0,
-        "other": 175,
-        "search": 0,
-        "total": 715
-      },
-      "2026-12-23T20": {
-        "by_workflow": {
-          "automerge-epic-subpr": 196,
-          "build-review": 140,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "label-router": 76,
-          "loop-station-inventory": 6,
-          "on-comment": 193,
-          "on-issue-close": 143,
-          "on-pr-close": 11,
-          "pipeline-metrics": 6,
-          "preview-screenshot": 21,
-          "release": 0,
-          "teardown-on-removal": 0,
-          "ticket-review": 54,
-          "ticket-revise": 16,
-          "verify-fix-evidence": 4,
-          "work-issue-pidev": 314
-        },
-        "core": 950,
-        "graphql": 2,
-        "other": 223,
-        "search": 5,
-        "total": 1180
-      },
-      "2026-12-23T21": {
-        "by_workflow": {
-          "automerge-epic-subpr": 233,
-          "build-review": 144,
-          "decompose-on-issue-pidev": 49,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "fix-ci-on-failure": 31,
-          "label-router": 62,
-          "on-comment": 138,
-          "on-issue-close": 95,
-          "on-pr-close": 11,
-          "pipeline-metrics": 1349,
-          "preview-screenshot": 55,
-          "release": 0,
-          "teardown-on-removal": 0,
-          "ticket-review": 55,
-          "ticket-revise": 16,
-          "verify-fix-evidence": 13,
-          "work-issue-pidev": 394
-        },
-        "core": 2454,
-        "graphql": 1,
-        "other": 188,
-        "search": 2,
-        "total": 2645
-      },
-      "2026-12-23T22": {
-        "by_workflow": {
-          "automerge-epic-subpr": 142,
-          "build-review": 90,
-          "deploy-apps": 0,
-          "deploy-pocs": 0,
-          "fix-ci-on-failure": 25,
-          "label-router": 3,
-          "on-comment": 33,
-          "pipeline-metrics": 77,
-          "preview-screenshot": 51,
-          "ticket-review": 9,
-          "verify-fix-evidence": 4,
-          "work-issue-pidev": 231
-        },
-        "core": 549,
-        "graphql": 0,
-        "other": 116,
-        "search": 0,
-        "total": 665
-      },
-      "2026-12-23T23": {
-        "by_workflow": {
-          "automerge-epic-subpr": 29,
-          "build-review": 16,
-          "pipeline-metrics": 6
-        },
-        "core": 47,
-        "graphql": 0,
-        "other": 4,
-        "search": 0,
-        "total": 51
-      },
       "2026-12-24T00": {
         "by_workflow": {
           "automerge-epic-subpr": 17,
@@ -2974,18 +2496,29 @@
       },
       "2026-12-29T23": {
         "by_workflow": {
-          "automerge-epic-subpr": 76,
-          "build-review": 39,
+          "automerge-epic-subpr": 95,
+          "build-review": 77,
           "deploy-pocs": 0,
+          "pipeline-metrics": 4,
           "preview-screenshot": 9,
           "verify-fix-evidence": 1,
           "work-issue-pidev": 51
         },
-        "core": 149,
+        "core": 204,
         "graphql": 0,
-        "other": 27,
+        "other": 33,
         "search": 0,
-        "total": 176
+        "total": 237
+      },
+      "2026-12-30T00": {
+        "by_workflow": {
+          "automerge-epic-subpr": 31
+        },
+        "core": 31,
+        "graphql": 0,
+        "other": 0,
+        "search": 0,
+        "total": 31
       }
     },
     "by_week": {
@@ -4022,25 +3555,25 @@
       },
       "2026-W53": {
         "automerge-epic-subpr": {
-          "core": 4992,
+          "core": 5042,
           "graphql": 2,
-          "jobs": 569,
+          "jobs": 572,
           "other": 0,
           "paged": 17,
           "refused": 0,
           "search": 0,
-          "total": 4994,
+          "total": 5044,
           "w": 0
         },
         "build-review": {
-          "core": 1750,
+          "core": 1782,
           "graphql": 1,
-          "jobs": 189,
-          "other": 417,
-          "paged": 412,
+          "jobs": 192,
+          "other": 423,
+          "paged": 420,
           "refused": 0,
           "search": 0,
-          "total": 2168,
+          "total": 2206,
           "w": 0
         },
         "decompose-on-issue-pidev": {
@@ -4143,14 +3676,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 5601,
+          "core": 5605,
           "graphql": 0,
-          "jobs": 47,
+          "jobs": 48,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 5601,
+          "total": 5605,
           "w": 0
         },
         "postmortem": {
@@ -19518,7 +19051,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 535
+          "runs": 536
         },
         "build-review.yml/Record run outcome": {
           "failed": 0,
@@ -21430,8 +20963,8 @@
         }
       },
       "jobs_coverage": {
-        "eligible_runs": 4761,
-        "runs_with_jobs": 4761
+        "eligible_runs": 4762,
+        "runs_with_jobs": 4762
       },
       "lines": {
         "building": {
@@ -21454,7 +20987,7 @@
         },
         "merging": {
           "failed": 1,
-          "runs": 1528,
+          "runs": 1529,
           "schedule_total": 0,
           "workflow_rate": 0.0007
         },
@@ -21489,7 +21022,7 @@
         "automerge-epic-subpr.yml": {
           "failed": 0,
           "rate": 0,
-          "runs": 535
+          "runs": 536
         },
         "build-review.yml": {
           "failed": 1,
