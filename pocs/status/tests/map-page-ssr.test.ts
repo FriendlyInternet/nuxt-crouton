@@ -16,7 +16,7 @@ describe('map page server render', () => {
   // covers: #5749 (Map tab)
   it('Map tab: an ephemeral read-only canvas of the epic box, its two cards and one arrowed line; parked and other issues counted', async () => {
     const html = visible(await renderPage())
-    expect(html).toContain('<flow data-mode="ephemeral" data-controls="false" data-fit="false">')
+    expect(html).toContain('<flow data-mode="ephemeral" data-controls="false" data-fit="false" data-background="false">')
     expect(html.match(/data-id="\d+" data-type="\w+" data-parent(="\d+")?/g)).toEqual([
       'data-id="700" data-type="mapGroup" data-parent', // empty = top level
       'data-id="701" data-type="mapTicket" data-parent="700"',
@@ -29,7 +29,9 @@ describe('map page server render', () => {
     expect(html).toMatch(/<button type="button" class="font-medium text-highlighted hover:underline">#700<\/button>/)
     expect(html).toContain('Map epic')
     expect(html).toContain('25 of 26 done')
-    expect(html).toContain('sky')
+    // covers: T6 — the epic box is a grey patch: its chat colour (sky) no longer shows on it (#6048).
+    const box = html.slice(html.indexOf('data-id="700"'), html.indexOf('data-id="701"'))
+    expect(box).not.toContain('sky')
     // The cards: the Pipeline card as a button (a tap opens it in place, #5895), with status, draft PR, area, chat and red check.
     expect(html).toMatch(/<button type="button" class="[^"]*h-full overflow-hidden[^"]*"><span class="block text-xs text-muted">#702</)
     expect(html).not.toContain('href="https://gh/702"')

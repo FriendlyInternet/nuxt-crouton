@@ -22,7 +22,7 @@ withDefaults(defineProps<{
     :to="link ? item.url : undefined"
     :target="link ? '_blank' : undefined"
     :rel="link ? 'noopener' : undefined"
-    class="block w-full rounded-md border border-default bg-default p-2 text-left hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+    class="block w-full rounded-md bg-elevated shadow-xs p-2 text-left hover:bg-accented/50 focus-visible:outline-2 focus-visible:outline-primary"
     :class="{ 'h-full overflow-hidden': fill }"
   >
     <span class="block text-xs text-muted">#{{ item.number }}</span>

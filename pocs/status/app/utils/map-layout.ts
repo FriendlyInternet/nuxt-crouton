@@ -17,8 +17,8 @@ export const PAD = 16
 export const HEADER = 96
 /** A group always fits two cards side by side. */
 export const GROUP_MIN_W = 2 * CARD_W + GAP + 2 * PAD
-/** The waits-on line and its arrowhead: one mid slate that reads on light and dark (#5777). */
-export const EDGE_COLOR = '#94a3b8'
+/** The waits-on line and its arrowhead: one mid neutral grey (neutral-400) that reads on light and dark (#5777, #6048). */
+export const EDGE_COLOR = '#a3a3a3'
 export const EDGE_WIDTH = 2
 /** Empty space above every section's heading but the first, and the height of a heading (#5918). */
 export const SECTION_GAP = 56

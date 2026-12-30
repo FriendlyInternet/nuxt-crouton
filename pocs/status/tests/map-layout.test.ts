@@ -67,6 +67,9 @@ const escapedChildren = (nodes: FlowNode[]) => {
 }
 
 describe('map-layout', () => {
+  // covers: T5 — the arrows are one neutral grey, no blue tint (#6048).
+  it('EDGE_COLOR is neutral-400', () => expect(EDGE_COLOR).toBe('#a3a3a3'))
+
   it('T1 — an epic with 3 tickets, one waiting on another: 1 group, 3 children, 1 edge, waiter below', () => {
     const { nodes, edges } = mapLayout([
       epic({ number: 100 }),

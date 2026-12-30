@@ -213,8 +213,8 @@ Data → layout → canvas: the page (`pages/index.vue`) fetches `GET /api/statu
 minimap, no fit on mount. No overview map on purpose: the map is one tall column of initiative sections, so on a phone a
 minimap draws it unreadably small and Vue Flow's minimap ignores touch; "Top" does that job (#5777, #5918). Node types:
 `mapHeading` → `MapHeadingNode.vue` (one line: initiative title, then epics/tickets count; a parked-part heading reads
-`<title> · parked · <counts>`, dimmed; not clickable), `mapGroup` → `MapGroupNode.vue` (an epic box: number (a button: a tap opens the box, #5895), chat dot, "To test", its status badge
-("Waits on you" yellow, "On hold" grey, "Waits on #n" grey, a second badge when both), title, progress bar; border + light tint in the chat colour) and `mapTicket` → `MapTicketNode.vue` (the Pipeline
+`<title> · parked · <counts>`, dimmed; not clickable), `mapGroup` → `MapGroupNode.vue` (an epic box: number (a button: a tap opens the box, #5895), "To test", its status badge
+("Waits on you" yellow, "On hold" grey, "Waits on #n" grey, a second badge when both), title, progress bar; a grey patch (`bg-muted/50`, no outline, no chat colour; a box inside a box comes out one shade further from the ground; the chat's name shows in the opened epic, #6048)) and `mapTicket` → `MapTicketNode.vue` (the Pipeline
 card, `PipelineCard.vue` with `fill`, at the layout's 220 × 118, plus badges in this order: status, waits-on, red check, draft PR, chat (package last); what does not fit in 220 × 118 is cut from the end). Badge rule (#5994, `statusTone`/`mapStatusText` in `app/utils/map-layout.ts`): "Waits on you" = an open question card here (not when queued or to test); "On hold" = `status:blocked` with no card here; "Queued"/"To test" as on the Pipeline tab; "Waits on #n" = an open `Blocked-by:` ticket on the map. No "Blocked"; a status badge is never red. Chat names become
 colours only in `app/utils/chat-colors.ts` (`chatHex`). Read-only: every node has `draggable: false`, `connectable: false`, and `focusable: false` (nodes, headings and lines), so the button inside a card is its only Tab stop;
 the handles only anchor the lines (invisible). Show parked (a page-level switch in `pages/index.vue`, kept for the visit, off at
@@ -226,6 +226,8 @@ re-read moves the camera. The "Top" button (bottom-left) sets a fresh rectangle 
 numbers are unchanged; "Show on map" (opened card) sets a fresh rectangle of the same width with that ticket at the top (`boxOf`). Extending crouton-flow also brings its admin Flows page (`/admin/[team]/flows`) and API
 (`/api/crouton-flow/teams/[id]/flows/…`), whose `flow_configs` table is in migration `0009` (and crouton-collab's
 `/api/collab/*` routes; live sync stays off).
+
+Look (#6048): the app follows the phone (no `colorMode` key, no switch); neutral is Tailwind `neutral` (`app.config.ts`); the four surfaces are set for light and dark in `app/assets/css/main.css`. On the map surfaces are told apart by their grey, never by an outline (canvas, epic box, card, opened card — `tests/ground-rule.test.ts`); no dot pattern (`:background="false"`); colour only on what the owner must notice (waits on you, To test, red check, the selected bar entry).
 
 ## Clock
 
