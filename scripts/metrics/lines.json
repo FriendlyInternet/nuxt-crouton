@@ -66,6 +66,7 @@
       "docs-eval.yml",
       "eval-golden.yml",
       "eval-golden-work.yml",
+      "eval-golden-pictures.yml",
       "housekeeping.yml",
       "job-watch.yml",
       "loop-station-inventory.yml",

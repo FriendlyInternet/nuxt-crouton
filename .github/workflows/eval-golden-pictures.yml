@@ -1,0 +1,112 @@
+name: Model test pictures
+
+# #6055 (epic #5732, step 7b) — one button: the layout pictures of 2–4 finished "Model test set" runs
+# (eval-golden.yml), each from a different model, side by side under the letters A, B, … in ONE new
+# comment on epic #5732. The owner judges the look blind; which letter is which run is written only
+# to this run's step summary.
+#
+#   download  each run's `shots-*` and `eval-golden-summary` uploads into its own in/<id>/ folder
+#   accept    scripts/eval-golden/pictures-comment.mjs refuses a run that is not a finished main run
+#             of eval-golden.yml in this repo, a skipped run, an expired upload, or two runs of one
+#             model; keeps only <layout task>-<run_index>-<width>.png PNGs ≤ 5 MB; renames to letters
+#   token     the Harness App token is minted only AFTER the runs are accepted (contents + issues write)
+#   publish   keeps the earlier comparison's commit reachable (refs/review-captures/issue5732-<sha12>),
+#             then publishes the pictures to refs/review-captures/issue5732 (not a branch)
+#   post      one comment on #5732 with commit-pinned image URLs; the key goes to the step summary
+#
+# No model runs here and no model key is in this run; nothing a model wrote is executed (PNGs are data).
+#
+# Workflow-change: adds the manual eval-golden-pictures.yml that publishes model-test pictures and posts one comment on #5732 (#6055).
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Numbers of 2 to 4 finished Model test set runs, comma-separated, each from a different model
+        required: true
+        type: string
+      run_index:
+        description: Which run of each round to show
+        required: false
+        type: string
+        default: '1'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  pictures:
+    name: Pictures
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: eval-golden-pictures
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
+
+      # Each run keeps its own folder: the picture names are the same across runs.
+      - name: Download the runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUNS: ${{ inputs.runs }}
+        run: |
+          for raw in $(printf '%s' "$RUNS" | tr ',' ' '); do
+            id=$(printf '%s' "$raw" | tr -cd '0-9')
+            [ -n "$id" ] || continue
+            gh run download "$id" --pattern 'shots-*' --pattern eval-golden-summary --dir "in/$id" || echo "::notice::run $id: nothing to download"
+          done
+
+      - name: Accept the runs
+        id: accept
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: ${{ inputs.runs }}
+          RUN_INDEX: ${{ inputs.run_index }}
+        run: node scripts/eval-golden/pictures-comment.mjs accept --runs "$RUNS" --run-index "$RUN_INDEX" --in in --out pub/pictures
+
+      - name: Mint token (publish + comment)
+        id: token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.HARNESS_APP_ID }}
+          private-key: ${{ secrets.HARNESS_APP_PRIVATE_KEY }}
+          owner: FriendlyInternet
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-issues: write
+
+      - name: Keep the earlier comparison reachable
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: node scripts/eval-golden/pictures-comment.mjs keep-old --key issue5732
+
+      - name: Publish the pictures
+        id: pub
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          OUT=$(node scripts/publish-review-captures.mjs --dir pub/pictures --key issue5732) || { echo "$OUT"; exit 1; }
+          SHA=$(printf '%s\n' "$OUT" | sed -n 's/^sha=//p' | head -1)
+          if [ -z "$SHA" ]; then echo "::error::publish printed no sha="; exit 1; fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Post the comment
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          SHA: ${{ steps.pub.outputs.sha }}
+        run: node scripts/eval-golden/pictures-comment.mjs post --plan pub/pictures-plan.json --sha "$SHA" --issue 5732
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
