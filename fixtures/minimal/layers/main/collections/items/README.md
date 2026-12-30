@@ -1,8 +1,9 @@
 # MainItems
 
 > Generated once by @fyit/crouton-cli. From here on it's yours:
-> edit any file in this folder. `crouton config` skips files that already exist;
-> only `--force` overwrites them.
+> edit any file in this folder. `crouton config` updates a file only while nobody
+> has edited it since it was generated (`.crouton-generated.json` keeps each file's
+> fingerprint) and keeps every edited file; `--force` overwrites them all.
 
 | | |
 |---|---|
