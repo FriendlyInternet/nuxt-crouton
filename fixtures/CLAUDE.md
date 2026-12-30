@@ -29,6 +29,8 @@ authenticates, and does CRUD** after a `packages/` change or dependency bump.
   (`scripts/fixture-drift.mjs`, #3152). After changing a generator template, run
   `cd fixtures/<name> && rm -f layers/*/collections/*/seed.json && node ../../packages/crouton-cli/bin/crouton-generate.js config --force`
   for every affected fixture and commit the result in the same PR.
+  Every fixture with collections also commits `.crouton-generated.json` (the
+  generator's per-file record, #6035); on a conflict in it: regenerate, do not hand-merge.
 - **To change what gets smoked, edit the fixture's `e2e.manifest.json`** — it
   declares the collections to CRUD and any package `surfaces` to assert. The
   shared specs in `e2e/` read it; you almost never write test code per fixture.
