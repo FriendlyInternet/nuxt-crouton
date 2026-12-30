@@ -14,6 +14,7 @@ import { removeSchemaExport, getSchemaPath } from './utils/update-schema-index.t
 import { removeFromAppConfig } from './utils/update-app-config.ts'
 import { generateMigrations } from './utils/generate-migrations.ts'
 import { fileExists } from './utils/fs.ts'
+import { removeCollectionFromRecord } from './utils/generated-record.ts'
 
 // Standard crouton app migrations out dir (wrangler migrations_dir / tmplDrizzleConfig `out`).
 const APP_MIGRATIONS_OUT = path.join('server', 'db', 'migrations', 'sqlite')
@@ -389,6 +390,8 @@ export async function rollbackCollection({ layer, collection, dryRun = false, ke
     const base = path.resolve('layers', layer, 'collections', cases.plural)
     if (await removeDirectory(base, dryRun)) {
       changesMade = true
+      // Files really gone → drop their entries from the per-file record (#6035).
+      if (!dryRun) removeCollectionFromRecord(process.cwd(), `layers/${layer}/collections/${cases.plural}/`)
     }
   } else {
     if (!silent) console.log('1. Keeping collection files (--keep-files)')

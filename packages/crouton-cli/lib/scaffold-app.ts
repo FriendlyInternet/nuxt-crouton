@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import consola from 'consola'
 import { readCatalogVersions } from './catalog-versions.ts'
@@ -10,13 +10,10 @@ import { findModuleKey, loadModules } from './module-registry.ts'
 import { findPackagesDir, isCroutonMonorepo } from './utils/manifest-loader.ts'
 import { inspectPreservedConfig } from './utils/preserved-config.ts'
 import { authSchemaBlock } from './utils/update-schema-index.ts'
+import { CLI_VERSION } from './utils/generated-record.ts'
 
 // crouton-cli version, stamped into each scaffolded app's .crouton.json (provenance, #1233).
-const CROUTON_CLI_VERSION = (() => {
-  try {
-    return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version
-  } catch { return 'unknown' }
-})()
+const CROUTON_CLI_VERSION = CLI_VERSION
 
 // Lives in manifest-loader (module-registry needs it too); re-exported for existing importers.
 export { isCroutonMonorepo }
