@@ -21,6 +21,13 @@ describe('generateCollectionReadme', () => {
     expect(readme()).toContain('--force')
   })
 
+  // covers: T1
+  it('states the update rule: unedited files are updated, edited ones kept', () => {
+    expect(readme()).toContain('keeps every edited file')
+    expect(readme()).toContain('.crouton-generated.json')
+    expect(readme()).not.toContain('skips files that already exist')
+  })
+
   it('keeps the orientation table, the fields and the file map', () => {
     expect(readme()).toContain('`shopProducts`')
     expect(readme()).toContain('/api/teams/[teamId]/shop-products')

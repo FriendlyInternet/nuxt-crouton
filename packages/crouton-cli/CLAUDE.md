@@ -434,8 +434,8 @@ always written, so a schema change still scaffolds new artifacts. Missing files 
 except when a new file needs something a kept file doesn't have (e.g. turning a collection sortable
 adds `reorder.patch.ts`, which needs `reorderSiblings…` the kept `queries.ts` lacks) — then the run
 stops before writing anything and asks for `--force` (#4439, `lib/utils/regenerate-guard.ts`). Pass **`--force`** to overwrite
-existing scaffold files (this is what the generated files' *"regeneration requires --force flag"*
-note refers to). Only the per-collection scaffold files are guarded this way; derived
+existing scaffold files (the generated headers say *"crouton config updates this file only while it
+is unedited; --force overwrites it"*). Only the per-collection scaffold files are guarded this way; derived
 machine-owned files (the schema index, type/query registries, `app.config.ts` entries) are
 rewritten every run regardless. Guarded by the write loop in `writeScaffold`
 (`lib/generate-collection.ts`).
@@ -458,8 +458,7 @@ any of its writes (so an earlier collection may already be updated when a later 
 `findHalfNewConflicts`), and `findDroppedExportConflicts` stops when an updated file would no
 longer export a name a kept file imports — kept = edited, without an entry, or recorded under the
 collection's folder but no longer generated (e.g. `reorder.patch.ts` after `sortable` is dropped).
-The generated headers/README still say "regeneration requires --force" — rewording them is a
-follow-up (it regenerates every fixture).
+The generated README and file headers state this rule (#6050).
 
 **seed.json is content (#6017).** An existing `seed.json` is never rewritten, with or without
 `--force`; the run prints `kept example content: <path> (delete it to get fresh sample rows)` and

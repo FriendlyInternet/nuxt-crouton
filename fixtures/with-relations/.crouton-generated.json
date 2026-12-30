@@ -2,27 +2,27 @@
   "version": 1,
   "files": {
     "layers/main/collections/categories/README.md": {
-      "sha256": "b3b26b7a66c5f852c99c62bf1f8b571ae963d3354dc24bccd5797fc0ea654cd5",
+      "sha256": "4918d7b23b6baccf543280d646451ad7a4abac7b2f12d8d7dbfcefb6ccb54818",
       "cli": "0.2.4",
-      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "commit": "9ce8c0ded7ebb953873da0ea8763b959e6f531b6",
       "dirty": true
     },
     "layers/main/collections/categories/app/components/List.vue": {
-      "sha256": "93709c28142e240fe1fab5e1bac4bc2f042586168de2253bd918eb3ac31d97ea",
+      "sha256": "5089d9118b517532260b22e3577ce1935107f3126e222caf99d798101b81da28",
       "cli": "0.2.4",
-      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "commit": "9ce8c0ded7ebb953873da0ea8763b959e6f531b6",
       "dirty": true
     },
     "layers/main/collections/categories/app/components/_Form.vue": {
-      "sha256": "70925ef995d08358961b6d480395d43d4f1ae721facd225c1ef7dcf20e45330d",
+      "sha256": "c89d861b920800d264ca54e7ef3cf839f46e689474907471ff16d80562e076aa",
       "cli": "0.2.4",
-      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "commit": "9ce8c0ded7ebb953873da0ea8763b959e6f531b6",
       "dirty": true
     },
     "layers/main/collections/categories/app/composables/useMainCategories.ts": {
-      "sha256": "916363a288ce739ecf341669b4a79b7313e4fd16df2e60869f63f426234344f9",
+      "sha256": "beb55e288ee83922406392b39a41b31659b0869585bdf54340115e617a41b941",
       "cli": "0.2.4",
-      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "commit": "9ce8c0ded7ebb953873da0ea8763b959e6f531b6",
       "dirty": true
     },
     "layers/main/collections/categories/nuxt.config.ts": {
@@ -68,33 +68,33 @@
       "dirty": true
     },
     "layers/main/collections/categories/types.ts": {
-      "sha256": "8f8e446138009e9829591ec22a7f930bd4832433840f6ecbabec491d61726667",
+      "sha256": "25c9f8f17be623b79bf2bb191ad8ab71c2539c8efead7d31912fccc6b68ab150",
       "cli": "0.2.4",
-      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "commit": "9ce8c0ded7ebb953873da0ea8763b959e6f531b6",
       "dirty": true
     },
     "layers/main/collections/products/README.md": {
-      "sha256": "2f5f85e98936c8b5a1d936644a54a7d4f40cd14178812d486bdfcc1b7d90d234",
+      "sha256": "5ba7827badb67db43c0845e4cb403b8a57e28c6f9bb5a8737cc72de50246fd4f",
       "cli": "0.2.4",
-      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "commit": "9ce8c0ded7ebb953873da0ea8763b959e6f531b6",
       "dirty": true
     },
     "layers/main/collections/products/app/components/List.vue": {
-      "sha256": "5ccb82eb25a75559fe830b084338d7f946643dd5659d6a8ab1693d253646529a",
+      "sha256": "1e4162e76e568e465c02d384c00cb857e59da4c75395c3d916741c5e2337f9c4",
       "cli": "0.2.4",
-      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "commit": "9ce8c0ded7ebb953873da0ea8763b959e6f531b6",
       "dirty": true
     },
     "layers/main/collections/products/app/components/_Form.vue": {
-      "sha256": "786c4761261497a9df3e97078cf8501d4d2019ca22ef2ee05b59c5e05be9f9fd",
+      "sha256": "12966105fb4d210c8b3d4f75930f277aa009545d361b234028ac0b5b827cd955",
       "cli": "0.2.4",
-      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "commit": "9ce8c0ded7ebb953873da0ea8763b959e6f531b6",
       "dirty": true
     },
     "layers/main/collections/products/app/composables/useMainProducts.ts": {
-      "sha256": "4b273b740bd06a4457c4236e00673d6ff679155e717b13db52d31473aed76e1f",
+      "sha256": "dbc021b2646cdf597845a0c35d0e974fee76d5ad5568e084e8d65689b2ee5fd8",
       "cli": "0.2.4",
-      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "commit": "9ce8c0ded7ebb953873da0ea8763b959e6f531b6",
       "dirty": true
     },
     "layers/main/collections/products/nuxt.config.ts": {
@@ -140,9 +140,9 @@
       "dirty": true
     },
     "layers/main/collections/products/types.ts": {
-      "sha256": "7ed9922d3afa06d4705806b6b5396bc389f9c62b7be38dd73d85910f0f5deeb2",
+      "sha256": "66f159c0b8d4069143e4325fb72dff231df6ac69b367a6e4c3fd224db496c792",
       "cli": "0.2.4",
-      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "commit": "9ce8c0ded7ebb953873da0ea8763b959e6f531b6",
       "dirty": true
     }
   }
