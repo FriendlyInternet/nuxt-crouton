@@ -6,11 +6,9 @@
  *
  * - `split` node → a `USplitter` whose items come from `rendererSplitterItems`
  *   (one pane per child, recursing), with a resize handle between panes. Nesting =
- *   a splitter inside a pane. Handles are one gap wide with a centred line; when
- *   `!interactive` they are invisible (space kept) + disabled;
- *   in-place collapse runs through each pane slot's `collapse` / `expand` props
- *   (decided by `collapseAction`). In VIEW mode (`interactive=false`: a served page /
- *   Preview) without in-place collapse there's nothing to drag, so it renders plain
+ *   a splitter inside a pane. Handles are one gap wide with a centred line. The
+ *   splitter is drawn only when `interactive`. In VIEW mode (`interactive=false`: a
+ *   served page / Preview) there's nothing to drag, so it renders plain
  *   flex at the stored proportions instead of the splitter — avoiding the splitter's
  *   internal ResizeObserver churn (the benign "loop completed" flood, #983) that a
  *   read-only view has no reason to pay for. Same proportions, no handles.
@@ -31,22 +29,16 @@
  */
 import {
   computed,
-  defineComponent,
   inject,
-  nextTick,
-  onMounted,
   provide,
   ref,
-  watch,
   type ComponentPublicInstance,
   type CSSProperties,
-  type PropType,
   type Ref,
 } from 'vue'
 import { useElementSize, unrefElement } from '@vueuse/core'
-import { rendererSplitterItems, rendererHandleClass, collapseAction, hugPaneStyle } from '../utils/layout-splitter-items'
+import { rendererSplitterItems, rendererHandleClass, hugPaneStyle } from '../utils/layout-splitter-items'
 import type { LayoutNode, LayoutSplit } from '@fyit/crouton-core/app/types/layout'
-import { isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
 import { minWidthResolver, panelMinSizePct, deriveSizing, pageRowTracks, splitStacks } from '../utils/layout-viability'
 import { siblingKeys } from '../utils/layout-flip'
 import { useLayoutFlip } from '../composables/useLayoutFlip'
@@ -56,7 +48,6 @@ import {
   hideClasses,
   hoistedButtons,
   isSubtreeAway,
-  isSubtreeCollapsed,
   partitionCollapsed,
   widthBandPlan,
   splitStackAt,
@@ -70,7 +61,6 @@ import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButt
 import LayoutWidthSplit, { type LayoutWidthSplitEntry } from './LayoutWidthSplit.vue'
 import {
   LAYOUT_VARIANTS_KEY,
-  LAYOUT_COLLAPSE_KEY,
   LAYOUT_CONTAINER_WIDTH_KEY,
   LAYOUT_TIER_PLAN_KEY,
   LAYOUT_INERT_BLOCKS_KEY,
@@ -147,21 +137,8 @@ provide<Ref<LayoutRenderContext>>(
   computed(() => (props.interactive ? 'admin' : 'page')),
 )
 
-// In-place collapse context (WS6 #875), provided only when an in-place collapse
-// style is active. Absent (the default — plain renderer, editor, gutter-tabs path)
-// → every branch below behaves exactly as before.
-const collapseCtx = inject(LAYOUT_COLLAPSE_KEY, computed(() => null))
-const inPlace = computed(() => {
-  const c = collapseCtx.value
-  return !!c && isInPlaceCollapse(c.style)
-})
-// A leaf renders as a collapse handle (instead of its block) when it's collapsed
-// in place at the current breakpoint.
-const leafCollapsed = computed(() =>
-  props.node.type === 'leaf' && inPlace.value && !!collapseCtx.value?.collapsedSet.has(props.node.blockId),
-)
-// Cover the leaf's block (#5468) — never an in-place collapse handle, which stays tappable.
-const coverLeaf = computed(() => props.node.type === 'leaf' && inertBlocks.value && !leafCollapsed.value)
+// Cover the leaf's block (#5468).
+const coverLeaf = computed(() => props.node.type === 'leaf' && inertBlocks.value)
 
 const emit = defineEmits<{
   /** Bubbled up on resize so the owner can persist sizes into its tree. */
@@ -206,7 +183,7 @@ const groupRef = ref<HTMLElement | ComponentPublicInstance | null>(null)
 // A plain ref on the VIEW-mode grid wrapper so FLIP can find its `[data-crouton-pane]` children
 // (#1178 view path). Deliberately NOT `groupRef` — it must never reach `useElementSize` (no RO).
 const viewGridRef = ref<HTMLElement | ComponentPublicInstance | null>(null)
-const { width: groupWidth, height: groupHeight } = useElementSize(measureRef)
+const { width: groupWidth } = useElementSize(measureRef)
 const minWidthFor = computed(() => minWidthResolver(blocks.value))
 
 // The width to reason about min-sizes / stacking with: our own measured group width, or — when
@@ -231,11 +208,9 @@ function panelMin(child: LayoutNode): number {
 // layout adapts on mobile with NO authored breakpoint. `splitStacks` decides it — the
 // page's own threshold (`softMinWidth`), shared with the editor pane (#5504) — so Preview,
 // the editor frame and the Builder stack at the same width as the published page; layouts
-// that DO fit are unchanged. Kept off the in-place-collapse path (that owns its own
-// splitter reflow).
+// that DO fit are unchanged.
 const shouldStack = computed(() =>
   props.node.type === 'split'
-  && !inPlace.value
   && splitStacks(props.node, basisWidth.value, minWidthFor.value),
 )
 
@@ -257,8 +232,7 @@ function onLayout(sizes: number[]) {
 // deeper — a pane whose resolved sizing ALONG the split axis is `hug` sizes to its content
 // (`flex: 0 0 auto`) while the `fill` siblings share the rest. Engages ONLY when a split
 // actually contains a hug pane along its axis, so an all-`fill` layout renders through the
-// USplitter below byte-for-byte unchanged. Off for the in-place-collapse path
-// (which owns its own splitter reflow). NB: direct `fill` siblings of a hug pane share
+// USplitter below byte-for-byte unchanged. NB: direct `fill` siblings of a hug pane share
 // space without a draggable seam here — compose them as a sub-split to keep an inner
 // splitter (that sub-split recurses through the USplitter path).
 const hugAlongAxis = computed<boolean[]>(() => {
@@ -274,17 +248,16 @@ const stackedHug = computed<boolean[]>(() =>
   props.node.type === 'split' ? props.node.children.map(c => deriveSizing(c, blocks.value).height === 'hug') : [],
 )
 const hasHug = computed(() =>
-  props.node.type === 'split' && !inPlace.value && !shouldStack.value && hugAlongAxis.value.some(Boolean),
+  props.node.type === 'split' && !shouldStack.value && hugAlongAxis.value.some(Boolean),
 )
 
 // --- Follow the shown sizes (#5627) -------------------------------------------------
 // reka reads `defaultSize` only when a panel registers, so a change from outside (a removed
 // breakpoint, another width, a new tree) would leave the drawn line where it was. The
-// interactive USplitter moves its panels there through each pane slot's `resize`; folded in
-// place stays off (`PaneCollapseSync` alone moves those panes).
+// interactive USplitter moves its panels there through each pane slot's `resize`.
 const follow = useSplitterFollow({
   shown: () => (props.node.type === 'split' ? splitterShownSizes(props.node.children) : null),
-  enabled: () => props.interactive && !inPlace.value && !widthSplit.value && !shouldStack.value && !hasHug.value,
+  enabled: () => props.interactive && !widthSplit.value && !shouldStack.value && !hasHug.value,
 })
 const PaneResize = follow.PaneResize
 
@@ -355,7 +328,7 @@ const widthColumn = computed(() => {
 })
 /** Template branches: a view-mode split with a button at a given width (#5689), else the view split. */
 const viewWidthSplit = computed(() => !props.interactive && widthSplit.value)
-const viewSplit = computed(() => props.node.type === 'split' && !props.interactive && !inPlace.value)
+const viewSplit = computed(() => props.node.type === 'split' && !props.interactive)
 /** `bounded` for the view styles: on for a button split at a given width (#5689). */
 const boundedView = computed(() => props.bounded || widthSplit.value)
 const viewStackThreshold = computed(() =>
@@ -680,11 +653,10 @@ function hiddenNow(i: number): boolean {
 // When this split's children change (a pane detached, a block inserted), the splitter rebuilds
 // the panes at their final sizes — so the survivors would JUMP into place. useLayoutFlip
 // measures each direct pane before the change and tweens it back from its old box, with
-// zero change to keys/sizing (purely a one-shot transform). Off for the collapse path,
-// which owns its own flex-grow motion. `childKeys` is structure-derived so a survivor is
-// matched to its old box across the rebuild.
+// zero change to keys/sizing (purely a one-shot transform). `childKeys` is structure-derived
+// so a survivor is matched to its old box across the rebuild.
 const childKeys = computed(() => (props.node.type === 'split' ? siblingKeys(props.node.children) : []))
-const flipEnabled = computed(() => props.node.type === 'split' && !inPlace.value)
+const flipEnabled = computed(() => props.node.type === 'split')
 const flipPanels = (): HTMLElement[] => {
   // The USplitter path attaches `groupRef`; the observer-free VIEW-mode grid path (#1178) does NOT
   // (binding `groupRef` there would re-arm the ResizeObserver #1178 removed) — so fall back to
@@ -697,59 +669,6 @@ const flipPanels = (): HTMLElement[] => {
   return Array.from(g.querySelectorAll<HTMLElement>(':scope > [data-panel], :scope > [data-crouton-pane]'))
 }
 useLayoutFlip({ enabled: flipEnabled, keys: childKeys, panels: flipPanels })
-
-// --- In-place collapse: hand a collapsed child's space back to its siblings ---
-// A child panel collapses when ITS WHOLE SUBTREE is collapsed (a half-collapsed
-// split keeps its slot). We drive the splitter's collapsible panels through each pane
-// slot's `collapse` / `expand` (see `PaneCollapseSync`) so the non-collapsed siblings
-// reflow into the freed space without remounting the tree.
-const childCollapsed = computed<boolean[]>(() => {
-  const c = collapseCtx.value
-  if (props.node.type !== 'split' || !inPlace.value || !c) return []
-  return props.node.children.map(child => isSubtreeCollapsed(child, c.collapsedSet))
-})
-// The thin resting size a collapsed panel shrinks to (handle ≈ 46px → % of the
-// group along its split axis), clamped so it never eats the whole group.
-const collapsedPct = computed(() => {
-  if (props.node.type !== 'split') return 0
-  const basis = props.node.direction === 'horizontal' ? groupWidth.value : groupHeight.value
-  if (!basis) return 6
-  return Math.min(40, Math.max(2, (46 / basis) * 100))
-})
-/** The USplitter's in-place collapse input (null off the in-place path). */
-const splitterCollapse = computed(() => {
-  const c = collapseCtx.value
-  return inPlace.value && c ? { collapsed: childCollapsed.value, pct: collapsedPct.value, style: c.style } : null
-})
-
-// WS6 #875 follow-up: the PANE's own collapse/expand animates, not just the handle.
-// USplitter's panels are sized by inline `flex-grow`; the per-style transition class on
-// the panel (set via the item's `class` whenever an in-place style is active) tweens the
-// shrink in BOTH directions, and siblings reflow into the freed space as their grow
-// rebalances. A renderless `PaneCollapseSync` inside each pane slot drives that panel's
-// `collapse()` / `expand()` so a fully-collapsed subtree hands its slot back to its siblings.
-const PaneCollapseSync = defineComponent({
-  name: 'PaneCollapseSync',
-  props: {
-    want: { type: Boolean, default: undefined },
-    collapsed: { type: Boolean, required: true },
-    collapse: { type: Function as PropType<() => void>, required: true },
-    expand: { type: Function as PropType<() => void>, required: true },
-  },
-  setup(p) {
-    const sync = () => {
-      const a = collapseAction(p.want, p.collapsed)
-      if (a === 'collapse') p.collapse()
-      else if (a === 'expand') p.expand()
-    }
-    // The panel registers with its group in ITS onMounted, which runs after this child's → defer.
-    onMounted(() => nextTick(sync))
-    // Only a change in the WANTED state syncs. `collapsed` is read inside `sync`, never watched —
-    // so a pane the user drags shut in interactive mode is left alone.
-    watch(() => p.want, sync, { flush: 'post' })
-    return () => null
-  },
-})
 </script>
 
 <template>
@@ -762,22 +681,13 @@ const PaneCollapseSync = defineComponent({
     :class="[leafWrapperClass, coverLeaf && 'pointer-events-none select-none', selfPad]"
     :inert="coverLeaf"
   >
-    <!-- Collapsed in place (WS6 #875): the block becomes its style's resting handle,
-         in its own pane slot, click-to-expand. -->
-    <CroutonLayoutCollapseHandle
-      v-if="leafCollapsed && collapseCtx"
-      :key="collapseCtx.style"
-      :collapse-style="collapseCtx.style"
-      :block-id="node.blockId"
-      @expand="collapseCtx.expand(node.blockId)"
-    />
     <!-- Admin (`interactive`): fill the pane + scroll internally. Page
          (`!interactive`, #983): content-height, no internal scrollbar — the block
          sizes to its content so the page flows and the frame scrolls as one.
          Bounded (#5222): fill the pane + scroll, like admin. -->
     <component
       :is="componentName"
-      v-else-if="componentName"
+      v-if="componentName"
       v-bind="{ ...safeConfig, ...binding.props, ...binding.on }"
       :class="leafBlockClass"
     />
@@ -813,7 +723,7 @@ const PaneCollapseSync = defineComponent({
        with ZERO ResizeObserver and NO generated CSS (see `viewGridStyle` / `viewChildStyle`):
        a horizontal split is a wrapping flex row that stacks at its soft floor via the inline
        `--stack-at` variable; a vertical split is a content-flow grid. No USplitter
-       (its observer flooded the console). Excludes in-place-collapse (still USplitter).
+       (its observer flooded the console).
        Under a published responsive renderer (#4866) the per-size values are tier classes
        + inline `--g/--s/--r-<t>` vars, and folded panes' wrappers carry per-tier hide classes. -->
   <!-- Split with a button at a GIVEN width (#5689), view mode (« Aperçu »): per child its
@@ -935,29 +845,21 @@ const PaneCollapseSync = defineComponent({
       </div>
     </div>
 
-    <!-- Split — USplitter (interactive, and view-only in-place collapse). Handles are
-         invisible (space kept) + disabled when `!interactive`, one gap wide. -->
+    <!-- Split — USplitter (interactive only; a view split draws above). Handles are
+         one gap wide. -->
     <USplitter
       v-else
       ref="groupRef"
       :orientation="node.direction"
-      :items="rendererSplitterItems(node, panelMin, splitterCollapse)"
-      :disabled="!interactive"
+      :items="rendererSplitterItems(node, panelMin)"
       class="h-full w-full"
-      :ui="{ handle: rendererHandleClass(node.direction, interactive) }"
+      :ui="{ handle: rendererHandleClass(node.direction) }"
       @layout="onLayout"
     >
-      <template #pane="{ index, collapsed, collapse, expand, resize }">
+      <template #pane="{ index, resize }">
         <PaneResize
           :index="index"
           :resize="resize"
-        />
-        <PaneCollapseSync
-          v-if="inPlace"
-          :want="childCollapsed[index]"
-          :collapsed="collapsed"
-          :collapse="collapse"
-          :expand="expand"
         />
         <CroutonLayoutRenderer
           :node="node.children[index]!"
@@ -979,19 +881,5 @@ const PaneCollapseSync = defineComponent({
 .croutonpane {
   container-type: inline-size;
   container-name: pane;
-}
-
-/* WS6 #875 follow-up — the pane's own collapse/expand motion, one curve per style
-   (armed only while `animating`, so interactive divider drags stay snappy). USplitter
-   sizes the panel via inline `flex-grow`; transitioning it tweens the shrink and the
-   siblings reflowing into the freed space. The collapse *handle* adds its signature
-   in-pane motion on top — together the four styles read distinctly.
-   `:deep()` because the panels render inside USplitter's template, so they don't carry
-   this component's scope attribute (USplitter's root does). */
-:deep(.mq-co-spring-drawer)  { transition: flex-grow .52s cubic-bezier(.34, 1.56, .64, 1); }   /* overshoot — springs shut */
-:deep(.mq-co-crt-power-down) { transition: flex-grow .30s cubic-bezier(.85, 0, .97, .27); }     /* snappy — powers off */
-:deep(.mq-co-iris-portal)    { transition: flex-grow .46s cubic-bezier(.65, 0, .35, 1); }       /* smooth iris */
-@media (prefers-reduced-motion: reduce) {
-  :deep(.mq-co-spring-drawer), :deep(.mq-co-crt-power-down), :deep(.mq-co-iris-portal) { transition: none; }
 }
 </style>

@@ -15,11 +15,11 @@
  * page (`pocs/booking-demo/app/pages/admin/[team]/blocks.vue`).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { computed, createApp, defineComponent, h, nextTick, ref, type App } from 'vue'
+import { createApp, defineComponent, h, nextTick, ref, type App } from 'vue'
 import type { LayoutSplit } from '@fyit/crouton-core/app/types/layout'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import LayoutRenderer from '../LayoutRenderer.vue'
-import { LAYOUT_COLLAPSE_KEY, LAYOUT_CONTAINER_WIDTH_KEY } from '../../composables/useCroutonLayoutResponsive'
+import { LAYOUT_CONTAINER_WIDTH_KEY } from '../../composables/useCroutonLayoutResponsive'
 
 // Capture the `panels` option the renderer hands FLIP, so we can check what it resolves.
 const flip = vi.hoisted(() => ({ panels: [] as Array<() => HTMLElement[]> }))
@@ -121,13 +121,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function mount(opts: { injected?: number, collapse?: Set<string> } = {}) {
+function mount(opts: { injected?: number } = {}) {
   app = createApp(defineComponent({ render: () => h(LayoutRenderer, { node: tree, interactive: true }) }))
   if (opts.injected !== undefined) app.provide(LAYOUT_CONTAINER_WIDTH_KEY, ref(opts.injected))
-  if (opts.collapse) {
-    const collapsedSet = opts.collapse
-    app.provide(LAYOUT_COLLAPSE_KEY, computed(() => ({ style: 'spring-drawer' as const, collapsedSet, expand: () => {} })))
-  }
   app.component('CroutonLayoutRenderer', LayoutRenderer)
   app.component('CroutonLayoutCollapseHandle', defineComponent({ render: () => null }))
   app.component('USplitter', defineComponent({
@@ -237,14 +233,5 @@ describe('a too-narrow interactive split settles instead of looping (#3753, #377
       expect(p.parentElement).toBe(root())
       expect(p.parentElement).not.toBe(wrapper())
     }
-  })
-
-  it('in-place collapse reads the wrapper width', async () => {
-    currentWidth = 1400
-    mount({ collapse: new Set(['bookings-calendar-only']) })
-    await ticks(30)
-    expect(isSplitter()).toBe(true)
-    const last = splitterItems.filter(s => s.orientation === 'horizontal').at(-1)!
-    expect(last.items[0]!.collapsedSize).toBeCloseTo((46 / 1400) * 100, 5)
   })
 })

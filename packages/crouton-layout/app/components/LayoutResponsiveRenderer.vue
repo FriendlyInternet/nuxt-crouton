@@ -39,7 +39,7 @@
  * `showLeaf`. `tree.foldedOpen` is still read and saved, but nothing draws from it.
  *
  * LAYOUT GAP (#5851): the outermost layout has `p-(--ui-layout-gap)` once — on the container
- * wrapper (CSS path), or on a wrapper around the measured / in-place renderer (given width) —
+ * wrapper (CSS path), or on a wrapper around the measured renderer (given width) —
  * and provides `LAYOUT_PADDED_KEY` so nothing below pads again. The gap in px (`gapPx`) is read
  * from that wrapper's `padding-left` (`readLayoutGap`), 12 before mount, and provided under
  * `LAYOUT_GAP_PX_KEY` so the splitters count one gap per handle (step 11b).
@@ -48,8 +48,8 @@ import { computed, nextTick, onMounted, provide, ref, shallowRef, toRef, useId, 
 import { useElementSize, createReusableTemplate } from '@vueuse/core'
 import type { CollapsedPane } from '../utils/layout-responsive'
 import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
-import { DEFAULT_COLLAPSE_RECIPE, isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
-import { awayTiers, bandAt, findPlanPath, foldedLeaves, hasButtonAt, hideClasses, hoistedButtons, isSubtreeAway, layoutBandCss, nodeWidthsAt, normalizeCollapseStyle, planLayoutTiers, splitStackAt, stackedButtonCss, widthBandPlan } from '../utils/layout-responsive'
+import { DEFAULT_COLLAPSE_RECIPE } from '@fyit/crouton-core/app/types/layout'
+import { awayTiers, bandAt, findPlanPath, foldedLeaves, hasButtonAt, hideClasses, hoistedButtons, isSubtreeAway, layoutBandCss, nodeWidthsAt, planLayoutTiers, splitStackAt, stackedButtonCss, widthBandPlan } from '../utils/layout-responsive'
 import { deriveSizing } from '../utils/layout-viability'
 import { foldsToButtons } from '../utils/layout-folds'
 import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButton.vue'
@@ -60,7 +60,7 @@ import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/
 import { useLayoutLeafBinding } from '../composables/useLayoutLeafBinding'
 import { useBlockPanelEntry } from '../composables/useBlockPanelEntry'
 import { findNodePath, type NodePath } from '../utils/layout-edit'
-import { useCroutonLayoutResponsive, LAYOUT_VARIANTS_KEY, LAYOUT_COLLAPSE_KEY, LAYOUT_CONTAINER_WIDTH_KEY, LAYOUT_TIER_PLAN_KEY, LAYOUT_INERT_BLOCKS_KEY, LAYOUT_WIDTH_BUTTONS_KEY, LAYOUT_BUTTON_OPEN_KEY, type LayoutWidthButtonsContext } from '../composables/useCroutonLayoutResponsive'
+import { useCroutonLayoutResponsive, LAYOUT_VARIANTS_KEY, LAYOUT_CONTAINER_WIDTH_KEY, LAYOUT_TIER_PLAN_KEY, LAYOUT_INERT_BLOCKS_KEY, LAYOUT_WIDTH_BUTTONS_KEY, LAYOUT_BUTTON_OPEN_KEY, type LayoutWidthButtonsContext } from '../composables/useCroutonLayoutResponsive'
 
 const props = withDefaults(
   defineProps<{
@@ -81,8 +81,8 @@ const props = withDefaults(
     bounded?: boolean
     /**
      * Editor frame (#5468): block content is drawn but takes no tap/scroll/focus — `inert` +
-     * `pointer-events-none select-none` on each leaf; rails, splitter handles and the in-place
-     * handle stay live. Default `false`.
+     * `pointer-events-none select-none` on each leaf; rails and splitter handles stay live.
+     * Default `false`.
      */
     inertBlocks?: boolean
   }>(),
@@ -90,7 +90,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  /** A collapsed pane (gutter tab or in-place handle) was clicked — host may expand it. */
+  /** A collapsed pane (a side tab) was clicked — host may expand it. */
   expand: [blockId: string]
   /**
    * A splitter was dragged (WS5 #874 follow-up — "resize → breakpoint"). We translate
@@ -143,7 +143,7 @@ const stackCss = computed(() => (props.bounded
 const bandCss = computed(() => layoutBandCss(cqId, plan.value.tiers) + stackCss.value)
 // The layout gap (#5851): this layout has the padding, nothing below pads again.
 provide(LAYOUT_PADDED_KEY, true)
-/** The padded wrapper of the measured / in-place renderer (given width). */
+/** The padded wrapper of the measured renderer (given width). */
 const paddedRef = ref<HTMLElement | null>(null)
 /** The padded container wrapper (CSS path). */
 const cssWrapperRef = ref<HTMLElement | null>(null)
@@ -202,13 +202,8 @@ const widthRootItems = computed<LayoutBlockButtonItem[]>(() => (widthRootAway.va
   ? hoistedButtons(visibleRoot.value, widthBandPlan(resolved.value)).map(b => ({ key: `w-${b.key}`, blockId: b.leaf.blockId, inert: props.inertBlocks }))
   : []))
 
-const collapseStyle = computed(() => normalizeCollapseStyle(resolved.value.collapseStyle))
-// On the CSS path in-place styles are drawn as gutter tabs (#4772 Do 3) — and so they are at
-// a given width with a button there (#5689), as on the published page.
-const inPlace = computed(() => !cssPath && !widthHasButtons.value && isInPlaceCollapse(collapseStyle.value))
-
-// Expand = OVERLAY DRAWER (#873/#875 follow-up). Clicking a collapsed pane (gutter tab or
-// in-place handle) peeks it as an overlay sliding over the content — the collapsed zone
+// Expand = OVERLAY DRAWER (#873/#875 follow-up). Clicking a collapsed pane (a side tab)
+// peeks it as an overlay sliding over the content — the collapsed zone
 // stays put, and a clear close affordance slides it back. Makes "what happened on click"
 // obvious, instead of the old silent reflow.
 //
@@ -291,14 +286,6 @@ watch(openLeaf, (l) => {
   // Page mode: the page panel handles its own focus (and `drawerRef` is null there).
   if (l && !panelId.value) nextTick(() => drawerRef.value?.focus())
 })
-// In-place handles (`CroutonLayoutCollapseHandle`) still hand over a block id: open the
-// first folded leaf whose pane id or block id matches. Two panes of the SAME block folded
-// in place stay ambiguous here (the handle passes `node.blockId`) — out of scope for #4772.
-function expandById(blockId: string) {
-  const i = foldedLeafList.value.findIndex(l => l.id === blockId || l.blockId === blockId)
-  if (i >= 0) openAt(i)
-  else emit('expand', blockId)
-}
 
 // Collapsed panes grouped by the edge their recipe tucks them to → the four edge rails.
 // `gutter-tabs` is no longer a single right rail: each pane leaves to its own edge with its
@@ -359,8 +346,7 @@ const showMessage = computed(() => !cssPath && !visibleRoot.value)
 // the drawer's leaf binds to the same store copy as the panes. Leaves with no `source` read
 // their block's declared default (#5206), both in the store list and the drawer's binding.
 // Render the peeked block DIRECTLY (not via CroutonLayoutRenderer) so it shows its real
-// content: the in-place collapse context provided above would otherwise leak in and draw
-// the collapsed *handle* again inside the drawer.
+// content, with no pane wrapper around it.
 const { blocks: overlayBlocks, resolveComponentName: resolveOverlayComponent, sanitizeConfig: sanitizeOverlayConfig, getBlock } = useCroutonLayoutBlocks()
 const storeScope = injectLayoutStoreScope() ?? provideLayoutStoreScope(collectLayoutStores(withDefaultSources(props.tree, overlayBlocks.value)))
 const EMPTY_LEAF: LayoutLeaf = { type: 'leaf', blockId: '' }
@@ -421,14 +407,6 @@ watch([currentTier, plan], ([t, p]) => {
   if (!b || !b.tiers.includes(t)) close()
 })
 
-// Provide the in-place collapse context to the recursive renderer — only when an
-// in-place style is active, so the gutter-tabs path is untouched. `expand` opens the drawer.
-provide(LAYOUT_COLLAPSE_KEY, computed(() =>
-  inPlace.value
-    ? { collapsedSet: new Set(resolved.value.collapsed), style: collapseStyle.value, expand: expandById }
-    : null,
-))
-
 // The peek drawer's resting position + slide direction, by the pane's tuck edge.
 const overlayPlacement = computed(() => ({
   left: 'inset-y-0 left-0 w-[min(440px,88%)] border-r border-default',
@@ -462,7 +440,7 @@ const panelTitle = computed(() => {
   return openPane.value?.label || blockName(leaf.blockId)
 })
 
-defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
+defineExpose({ activeBreakpoint, openLeaf, currentTier })
 </script>
 
 <template>
@@ -498,95 +476,76 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
       </div>
     </DefineRail>
 
-    <!-- In-place collapse (WS6 #875): render the FULL resolved tree — collapsed panes
-         stay in their slots as motion handles (provided via LAYOUT_COLLAPSE_KEY) and the
-         splitter hands their space back to siblings. No gutter rail. Never on the CSS path. -->
-    <template v-if="inPlace">
-      <div
-        ref="paddedRef"
-        class="min-w-0 flex-1 p-(--ui-layout-gap)"
-      >
-        <CroutonLayoutRenderer
-          :node="resolved.root"
-          :interactive="interactive"
-          :bounded="bounded"
-          class="h-full w-full"
-          @layout-change="onInnerLayout"
-        />
-      </div>
-    </template>
-
-    <!-- gutter-tabs (default), generalised to PER-EDGE rails (#852): each collapsed pane leaves
-         to the edge its recipe names, as its chosen affordance (tab / button / dot). The rails
-         reserve space so the visible content reflows inside them.
+    <!-- PER-EDGE rails (#852): each collapsed pane leaves to the edge its recipe names, as
+         its chosen affordance (tab / button / dot) — every fold is a side tab, whatever
+         `collapseStyle` is saved (#6005). The rails reserve space so the visible content
+         reflows inside them.
          PUBLISHED / CSS path (#4866): every band is drawn at once, switched by the id-scoped
          classes of this host's band style tag (#5576). Its folds are read as block buttons
          (#6004, `foldsToButtons`), so it draws no rails and no « Every pane is tucked ». -->
-    <template v-else>
-      <div class="flex h-full w-full flex-col">
-        <ReuseRail edge="top" />
+    <div class="flex h-full w-full flex-col">
+      <ReuseRail edge="top" />
 
-        <div class="flex min-h-0 flex-1">
-          <ReuseRail edge="left" />
+      <div class="flex min-h-0 flex-1">
+        <ReuseRail edge="left" />
 
-          <div class="min-w-0 flex-1">
-            <!-- CSS path: the whole plan root; buttons show per tier inside it. When the
-                 WHOLE layout is away at a tier, this wrapper hides there (the renderer's grid
-                 root has an inline `display`, which would beat a hide class on it). -->
-            <div
-              v-if="cssPath"
-              ref="cssWrapperRef"
-              class="h-full w-full p-(--ui-layout-gap)"
-              :class="hideClasses(cqId, rootAwayTiers)"
-              :style="stackCss ? 'container-type:inline-size' : undefined"
-            >
-              <CroutonLayoutRenderer
-                v-if="!contentHidden"
-                :node="plan.root"
-                :interactive="false"
-                :bounded="bounded"
-              />
-            </div>
-            <!-- measured path: the survivors, reflowed — padded once (#5851) -->
-            <div
-              v-else-if="visibleRoot && !widthRootAway"
-              ref="paddedRef"
-              class="h-full w-full p-(--ui-layout-gap)"
-            >
-              <CroutonLayoutRenderer
-                :node="visibleRoot"
-                :interactive="interactive"
-                :bounded="bounded"
-                @layout-change="onInnerLayout"
-              />
-            </div>
-            <!-- CSS path (#5687): where the whole layout is buttons (incl. a one-block
-                 layout), its buttons show here in one wrapping row. -->
-            <LayoutBlockButton
-              row
-              :items="rootButtonItems"
-              :row-class="`p-(--ui-layout-gap) ${buttonRowClass}`"
+        <div class="min-w-0 flex-1">
+          <!-- CSS path: the whole plan root; buttons show per tier inside it. When the
+               WHOLE layout is away at a tier, this wrapper hides there (the renderer's grid
+               root has an inline `display`, which would beat a hide class on it). -->
+          <div
+            v-if="cssPath"
+            ref="cssWrapperRef"
+            class="h-full w-full p-(--ui-layout-gap)"
+            :class="hideClasses(cqId, rootAwayTiers)"
+            :style="stackCss ? 'container-type:inline-size' : undefined"
+          >
+            <CroutonLayoutRenderer
+              v-if="!contentHidden"
+              :node="plan.root"
+              :interactive="false"
+              :bounded="bounded"
             />
-            <!-- given width (#5689): the whole layout is buttons at that width -->
-            <LayoutBlockButton
-              row
-              :items="widthRootItems"
-              row-class="p-(--ui-layout-gap)"
-            />
-            <div
-              v-if="showMessage"
-              class="grid h-full w-full place-items-center p-6 text-center text-sm text-muted"
-            >
-              Every pane is tucked — tap one on an edge to bring it back.
-            </div>
           </div>
-
-          <ReuseRail edge="right" />
+          <!-- measured path: the survivors, reflowed — padded once (#5851) -->
+          <div
+            v-else-if="visibleRoot && !widthRootAway"
+            ref="paddedRef"
+            class="h-full w-full p-(--ui-layout-gap)"
+          >
+            <CroutonLayoutRenderer
+              :node="visibleRoot"
+              :interactive="interactive"
+              :bounded="bounded"
+              @layout-change="onInnerLayout"
+            />
+          </div>
+          <!-- CSS path (#5687): where the whole layout is buttons (incl. a one-block
+               layout), its buttons show here in one wrapping row. -->
+          <LayoutBlockButton
+            row
+            :items="rootButtonItems"
+            :row-class="`p-(--ui-layout-gap) ${buttonRowClass}`"
+          />
+          <!-- given width (#5689): the whole layout is buttons at that width -->
+          <LayoutBlockButton
+            row
+            :items="widthRootItems"
+            row-class="p-(--ui-layout-gap)"
+          />
+          <div
+            v-if="showMessage"
+            class="grid h-full w-full place-items-center p-6 text-center text-sm text-muted"
+          >
+            Every pane is tucked — tap one on an edge to bring it back.
+          </div>
         </div>
 
-        <ReuseRail edge="bottom" />
+        <ReuseRail edge="right" />
       </div>
-    </template>
+
+      <ReuseRail edge="bottom" />
+    </div>
 
     <!-- Expand drawer: the peeked pane slides over the content; scrim/✕ slides it back.
          Not used while a page panel holds the leaf (#5015). -->

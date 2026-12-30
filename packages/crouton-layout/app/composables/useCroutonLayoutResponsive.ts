@@ -13,7 +13,7 @@
  *    renderer free of breakpoint knowledge.
  */
 import { computed, type ComputedRef, type InjectionKey, type MaybeRefOrGetter, type Ref, toValue } from 'vue'
-import type { LayoutCollapseStyle, LayoutLeaf, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { LayoutLeaf, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { partitionCollapsed, resolveLayoutAtWidth, type CollapsedPane, type LayoutTierPlan, type ResolvedLayout } from '../utils/layout-responsive'
 
 /** Injected variant map (`blockId` → variant) for the breakpoint in view. */
@@ -69,24 +69,6 @@ export interface LayoutWidthButtonsContext {
   widths: Map<LayoutNode, number>
 }
 export const LAYOUT_WIDTH_BUTTONS_KEY: InjectionKey<ComputedRef<LayoutWidthButtonsContext | null>> = Symbol('crouton-layout-width-buttons')
-
-/**
- * In-place collapse context (WS6, #875) — provided by `CroutonLayoutResponsiveRenderer`
- * when the active breakpoint's collapse style is an *in-place* one (not `gutter-tabs`).
- * It tells the recursive `CroutonLayoutRenderer` which leaves to render as a collapsed
- * handle (and with which motion), and how to ask the host to expand one. Absent (the
- * default) ⇒ the renderer behaves exactly as before — so the plain renderer, the editor,
- * and the gutter-tabs path are untouched.
- */
-export interface LayoutCollapseContext {
-  /** `blockId`s collapsed in place at this width. */
-  collapsedSet: Set<string>
-  /** The motion for those collapsed panes. */
-  style: LayoutCollapseStyle
-  /** Ask the host to expand a collapsed pane (it owns the collapsed set). */
-  expand: (blockId: string) => void
-}
-export const LAYOUT_COLLAPSE_KEY: InjectionKey<ComputedRef<LayoutCollapseContext | null>> = Symbol('crouton-layout-collapse')
 
 /**
  * Open a block button's leaf (#5688) — provided by `CroutonLayoutResponsiveRenderer`,

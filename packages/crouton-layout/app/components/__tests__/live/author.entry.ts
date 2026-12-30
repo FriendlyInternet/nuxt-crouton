@@ -9,8 +9,7 @@
  * `mountPage({ tree, host, width?, interactive? })` (step 11b of #3955) mounts the real
  * `LayoutResponsiveRenderer` a second time, into the element `host` names: with no `width` and
  * `interactive: false` it is the published page (the CSS path), so a test can compare the
- * editor's drawing with the page's; with a `width` and an in-place tree it is the view-only
- * in-place collapse (a disabled splitter).
+ * editor's drawing with the page's; with a `width` it is the view at that width (« Aperçu »).
  */
 import { computed, createApp, defineComponent, h, shallowRef, type Component } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
@@ -30,14 +29,13 @@ installStubs({
   c: plainBlock('c', 'C'),
   chart: { ...plainBlock('chart', 'Bookings chart'), sizing: fill, minWidth: 280 }
 }, {
-  // `LayoutCollapseHandle.vue` (the in-place collapse in `mountPage`) uses Nuxt's auto-imported `computed`.
+  // Nuxt's auto-imported `computed`, kept as a global for any component in the bundle.
   computed
 })
 
 const { default: LayoutBreakpointAuthor } = await import('../../LayoutBreakpointAuthor.vue')
 const { default: LayoutResponsiveRenderer } = await import('../../LayoutResponsiveRenderer.vue')
 const { default: LayoutRenderer } = await import('../../LayoutRenderer.vue')
-const { default: LayoutCollapseHandle } = await import('../../LayoutCollapseHandle.vue')
 
 const TestBlock = testBlock()
 
@@ -50,8 +48,7 @@ const comps: Record<string, Component> = {
   CroutonPanel: Empty,
   TestBlock,
   CroutonLayoutResponsiveRenderer: LayoutResponsiveRenderer,
-  CroutonLayoutRenderer: LayoutRenderer,
-  CroutonLayoutCollapseHandle: LayoutCollapseHandle
+  CroutonLayoutRenderer: LayoutRenderer
 }
 
 ;(window as unknown as Record<string, unknown>).__t = {

@@ -4,9 +4,7 @@ import {
   partitionCollapsed,
   patchBreakpoint,
   removeBreakpoint,
-  toggleCollapsed,
   setVariant,
-  setCollapseStyle,
   listBlocks,
   normalizeCollapseStyle,
   isSubtreeCollapsed,
@@ -214,18 +212,6 @@ describe('collapse styles (WS6 #875)', () => {
       expect(isSubtreeCollapsed(nested, new Set(['other']))).toBe(false)
     })
   })
-
-  describe('setCollapseStyle — author the motion at a checkpoint', () => {
-    it('upserts the breakpoint with a valid style', () => {
-      const t = setCollapseStyle(tree(), 768, 'iris-portal')
-      expect(t.breakpoints?.[0]).toEqual({ minWidth: 768, collapseStyle: 'iris-portal' })
-    })
-    it('clears the style when passed an empty / unknown value', () => {
-      const set = setCollapseStyle(tree(), 768, 'spring-drawer')
-      const cleared = setCollapseStyle(set, 768, '')
-      expect(cleared.breakpoints?.[0]?.collapseStyle).toBeUndefined()
-    })
-  })
 })
 
 describe('pane ids in collapsed lists (#2490)', () => {
@@ -326,13 +312,6 @@ describe('authoring transforms', () => {
     expect(removeBreakpoint(t, 768).breakpoints?.map(b => b.minWidth)).toEqual([1024])
     const empty = removeBreakpoint(patchBreakpoint(tree(), 768, {}), 768)
     expect('breakpoints' in empty).toBe(false)
-  })
-
-  it('toggleCollapsed adds then removes a block at a checkpoint', () => {
-    const on = toggleCollapsed(tree(), 768, 'list')
-    expect(on.breakpoints?.[0]?.collapsed).toEqual(['list'])
-    const off = toggleCollapsed(on, 768, 'list')
-    expect(off.breakpoints?.[0]?.collapsed).toEqual([])
   })
 
   it('setVariant sets and clears a block variant at a checkpoint', () => {

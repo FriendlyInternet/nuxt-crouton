@@ -199,56 +199,19 @@ export function editorHandleClass(direction: 'horizontal' | 'vertical', thicknes
   return EDITOR_HANDLE_CLASS[direction][thickness]
 }
 
-/** In-place collapse context for {@link rendererSplitterItems}. */
-export interface RendererCollapse {
-  /** Per child: is its whole subtree collapsed at the current breakpoint? */
-  collapsed: boolean[]
-  /** The thin resting size (%) a collapsed panel shrinks to. */
-  pct: number
-  /** The active in-place collapse style → the `mq-co-<style>` transition class. */
-  style: string
-}
-
 /**
- * Renderer split: the editor items, plus — when an in-place collapse style is
- * active — every panel `collapsible` at `collapsedSize: pct` with the style's
- * `mq-co-*` flex-grow transition class, and each collapsed child pinned to `pct`.
- * `collapse: null` (no in-place style) leaves the collapse keys off entirely.
+ * Renderer split: the editor items. The renderer draws its `USplitter` only when
+ * `interactive` (a view split is plain flex), so no extra keys are needed.
  */
 export function rendererSplitterItems(
   split: LayoutSplit,
   minFor: (child: LayoutNode) => number,
-  collapse: RendererCollapse | null,
 ): SplitterItem[] {
-  const items = editorSplitterItems(split, minFor)
-  if (!collapse) return items
-  return items.map((item, i) => {
-    const next: SplitterItem = {
-      ...item,
-      collapsible: true,
-      collapsedSize: collapse.pct,
-      class: `overflow-hidden mq-co-${collapse.style}`,
-    }
-    if (collapse.collapsed[i]) {
-      next.defaultSize = collapse.pct
-      next.minSize = collapse.pct
-    }
-    return next
-  })
+  return editorSplitterItems(split, minFor)
 }
 
-/**
- * Renderer handle: one gap wide (`editorHandleClass(dir, 'px')`, a 1 px centred line) when
- * interactive; `invisible` with the gap width (paired with USplitter's `disabled`) when not —
- * the panes keep their gap, no draggable seam, out of the tab order.
- */
-const INVISIBLE_HANDLE_CLASS = {
-  horizontal: 'invisible w-(--ui-layout-gap)',
-  vertical: 'invisible h-(--ui-layout-gap)',
-} as const
-
-export function rendererHandleClass(direction: 'horizontal' | 'vertical', interactive: boolean): string {
-  if (!interactive) return INVISIBLE_HANDLE_CLASS[direction]
+/** Renderer handle: one gap wide, a 1 px centred line (`editorHandleClass(dir, 'px')`). */
+export function rendererHandleClass(direction: 'horizontal' | 'vertical'): string {
   return editorHandleClass(direction, 'px')
 }
 
@@ -265,14 +228,4 @@ export function hugPaneStyle(
   if (hug) return { flex: '0 0 auto' }
   if (direction !== 'vertical') return { flex: '1 1 0' }
   return { flex: '1 1 0', minHeight: `${Math.round(minHeight)}px` }
-}
-
-/**
- * What to do with a panel given the WANTED collapsed state vs its live state.
- * `want === undefined` means "no collapse context" → never touch the panel.
- */
-export function collapseAction(want: boolean | undefined, isCollapsed: boolean): 'collapse' | 'expand' | null {
-  if (want === true && !isCollapsed) return 'collapse'
-  if (want === false && isCollapsed) return 'expand'
-  return null
 }

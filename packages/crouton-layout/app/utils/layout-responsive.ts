@@ -233,31 +233,12 @@ export function removeBreakpoint(tree: LayoutTree, minWidth: number): LayoutTree
   return { ...tree, breakpoints: list }
 }
 
-/** Toggle a `blockId`'s membership in a breakpoint's collapsed set (upserts the bp). */
-export function toggleCollapsed(tree: LayoutTree, minWidth: number, blockId: string): LayoutTree {
-  const current = (tree.breakpoints ?? []).find(b => b.minWidth === minWidth)?.collapsed ?? []
-  const collapsed = current.includes(blockId)
-    ? current.filter(id => id !== blockId)
-    : [...current, blockId]
-  return patchBreakpoint(tree, minWidth, { collapsed })
-}
-
 /** Set (or clear, when `variant` is falsy) a block's widget variant at a breakpoint. */
 export function setVariant(tree: LayoutTree, minWidth: number, blockId: string, variant: string): LayoutTree {
   const current = { ...((tree.breakpoints ?? []).find(b => b.minWidth === minWidth)?.variants ?? {}) }
   if (variant) current[blockId] = variant
   else delete current[blockId]
   return patchBreakpoint(tree, minWidth, { variants: current })
-}
-
-/**
- * Set the collapse motion at a breakpoint (WS6, #875), or clear it (empty / unknown
- * value) so the breakpoint falls back to `DEFAULT_COLLAPSE_STYLE`. Upserts the
- * checkpoint. The chosen style applies to every pane collapsed at that breakpoint.
- */
-export function setCollapseStyle(tree: LayoutTree, minWidth: number, style: string): LayoutTree {
-  const collapseStyle = isLayoutCollapseStyle(style) ? style : undefined
-  return patchBreakpoint(tree, minWidth, { collapseStyle })
 }
 
 /**
