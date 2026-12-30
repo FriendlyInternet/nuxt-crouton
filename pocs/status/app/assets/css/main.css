@@ -1,5 +1,20 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
+/* Surfaces are told apart by their grey, in both looks; light or dark follows the phone (#6048). */
+:root, .light {
+  --ui-bg: var(--ui-color-neutral-50);
+  --ui-bg-muted: var(--ui-color-neutral-200);
+  --ui-bg-elevated: #fff;
+  --ui-bg-accented: var(--ui-color-neutral-200);
+}
+
+.dark {
+  --ui-bg: var(--ui-color-neutral-950);
+  --ui-bg-muted: var(--ui-color-neutral-800);
+  --ui-bg-elevated: var(--ui-color-neutral-800);
+  --ui-bg-accented: var(--ui-color-neutral-700);
+}
+
 /* Scan Nuxt Crouton layers for Tailwind classes */
 @source "../../../../node_modules/@fyit/crouton*/app/**/*.{vue,js,ts}";

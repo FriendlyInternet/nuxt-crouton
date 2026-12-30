@@ -92,8 +92,8 @@ const kanbanStub = defineComponent({
 })
 type StubNode = { id: string, type: string, parentNode?: string, draggable?: boolean, connectable?: boolean, data: unknown }
 const flowStub = defineComponent({
-  props: ['rows', 'additionalEdges', 'collection', 'dataMode', 'nodeTypeComponents', 'draggable', 'controls', 'minimap', 'fitViewOnMount', 'focusBounds'],
-  setup: p => () => h('flow', { 'data-mode': p.dataMode, 'data-controls': String(p.controls), 'data-fit': String(p.fitViewOnMount) }, [
+  props: ['rows', 'additionalEdges', 'collection', 'dataMode', 'nodeTypeComponents', 'draggable', 'controls', 'minimap', 'fitViewOnMount', 'focusBounds', 'background'],
+  setup: p => () => h('flow', { 'data-mode': p.dataMode, 'data-controls': String(p.controls), 'data-fit': String(p.fitViewOnMount), 'data-background': String(p.background) }, [
     ...(p.rows as StubNode[]).map(n => h('node', { 'data-id': n.id, 'data-type': n.type, 'data-parent': n.parentNode ?? '', 'data-locked': String(n.draggable === false && n.connectable === false) }, [
       h((p.nodeTypeComponents as Record<string, { component: Component }>)[n.type]!.component, { id: n.id, data: n.data })
     ])),

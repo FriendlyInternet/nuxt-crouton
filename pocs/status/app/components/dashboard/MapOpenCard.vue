@@ -52,7 +52,7 @@ const note = computed<{ text: string, error: boolean } | null>(() => {
 })
 // The modal's content box only places the panel; the panel inside it carries the look and the grow.
 const ui = computed(() => ({
-  overlay: 'absolute inset-0 z-20',
+  overlay: 'absolute inset-0 z-20 bg-default/75',
   content: [
     'absolute z-30 translate-x-0 translate-y-0 w-auto max-w-none bg-transparent divide-y-0 rounded-none shadow-none ring-0',
     props.group
@@ -121,7 +121,7 @@ function showOn(n: number) {
     @update:open="(v: boolean) => { if (!v) close() }"
   >
     <template #content="{ close: dismiss }">
-      <div ref="panelEl" class="flex min-h-0 flex-1 origin-top-left flex-col divide-y divide-default overflow-hidden rounded-lg bg-default shadow-lg ring ring-default">
+      <div ref="panelEl" class="flex min-h-0 flex-1 origin-top-left flex-col overflow-hidden rounded-lg bg-elevated shadow-lg">
         <div class="flex min-h-(--ui-header-height) items-center gap-1.5 p-4 sm:px-6">
           <p class="flex-1 font-semibold text-highlighted" aria-hidden="true">{{ head.title }}</p>
           <UButton icon="i-lucide-x" color="neutral" variant="ghost" aria-label="Close" @click="dismiss()" />
