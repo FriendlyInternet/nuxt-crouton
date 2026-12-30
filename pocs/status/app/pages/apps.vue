@@ -2,6 +2,7 @@
 // The dashboard: Apps · Decisions · Changelog · Clock · Pipeline (the map is the first screen, pages/index.vue).
 // The page fetches and owns the filter state (so it survives switching tabs); each tab is its own component
 // in components/dashboard/.
+import { APPS_TABS, tabFromQuery, tabQuery } from '~/utils/apps-tabs'
 import { sortClockRows } from '~/utils/dashboard'
 import { REREAD_MS, rereadDue } from '~/utils/inbox-core'
 import { loadFinishedAt, olderReadAt, tabRereadDue } from '~/utils/read-at'
@@ -10,16 +11,15 @@ import type { AppRow, BoardRow, ChangelogRow, ClockRow, Decision, ToTestItem } f
 
 definePageMeta({ middleware: 'auth', layout: 'with-bar' })
 
-const TABS = [
-  { label: 'Apps', slot: 'apps', icon: 'i-lucide-layout-grid' },
-  { label: 'Decisions', slot: 'decisions', icon: 'i-lucide-scale' },
-  { label: 'Changelog', slot: 'changelog', icon: 'i-lucide-list' },
-  { label: 'Clock', slot: 'clock', icon: 'i-lucide-clock' },
-  { label: 'Pipeline', slot: 'pipeline', icon: 'i-lucide-square-kanban' }
-]
+// The selected tab lives only in the address (`/apps?tab=clock`, #6040): More's lines open a tab, and reload
+// and back keep it. Selecting a tab replaces the address (no extra history step).
+const route = useRoute()
+const activeTab = computed({
+  get: () => tabFromQuery(route.query.tab),
+  set: (tab: string) => { navigateTo({ query: tabQuery(route.query, tab) }, { replace: true }) }
+})
 // On a phone (below sm) the tabs show their icon only, plus the label on the selected tab.
-const activeTab = ref('apps')
-const tabs = computed(() => TABS.map(t => ({
+const tabs = computed(() => APPS_TABS.map(t => ({
   ...t,
   value: t.slot,
   ui: { label: t.slot === activeTab.value ? '' : 'hidden sm:inline' }

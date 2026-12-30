@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { resolve } from 'node:path'
-import { appDir, cleanupPageSsr, renderPage as render, visible } from './helpers/page-ssr'
+import { appDir, cleanupPageSsr, renderPage as render, visible, type RenderOptions } from './helpers/page-ssr'
 
 // Server-renders the REAL pages/apps.vue and the REAL components/dashboard/* tabs (compiled from
 // source) with one fixture per branch, so splitting the page into tab components (#3763) is held
@@ -134,6 +134,37 @@ describe('apps dashboard page server render', () => {
   it('Pipeline tab: a Pipeline card keeps its link to GitHub', async () => {
     const html = visible(await renderPage())
     expect(html).toMatch(/data-column="Working"><a href="https:\/\/gh\/501" target="_blank" rel="noopener"/)
+  })
+
+  // #6040: the address names the tab, so More's lines open it and reload keeps it.
+  describe('?tab= in the address', () => {
+    const renderWith = (options: RenderOptions) => render(pagePath, undefined, undefined, options)
+
+    it('?tab=clock opens on Clock without changing the address', async () => {
+      const calls: unknown[][] = []
+      let attrs: Record<string, unknown> = {}
+      const html = visible(await renderWith({ query: { tab: 'clock' }, navigateTo: (...a) => calls.push(a), onTabs: (a) => { attrs = a } }))
+      expect(html).toContain('data-tab="Clock" data-tab-label>')
+      expect(html).toContain('data-tab="Apps" data-tab-label="hidden sm:inline"')
+      expect(attrs.modelValue).toBe('clock')
+      expect(calls).toEqual([])
+    })
+
+    it('an unknown ?tab= opens on Apps', async () => {
+      const html = visible(await renderWith({ query: { tab: 'nope' } }))
+      expect(html).toContain('data-tab="Apps" data-tab-label>')
+    })
+
+    it('selecting a tab replaces the address, keeping other keys; Apps drops the tab key', async () => {
+      const calls: unknown[][] = []
+      let attrs: Record<string, unknown> = {}
+      await renderWith({ query: { tab: 'clock', x: '1' }, navigateTo: (...a) => calls.push(a), onTabs: (a) => { attrs = a } })
+      const update = attrs['onUpdate:modelValue'] as (v: string) => void
+      update('pipeline')
+      expect(calls.at(-1)).toEqual([{ query: { tab: 'pipeline', x: '1' } }, { replace: true }])
+      update('apps')
+      expect(calls.at(-1)).toEqual([{ query: { x: '1' } }, { replace: true }])
+    })
   })
 
   // The bottom bar (layouts/with-bar.vue) is the way back to the inbox now (#5961).
