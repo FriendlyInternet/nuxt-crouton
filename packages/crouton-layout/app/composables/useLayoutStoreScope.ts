@@ -1,5 +1,8 @@
 import { inject, provide, useId, type InjectionKey } from 'vue'
 import type { CroutonLayoutStoreDefinition, LayoutStoreEntry } from '@fyit/crouton-core/app/types/layout'
+import { layoutStoreId } from '../utils/layout-store-id'
+
+export { layoutStoreId }
 
 /**
  * Layout store scope (#3650) — one place that owns every store copy a layout's
@@ -23,11 +26,6 @@ export interface LayoutStoreScopeEntry {
 export type LayoutStoreScope = Map<string, LayoutStoreScopeEntry>
 
 export const LAYOUT_STORE_SCOPE_KEY: InjectionKey<LayoutStoreScope> = Symbol('crouton-layout-store-scope')
-
-/** The store id a source names: the part before `#` (`'bookings#mine'` → `'bookings'`). */
-export function layoutStoreId(source: string): string {
-  return source.split('#')[0] ?? source
-}
 
 /** Create one copy per entry (in the caller's setup) and provide them. Returns the scope. */
 export function provideLayoutStoreScope(stores: LayoutStoreEntry[]): LayoutStoreScope {

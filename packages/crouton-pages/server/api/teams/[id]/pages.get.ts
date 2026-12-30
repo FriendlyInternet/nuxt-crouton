@@ -16,6 +16,7 @@
 import { eq, and, or, asc, inArray } from 'drizzle-orm'
 import { allowedVisibilities, resolveVisibilities } from '../../../utils/page-visibility'
 import { hasSlugAddresses } from '../../../utils/binder-item'
+import { followSavedBlocksInPages } from '../../../utils/page-saved-blocks'
 
 // NOTE: This is a plain (uncached) handler on purpose. The response is
 // auth-dependent (members/admins see more pages via the visibility filter), and
@@ -253,6 +254,10 @@ export default defineEventHandler(async (event) => {
 
         return result
       })
+
+      // Content is returned for a page type (the footer): the current version of
+      // each saved block, in the answer only (#6054). Never throws.
+      if (pageTypeFilter) await followSavedBlocksInPages(team.id, pages)
 
       return {
         data: pages,

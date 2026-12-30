@@ -19,6 +19,8 @@
     "./app/utils/layout-ticket": "./app/utils/layout-ticket.ts",
     "./app/utils/layout-compose-bridge": "./app/utils/layout-compose-bridge.ts",
     "./app/utils/layout-snap": "./app/utils/layout-snap.ts",
+    "./app/utils/layout-saved-blocks": "./app/utils/layout-saved-blocks.ts",
+    "./server/utils/saved-blocks": "./server/utils/saved-blocks.ts",
     "./app/composables/useCroutonComposeGestures": "./app/composables/useCroutonComposeGestures.ts",
     "./app/composables/useActiveLayoutInserter": "./app/composables/useActiveLayoutInserter.ts",
     "./app/composables/useLayoutTouchDrag": "./app/composables/useLayoutTouchDrag.ts"

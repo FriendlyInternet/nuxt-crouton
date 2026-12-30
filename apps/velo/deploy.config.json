@@ -181,6 +181,9 @@
         "path": "/api/teams/{teamId}/pages"
       },
       {
+        "path": "/api/teams/{teamId}/pages?pageType=pages:footer"
+      },
+      {
         "path": "/api/teams/{teamId}/pages/_home",
         "expectStatus": [200, 404]
       },
