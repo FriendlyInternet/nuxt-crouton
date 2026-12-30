@@ -79,13 +79,6 @@
       "description": "Image IDs for the 'In beeld' gallery"
     },
     {
-      "name": "order",
-      "type": "number",
-      "label": "Sort Order",
-      "default": 0,
-      "area": "sidebar"
-    },
-    {
       "name": "status",
       "type": "string",
       "label": "Status",

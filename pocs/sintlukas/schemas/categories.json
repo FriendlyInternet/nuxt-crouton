@@ -14,14 +14,6 @@
       "area": "main"
     },
     {
-      "name": "order",
-      "type": "number",
-      "label": "Sort Order",
-      "required": true,
-      "default": 0,
-      "area": "sidebar"
-    },
-    {
       "name": "color",
       "type": "string",
       "label": "Brand Color",

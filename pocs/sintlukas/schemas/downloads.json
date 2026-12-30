@@ -29,13 +29,6 @@
       "required": true,
       "area": "main",
       "description": "PDF or document file"
-    },
-    {
-      "name": "order",
-      "type": "number",
-      "label": "Sort Order",
-      "default": 0,
-      "area": "sidebar"
     }
   ]
 }
