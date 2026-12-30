@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { resolve } from 'node:path'
-import { appDir, cleanupPageSsr, mapNode, renderPage as render, visible } from './helpers/page-ssr'
+import { appDir, cleanupPageSsr, mapNode, renderPage as render, visible, type RenderOptions } from './helpers/page-ssr'
 
-// Server-renders the REAL pages/map.vue (#5960: the map moved out of the All apps tabs onto its own page)
-// with the REAL components/dashboard/* components, through the same stubs and fixtures as the apps page
-// test (tests/helpers/page-ssr.ts). These are the Map tab's cases from apps-page-ssr.test.ts, unchanged.
+// Server-renders the REAL pages/index.vue — the map, the app's first screen since #6028 (#5960: the map moved out
+// of the All apps tabs onto its own page) — with the REAL components/dashboard/* components, through the same stubs
+// and fixtures as the apps page test (tests/helpers/page-ssr.ts). These are the Map tab's cases from
+// apps-page-ssr.test.ts, plus the first screen's GitHub read (#6028).
 
-const pagePath = resolve(appDir, 'pages/map.vue')
-const renderPage = (fixtures?: Record<string, unknown>, status?: string) => render(pagePath, fixtures, status)
+const pagePath = resolve(appDir, 'pages/index.vue')
+const renderPage = (fixtures?: Record<string, unknown>, status?: string, options?: RenderOptions) => render(pagePath, fixtures, status, options)
 
 afterEach(cleanupPageSsr)
 
@@ -106,11 +107,37 @@ describe('map page server render', () => {
     expect(html).not.toContain('role="dialog"') // a pill opens nothing before a tap
   })
 
-  it('Map page: with an empty inbox the strip says "Nothing waits on you."', async () => {
+  // covers: #6028 — until the first screen's GitHub read is over, an empty inbox is not "nothing"
+  it('Map page: with an empty inbox the strip says "Checking GitHub…" in the first HTML, and no "Waits on you ·" label', async () => {
     const html = visible(await renderPage({ '/api/status/map': { data: { updatedAt: null, nodes: [mapNode({ number: 820, title: 'Calm ticket' })] }, error: null }, '/api/teams/team-1/inbox-cards': [] }))
     const strip = html.slice(0, html.indexOf('<flow'))
-    expect(strip).toContain('Waits on you · 0')
-    expect(strip).toContain('Nothing waits on you.')
+    expect(strip).toContain('Checking GitHub…')
+    expect(strip).not.toContain('Waits on you ·')
+    expect(strip).not.toContain('Nothing waits on you.')
+  })
+
+  // covers: #6028 — the rule: the first screen is the one that reads GitHub when the app opens
+  it('Map page: the server render calls $fetch zero times; on mount it starts exactly one GitHub read', async () => {
+    const fetchCalls: unknown[][] = []
+    const mounted: Array<() => unknown> = []
+    await renderPage(undefined, undefined, {
+      fetchCalls,
+      onMounted: (cb) => { mounted.push(cb) },
+      fetchAnswer: url => (url.endsWith('/inbox-cards') ? [] : null)
+    })
+    expect(fetchCalls).toEqual([]) // nothing during the server render (the sync runs on mount only)
+    expect(mounted.length).toBeGreaterThan(0)
+    for (const cb of mounted) await cb()
+    expect(fetchCalls.filter(c => c[0] === '/api/cards/sync')).toEqual([['/api/cards/sync', { method: 'POST' }]])
+    // The read is followed by the GitHub notes (on mount, then again after the read).
+    expect(fetchCalls.some(c => c[0] === '/api/cards/read-at')).toBe(true)
+  })
+
+  // covers: #6028 — the read-time line and the sync alert sit above the map
+  it('Map page: the GitHub notes sit above the strip, inside one spaced wrapper', async () => {
+    const html = visible(await renderPage())
+    expect(html.indexOf('<div class="mb-3 space-y-3">')).toBeGreaterThan(-1)
+    expect(html.indexOf('<div class="mb-3 space-y-3">')).toBeLessThan(html.indexOf('<flow'))
   })
 
   // covers: T2 (#5790) — the map's line of the loading/empty case

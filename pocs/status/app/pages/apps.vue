@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The dashboard: Apps · Decisions · Changelog · Clock · Pipeline (the map has its own page, pages/map.vue).
+// The dashboard: Apps · Decisions · Changelog · Clock · Pipeline (the map is the first screen, pages/index.vue).
 // The page fetches and owns the filter state (so it survives switching tabs); each tab is its own component
 // in components/dashboard/.
 import { sortClockRows } from '~/utils/dashboard'

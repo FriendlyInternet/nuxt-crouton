@@ -7,7 +7,7 @@ import { computed, createSSRApp, defineComponent, h, onMounted, reactive, ref, r
 import { renderToString } from 'vue/server-renderer'
 import { loginHrefFor } from '../../app/utils/walk'
 
-// Server-renders a REAL page (pages/apps.vue, pages/map.vue) with the REAL components/dashboard/* tabs
+// Server-renders a REAL page (pages/apps.vue, pages/index.vue = the map, pages/more.vue) with the REAL components/dashboard/* tabs
 // (compiled from source) and one fixture per branch. Moved out of apps-page-ssr.test.ts (#5960) so the
 // apps test and the map test render through the same stubs. Stubbed: Nuxt auto-imports (useFetch returns
 // the fixture for each endpoint), the Nuxt UI components (plain tags that print their label/title and every
@@ -169,15 +169,31 @@ const FIXTURES: Record<string, unknown> = {
   }
 }
 
-/** Server-renders the page at `path`, every useFetch answering its fixture (or null) with `status`. */
-export async function renderPage(path: string, fixtures: Record<string, unknown> = FIXTURES, status = 'success') {
+/** What `renderPage` can swap: `onMounted` (default Vue's own) and the `$fetch` recorder (default: a new one). */
+export interface RenderOptions {
+  onMounted?: (cb: () => unknown) => void
+  fetchCalls?: unknown[][]
+  /** The answer of the `$fetch` stub per URL (default `null`); the call is recorded first. */
+  fetchAnswer?: (url: string) => unknown
+}
+
+/**
+ * Server-renders the page at `path`, every useFetch answering its fixture (or null) with `status`. `$fetch` is a
+ * recorder (`options.fetchCalls`): a page's server render must not call it (#6028: the GitHub read runs on mount).
+ */
+export async function renderPage(path: string, fixtures: Record<string, unknown> = FIXTURES, status = 'success', options: RenderOptions = {}) {
+  const fetchCalls = options.fetchCalls ?? []
+  vi.stubGlobal('$fetch', async (...a: unknown[]) => {
+    fetchCalls.push(a)
+    return options.fetchAnswer ? options.fetchAnswer(a[0] as string) : null
+  })
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('reactive', reactive)
   vi.stubGlobal('loginHrefFor', loginHrefFor)
   vi.stubGlobal('definePageMeta', () => {})
   vi.stubGlobal('watch', watch)
-  vi.stubGlobal('onMounted', onMounted)
+  vi.stubGlobal('onMounted', options.onMounted ?? onMounted)
   vi.stubGlobal('resolveComponent', resolveComponent)
   vi.stubGlobal('useIntervalFn', () => {})
   vi.stubGlobal('useDocumentVisibility', () => ref('visible'))
@@ -194,6 +210,7 @@ export async function renderPage(path: string, fixtures: Record<string, unknown>
   app.component('CroutonKanban', kanbanStub)
   app.component('CroutonFlow', flowStub)
   app.component('ReadAt', await compile(resolve(appDir, 'components/ReadAt.vue')))
+  app.component('GithubNotes', await compile(resolve(appDir, 'components/GithubNotes.vue')))
   for (const f of readdirSync(dashboardDir).filter(f => f.endsWith('.vue'))) {
     app.component(`Dashboard${basename(f, '.vue')}`, await compile(join(dashboardDir, f)))
   }

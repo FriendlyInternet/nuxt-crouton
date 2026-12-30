@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// One line saying when GitHub was last read (#5736), at the top of the inbox and of every dashboard tab
-// but Map (#5782). `readAt` undefined = the first load is still pending → nothing shown.
+// One line saying when GitHub was last read (#5736), at the top of the map and the inbox (through
+// components/GithubNotes.vue, #6028) and of every dashboard tab. `readAt` undefined = the first load is still pending → nothing shown.
 // Rule: utils/read-at.ts `readAtLine`. Re-computes every 30 s while the page is visible.
 import type { ReadAtRecord } from '~~/shared/read-at'
 import { readAtLine } from '~/utils/read-at'

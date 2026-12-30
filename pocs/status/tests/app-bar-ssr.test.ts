@@ -26,8 +26,9 @@ async function renderBar(path: string) {
 
 describe('barEntryFor', () => {
   it.each([
-    ['/', 'inbox'],
+    ['/', 'map'],
     ['/map', 'map'],
+    ['/inbox', 'more'],
     ['/more', 'more'],
     ['/apps', 'more'],
     ['/connections', 'more'],
@@ -39,8 +40,9 @@ describe('barEntryFor', () => {
 
 describe('the bottom bar server render', () => {
   it.each([
-    ['/', 'Inbox'],
+    ['/', 'Map'],
     ['/map', 'Map'],
+    ['/inbox', 'More'],
     ['/more', 'More'],
     ['/apps', 'More'],
     ['/connections', 'More']
@@ -48,6 +50,8 @@ describe('the bottom bar server render', () => {
     const html = await renderBar(path)
     const marked = [...html.matchAll(/aria-current="page"[^>]*>([^<]*)</g)].map(m => m[1])
     expect(marked).toEqual([label])
-    expect([...html.matchAll(/data-to="([^"]*)"/g)].map(m => m[1])).toEqual(['/', '/map', '/more'])
+    // Exactly two entries (#6028): Map at `/` and More.
+    expect([...html.matchAll(/data-to="([^"]*)"/g)].map(m => m[1])).toEqual(['/', '/more'])
+    expect([...html.matchAll(/data-to="[^"]*"[^>]*>([^<]*)</g)].map(m => m[1])).toEqual(['Map', 'More'])
   })
 })

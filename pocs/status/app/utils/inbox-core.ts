@@ -1,4 +1,4 @@
-// Pure core for the inbox page (`/`) — which cards show, which component renders each, and how a
+// Pure core for the inbox page (`/inbox`) and the map's inbox list (`/`, #6028) — which cards show, which component renders each, and how a
 // tapped answer updates the list. No refs, no $fetch, no auto-imports, so it unit-tests.
 import { quizStatements } from './quiz-core'
 
@@ -177,4 +177,18 @@ export async function refreshInbox<T extends InboxCard>(args: InboxSources<T>): 
   if (typeof problem === 'string' && problem) update({ syncError: `Refreshed with problems: ${problem}` })
   await fetchListInto(args)
   update({ refreshing: false })
+}
+
+/**
+ * What the first screen (the map at `/`, #6028) does when it opens: read GitHub once (`refreshInbox`: sync, then
+ * list the stored cards again), then `after` — also after a failed sync — so the page re-reads the map and the
+ * GitHub notes built from that read.
+ */
+export async function openFirstScreen<T extends InboxCard>(args: InboxSources<T> & { after: () => void }): Promise<void> {
+  const { after, ...sources } = args
+  try {
+    await refreshInbox(sources)
+  } finally {
+    after()
+  }
 }
