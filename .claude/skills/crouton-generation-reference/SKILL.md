@@ -208,7 +208,7 @@ Also: `crouton rollback-bulk --layer=<layer>` / `--config=<path>` (whole layer /
 
 The 2026-07-02 sweep's corrections (docs paths, docs-MCP tool names, dead `nuxt-crouton-*` package paths, the `--dialect` default, `_Form.vue`/`[{singular}Id].patch.ts` filenames, the sync-script extension, the manifest-vs-fallback field-type source) were **applied to the canonical docs in the #1073 reshape** — `.claude/skills/crouton.md`, `packages/crouton-cli/CLAUDE.md`, `packages/crouton-mcp/CLAUDE.md` now match the code. Don't trust this skill over them; if they disagree again, code wins (trust order: sibling `crouton-docs-trust-map` §1) and the fix goes to the canonical doc via the `sync-docs` workflow, not to a table here.
 
-One known drift remains in **code**, not docs: generated file headers say "regeneration requires --force"; since #6046 a plain `crouton config` updates untouched files in an app with a record — rewording them (a template fix in `packages/crouton-cli/lib/generators/`, plus a fixture regeneration) is the follow-up ticket.
+The generated README and file headers describe this rule since #6050; apps and package-owned collections generated earlier keep the old "regeneration requires --force" header until they are regenerated.
 
 ## Provenance and maintenance
 
