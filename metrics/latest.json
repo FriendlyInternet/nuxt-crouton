@@ -1,6 +1,6 @@
 {
   "as_of": "2026-12-30T13:20:15Z",
-  "data_commit": "b5a9328cc22b6d463aac068e7c0daf6d4aa46af0",
+  "data_commit": "9780a67e318b36ca08088e004c217bc2f1d5d3a8",
   "gh_calls": {
     "by_hour": {
       "2026-12-24T00": {
@@ -2738,21 +2738,32 @@
       },
       "2026-12-30T14": {
         "by_workflow": {
-          "automerge-epic-subpr": 142,
-          "build-review": 150,
+          "automerge-epic-subpr": 171,
+          "build-review": 203,
           "deploy-apps": 0,
           "deploy-pocs": 0,
           "label-router": 3,
           "on-comment": 28,
+          "pipeline-metrics": 7,
           "preview-screenshot": 23,
           "verify-fix-evidence": 3,
           "work-issue-pidev": 87
         },
-        "core": 377,
+        "core": 459,
         "graphql": 1,
-        "other": 58,
+        "other": 65,
         "search": 0,
-        "total": 436
+        "total": 525
+      },
+      "2026-12-30T15": {
+        "by_workflow": {
+          "automerge-epic-subpr": 40
+        },
+        "core": 40,
+        "graphql": 0,
+        "other": 0,
+        "search": 0,
+        "total": 40
       }
     },
     "by_week": {
@@ -3789,25 +3800,25 @@
       },
       "2026-W53": {
         "automerge-epic-subpr": {
-          "core": 6134,
+          "core": 6203,
           "graphql": 2,
-          "jobs": 695,
+          "jobs": 699,
           "other": 0,
           "paged": 21,
           "refused": 0,
           "search": 0,
-          "total": 6136,
+          "total": 6205,
           "w": 0
         },
         "build-review": {
-          "core": 2179,
+          "core": 2225,
           "graphql": 1,
-          "jobs": 226,
-          "other": 508,
-          "paged": 517,
+          "jobs": 231,
+          "other": 515,
+          "paged": 528,
           "refused": 0,
           "search": 0,
-          "total": 2688,
+          "total": 2741,
           "w": 0
         },
         "decompose-on-issue-pidev": {
@@ -3921,14 +3932,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 7110,
+          "core": 7117,
           "graphql": 0,
-          "jobs": 62,
+          "jobs": 63,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 7110,
+          "total": 7117,
           "w": 0
         },
         "postmortem": {
