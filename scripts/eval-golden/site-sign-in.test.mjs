@@ -3,7 +3,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { signIn, REDIRECT_URI } from './site-sign-in.mjs'
+import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { signIn, runCli, REDIRECT_URI } from './site-sign-in.mjs'
 
 const BASE = 'http://localhost:3000'
 
@@ -165,6 +168,44 @@ test('keepSession: true also returns the session cookie; without it there is no 
   assert.ok(!printed.includes('session_token'))
   const password = JSON.parse(site.calls.find(c => c.step === 'sign-up').body).password
   assert.ok(!printed.includes(password))
+})
+
+/** A writable stream stand-in that keeps what was written. */
+const sink = () => { const out = { text: '', write: (s) => { out.text += s; return true } }; return out }
+
+// covers: T1 (#6042)
+test('runCli --session-file writes the cookie to that file (0o600) and keeps it out of stdout; without it no file and the same stdout as before', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'site-sign-in-'))
+  const file = join(dir, 'site-session')
+  const stdout = sink()
+  const stderr = sink()
+  const code = await runCli(['--base', BASE, '--session-file', file], { fetch: fakeSite().fetch, stdout, stderr })
+  assert.equal(code, 0, stderr.text)
+  assert.equal(readFileSync(file, 'utf8'), 'better-auth.session_token=abc')
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  const printed = JSON.parse(stdout.text)
+  assert.deepEqual(Object.keys(printed).sort(), ['pages', 'team', 'token', 'url'])
+  assert.ok(!stdout.text.includes('session_token') && !stdout.text.includes('cookie'))
+  assert.ok(!stderr.text.includes('session_token'))
+
+  const plainOut = sink()
+  const plainFile = join(dir, 'never')
+  const plain = await runCli(['--base', BASE], { fetch: fakeSite().fetch, stdout: plainOut, stderr: sink() })
+  assert.equal(plain, 0)
+  assert.equal(existsSync(plainFile), false)
+  const parsed = JSON.parse(plainOut.text)
+  assert.deepEqual(Object.keys(parsed).sort(), ['pages', 'team', 'token', 'url'])
+  assert.ok(plainOut.text.endsWith('}\n') && !plainOut.text.includes('session_token'))
+})
+
+// covers: T1 (#6042)
+test('runCli: no --base exits 2, an unknown option exits 2, a failed sign-in exits 1', async () => {
+  assert.equal(await runCli([], { fetch: fakeSite().fetch, stdout: sink(), stderr: sink() }), 2)
+  assert.equal(await runCli(['--base', BASE, '--nope', 'x'], { fetch: fakeSite().fetch, stdout: sink(), stderr: sink() }), 2)
+  const site = fakeSite({ over: { resource: () => json({ resource: 'http://elsewhere/mcp' }) } })
+  const err = sink()
+  assert.equal(await runCli(['--base', BASE], { fetch: site.fetch, stdout: sink(), stderr: err }), 1)
+  assert.match(err.text, /resource:/)
 })
 
 test('a protected-resource answer naming another resource stops before sign-up', async () => {

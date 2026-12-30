@@ -114,14 +114,27 @@ const LAYOUT_TOOLS = ['add_layout', 'list_layout_blocks']
 
 /**
  * What the work job needs to know about a task (#6018): is it a site task, which seed file it uses
- * (empty otherwise), and which tools the site must list before the model starts. Throws on an unknown task.
+ * (empty otherwise), which tools the site must list before the model starts, and whether it is a layout
+ * task (bookings data + pictures, #6042). Throws on an unknown task.
  */
 export function siteInfo(taskId) {
   const task = getTask(taskId)
   if (!task) throw new Error(`unknown task ${JSON.stringify(taskId)}`)
-  if (!task.site) return { site: false, seed: '', tools: '' }
-  const tools = task.category === 'layout' ? [...PAGE_TOOLS, ...LAYOUT_TOOLS] : PAGE_TOOLS
-  return { site: true, seed: `${task.id}.seed.json`, tools: tools.join(',') }
+  if (!task.site) return { site: false, seed: '', tools: '', layout: false }
+  const layout = task.category === 'layout'
+  const tools = layout ? [...PAGE_TOOLS, ...LAYOUT_TOOLS] : PAGE_TOOLS
+  return { site: true, seed: `${task.id}.seed.json`, tools: tools.join(','), layout }
+}
+
+/** shots.json (site-shots.mjs) as row.json keeps it; null when absent, broken or without a `files` list (#6042). */
+function parseShots(shotsText) {
+  try {
+    const p = JSON.parse(String(shotsText ?? ''))
+    if (!p || typeof p !== 'object' || !Array.isArray(p.files)) return null
+    return { files: p.files, failed: Array.isArray(p.failed) ? p.failed : [] }
+  } catch {
+    return null
+  }
 }
 
 /** Finds the `usage=` line in raw pi-telemetry output and parses it; null when absent or unparsable. */
@@ -147,7 +160,8 @@ export function formatTokens(usageText) {
 }
 
 /** The row.json the `work` job writes: informational only (seconds, tokens), never the verdict. */
-export function rowRecord({ task, run, seconds, usageText, modelRan, model, candidate, piVersionText, bridgeVersionText }) {
+export function rowRecord({ task, run, seconds, usageText, modelRan, model, candidate, piVersionText, bridgeVersionText, shotsText }) {
+  const shots = parseShots(shotsText)
   const s = seconds === undefined || seconds === null || String(seconds).trim() === '' ? NaN : Number(seconds)
   const usageLine = String(usageText || '').split('\n').map((l) => l.trim()).find((l) => l.startsWith('usage=')) || null
   return {
@@ -163,6 +177,8 @@ export function rowRecord({ task, run, seconds, usageText, modelRan, model, cand
     pi_version: String(piVersionText ?? '').trim() || null,
     // the pi-claude-bridge version pi installed under .pi/npm (bridge-pin.mjs installed); null when not run
     bridge_version: String(bridgeVersionText ?? '').trim() || null,
+    // layout tasks only (#6042): the picture names and why any is missing; never part of the verdict
+    ...(shots ? { shots } : {}),
   }
 }
 
@@ -318,7 +334,19 @@ function summaryRow(e, v, r, model, candidate) {
     bridge_version: r?.bridge_version ?? null,
     selftest: v?.selftest ?? null,
     ...(Array.isArray(v?.detail) && v.detail.length ? { detail: v.detail } : {}),
+    ...(r?.shots ? { shots: r.shots } : {}),
   }
+}
+
+const SHOT_NAME = /^[a-z-]+-\d+-\d+\.png$/
+
+/** The row's pictures line (#6042): the well-formed names, or `none (<reasons>)`; null for a row without shots. */
+function picturesLine(shots) {
+  if (!shots) return null
+  const names = (Array.isArray(shots.files) ? shots.files : []).filter((f) => typeof f === 'string' && SHOT_NAME.test(f))
+  if (names.length) return `pictures: ${names.join(', ')}`
+  const reasons = (Array.isArray(shots.failed) ? shots.failed : []).map((f) => cell(f?.reason).trim()).filter(Boolean)
+  return `pictures: none (${reasons.length ? [...new Set(reasons)].join('; ') : 'no reason recorded'})`
 }
 
 /**
@@ -330,7 +358,8 @@ function builtPart(out) {
   if (!site.length) return ''
   const parts = ['', '#### What each run built', '']
   for (const r of site) {
-    const lines = Array.isArray(r.detail) && r.detail.length ? r.detail : ['no detail recorded']
+    const pictures = picturesLine(r.shots)
+    const lines = [...(Array.isArray(r.detail) && r.detail.length ? r.detail : ['no detail recorded']), ...(pictures ? [pictures] : [])]
     parts.push(`<details><summary>${r.task} #${r.run} — ${r.verdict === 'PASS' ? 'PASS' : 'FAIL'}</summary>`, '', ...lines.map((l) => `- ${l}`), '', '</details>', '')
   }
   return parts.join('\n') + '\n'
@@ -462,7 +491,7 @@ const COMMANDS = {
   },
   site(a) {
     const s = siteInfo(a.task)
-    process.stdout.write(`site=${s.site}\nseed=${s.seed}\ntools=${s.tools}\n`)
+    process.stdout.write(`site=${s.site}\nseed=${s.seed}\ntools=${s.tools}\nlayout=${s.layout}\n`)
     return 0
   },
   row(a) {
@@ -475,6 +504,8 @@ const COMMANDS = {
       // a missing or unreadable file reads '' and is stored as null
       piVersionText: readQuiet(a['pi-version-file']),
       bridgeVersionText: readQuiet(a['bridge-version-file']),
+      // layout tasks' shots.json (#6042); absent or broken → no `shots` key, the record as before
+      shotsText: readQuiet(a['shots-file']),
     })
     writeJson(a.out, rec)
     console.log(JSON.stringify(rec))

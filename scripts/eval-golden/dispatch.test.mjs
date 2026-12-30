@@ -574,19 +574,23 @@ test('piArgsFor: every layout task gets only the site tools', () => {
 })
 
 // covers: T3
+// covers: T4 (#6042) — the layout flag and its fourth line
 test('site command: site tasks answer true with their seed and tools, the others false, an unknown task exits 1', () => {
-  assert.deepEqual(siteInfo('page-edit'), { site: true, seed: 'page-edit.seed.json', tools: 'edit_page,save_page' })
+  assert.deepEqual(siteInfo('page-edit'), { site: true, seed: 'page-edit.seed.json', tools: 'edit_page,save_page', layout: false })
+  const pe = cli(['site', '--task', 'page-edit'])
+  assert.equal(pe.stdout, 'site=true\nseed=page-edit.seed.json\ntools=edit_page,save_page\nlayout=false\n')
   for (const t of LAYOUT_IDS) {
-    assert.deepEqual(siteInfo(t), { site: true, seed: `${t}.seed.json`, tools: 'edit_page,save_page,add_layout,list_layout_blocks' })
+    assert.deepEqual(siteInfo(t), { site: true, seed: `${t}.seed.json`, tools: 'edit_page,save_page,add_layout,list_layout_blocks', layout: true })
     assert.ok(existsSync(join(HERE, 'site', `${t}.seed.json`)), `no seed for ${t}`)
     const r = cli(['site', '--task', t])
     assert.equal(r.status, 0, r.stderr)
-    assert.equal(r.stdout, `site=true\nseed=${t}.seed.json\ntools=edit_page,save_page,add_layout,list_layout_blocks\n`)
+    assert.equal(r.stdout, `site=true\nseed=${t}.seed.json\ntools=edit_page,save_page,add_layout,list_layout_blocks\nlayout=true\n`)
   }
   for (const t of ['reports-only', 'small-crud', 'scaffold', 'leak-selftest']) {
+    assert.equal(siteInfo(t).layout, false, t)
     const r = cli(['site', '--task', t])
     assert.equal(r.status, 0, r.stderr)
-    assert.equal(r.stdout, 'site=false\nseed=\ntools=\n', t)
+    assert.equal(r.stdout, 'site=false\nseed=\ntools=\nlayout=false\n', t)
   }
   const bad = cli(['site', '--task', 'nope'])
   assert.equal(bad.status, 1)
@@ -727,4 +731,49 @@ test('summary: one folded part per site-task row after the rows-scored line; the
   const only = summarize({ matrix: [{ task: 'scaffold', run: 1 }], verdicts: [pass('scaffold')], rows: [], model: 'm', candidate: 'build' })
   assert.doesNotMatch(only.table, /What each run built/)
   assert.ok(only.table.endsWith('1 of 1 row(s) scored · green\n'))
+})
+
+// covers: T4 (#6042)
+test('row --shots-file: a shots.json adds `shots`; no flag, a missing or a broken file writes the record as before', () => {
+  const dir = tmp()
+  const shots = { files: ['layout-staff-1-390.png', 'layout-staff-1-1280.png'], failed: [] }
+  write(join(dir, 'shots.json'), JSON.stringify(shots))
+  write(join(dir, 'broken.json'), '{nope')
+  write(join(dir, 'nofiles.json'), '{"failed":[]}')
+  const base = ['row', '--task', 'layout-staff', '--run', '1', '--model-ran', 'false', '--candidate', 'build']
+  const rowOf = (extra, name) => {
+    const out = join(dir, `${name}.row.json`)
+    const r = cli([...base, ...extra, '--out', out])
+    assert.equal(r.status, 0, r.stderr)
+    return readFileSync(out, 'utf8')
+  }
+  const plain = rowOf([], 'plain')
+  assert.equal('shots' in JSON.parse(plain), false)
+  assert.deepEqual(JSON.parse(rowOf(['--shots-file', join(dir, 'shots.json')], 'with')).shots, shots)
+  assert.equal(rowOf(['--shots-file', join(dir, 'missing.json')], 'missing'), plain)
+  assert.equal(rowOf(['--shots-file', join(dir, 'broken.json')], 'broken'), plain)
+  assert.equal(rowOf(['--shots-file', join(dir, 'nofiles.json')], 'nofiles'), plain)
+  // failed defaults to [] when the file names none
+  assert.deepEqual(rowRecord({ task: 'layout-staff', run: 1, shotsText: '{"files":[]}' }).shots, { files: [], failed: [] })
+})
+
+// covers: T4 (#6042)
+test('summary: a row with shots prints a pictures line in its part; a bad name is dropped; none lists the reasons; a row without shots prints as before', () => {
+  const matrix = [{ task: 'layout-staff', run: 1 }, { task: 'layout-reception', run: 1 }, { task: 'page-edit', run: 1 }]
+  const verdicts = [pass('layout-staff'), pass('layout-reception'), pass('page-edit')]
+  const rows = [
+    rowRecord({ task: 'layout-staff', run: 1, shotsText: JSON.stringify({ files: ['layout-staff-1-390.png', '../evil.png', 'layout-staff-1-1280.png'], failed: [] }) }),
+    rowRecord({ task: 'layout-reception', run: 1, shotsText: JSON.stringify({ files: [], failed: [{ width: 390, reason: 'still loading' }, { width: 768, reason: 'no time left' }, { width: 1280, reason: 'no time left' }] }) }),
+    rowRecord({ task: 'page-edit', run: 1 }),
+  ]
+  const s = summarize({ matrix, verdicts, rows, model: 'm', candidate: 'build' })
+  const part = (task) => s.table.slice(s.table.indexOf(`<summary>${task} #1`)).split('</details>')[0]
+  assert.match(part('layout-staff'), /- pictures: layout-staff-1-390\.png, layout-staff-1-1280\.png\n/)
+  assert.doesNotMatch(s.table, /evil/)
+  assert.match(part('layout-reception'), /- pictures: none \(still loading; no time left\)\n/)
+  assert.equal(part('page-edit'), '<summary>page-edit #1 — PASS</summary>\n\n- no detail recorded\n\n')
+  assert.deepEqual(s.json.rows.find((r) => r.task === 'layout-staff').shots.files.length, 3)
+  assert.equal('shots' in s.json.rows.find((r) => r.task === 'page-edit'), false)
+  const empty = summarize({ matrix: [{ task: 'layout-staff', run: 1 }], verdicts: [pass('layout-staff')], rows: [rowRecord({ task: 'layout-staff', run: 1, shotsText: '{"files":[]}' })], model: 'm', candidate: 'build' })
+  assert.match(empty.table, /- pictures: none \(no reason recorded\)\n/)
 })
