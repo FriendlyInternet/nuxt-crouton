@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 
 // Signed-out visits must end on /signin (#3000). Real code paths: the app's nuxt.config, the
-// crouton-auth `auth` middleware that pages/index.vue uses, and the real login/[app] handler.
+// crouton-auth `auth` middleware that pages/index.vue (the map, #6028) uses, and the real login/[app] handler.
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -23,6 +23,14 @@ describe('signed-out routing', () => {
     const mw = (await import('../../../packages/crouton-auth/app/middleware/auth')).default as any
     await mw({ fullPath: '/', path: '/' })
     expect(navigateTo).toHaveBeenCalledWith({ path: '/signin', query: { redirect: '/' } })
+  })
+
+  // #6028: the map moved to `/`; its old address answers with a redirect there (exact path, no `*`).
+  it('/map redirects to / (nuxt.config routeRules)', async () => {
+    vi.stubGlobal('defineNuxtConfig', (c: unknown) => c)
+    const cfg = (await import('../nuxt.config')).default as any
+    expect(cfg.routeRules['/map'].redirect).toBe('/')
+    expect(Object.keys(cfg.routeRules).filter(k => k.includes('*'))).toEqual([])
   })
 
   async function loginHandler() {

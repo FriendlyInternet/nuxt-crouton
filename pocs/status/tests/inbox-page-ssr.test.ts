@@ -6,7 +6,7 @@ import { compileScript, parse } from '@vue/compiler-sfc'
 import { createSSRApp, defineComponent, h, ref, computed, onMounted, watch } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
-// Server-renders the REAL pages/index.vue (compiled from source) and checks the first HTML the
+// Server-renders the REAL pages/inbox.vue (compiled from source; at `/inbox` under More since #6028) and checks the first HTML the
 // browser gets. The PR preview capture (and a phone on a slow line) only sees that HTML until the
 // app hydrates: when the page fetched nothing on the server, it was the 33-character shell
 // "Waiting for you · All apps · Loading…", and the capture reloaded it until it gave up (#3892).
@@ -15,7 +15,7 @@ import { renderToString } from 'vue/server-renderer'
 // sync — must NOT be called during the server render.
 
 const here = dirname(fileURLToPath(import.meta.url))
-const pagePath = resolve(here, '../app/pages/index.vue')
+const pagePath = resolve(here, '../app/pages/inbox.vue')
 const corePath = resolve(here, '../app/utils/inbox-core.ts')
 
 const CARD = {

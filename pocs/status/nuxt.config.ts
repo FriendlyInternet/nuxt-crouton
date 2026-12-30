@@ -27,6 +27,11 @@ export default defineNuxtConfig({
     kv: true
   },
 
+  // The map is the first screen at `/` since #6028; its old address still leads there (exact path, no `*`).
+  routeRules: {
+    '/map': { redirect: '/' }
+  },
+
   // Disable OG Image to reduce bundle size for Cloudflare (saves ~4MB)
   ogImage: { enabled: false },
 

@@ -14,6 +14,7 @@ import { closesAfterAnswer, openCards, openNode } from '~/utils/map-open'
 import { mapStrip, pickPill } from '~/utils/map-strip'
 import type { MapViewNode } from '~/utils/dashboard'
 import type { InboxCard } from '~/utils/inbox-core'
+import type { StripLoadState } from '~/utils/map-strip'
 import type { cardSendFor } from '~/utils/card-answers'
 
 const props = withDefaults(defineProps<{
@@ -24,9 +25,11 @@ const props = withDefaults(defineProps<{
   inbox?: InboxCard[]
   inboxPending?: boolean
   inboxError?: string | null
+  /** The page's inbox load state, for the strip's line when nothing waits (#6028); the opened card keeps the two above. */
+  inboxState: StripLoadState
   sendFor?: (card: InboxCard) => ReturnType<typeof cardSendFor>
 }>(), { inbox: () => [], inboxPending: false, inboxError: null, sendFor: () => undefined })
-// "Show parked" (#5777): the map page (pages/map.vue) holds it, off at first, never stored.
+// "Show parked" (#5777): the map page (pages/index.vue, the first screen since #6028) holds it, off at first, never stored.
 const showParked = defineModel<boolean>('showParked', { default: false })
 
 const nodeTypeComponents = {
@@ -128,12 +131,12 @@ watch(() => props.inbox, (after, before) => {
   <div class="space-y-3 py-4">
     <DashboardLoadState :error="error" :pending="pending && !nodes" :empty="pending || error || layout.nodes.length ? null : 'Nothing on the map right now.'" />
     <template v-if="nodes">
-      <DashboardMapWaitsStrip :pills="pills" :pending="inboxPending" :error="inboxError" @pick="onPick" />
+      <DashboardMapWaitsStrip :pills="pills" :state="inboxState" @pick="onPick" />
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="text-xs text-muted">{{ counts }}</p>
         <USwitch v-model="showParked" label="Show parked" size="sm" />
       </div>
-      <div ref="canvas" class="relative h-[calc(100dvh-17.25rem)] min-h-80 overflow-hidden rounded-md border border-default [contain:layout]">
+      <div ref="canvas" class="relative h-[calc(100dvh-19rem)] min-h-80 overflow-hidden rounded-md border border-default [contain:layout]">
         <CroutonFlow
           :rows="rows"
           :additional-edges="edges"

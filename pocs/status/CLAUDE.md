@@ -8,7 +8,7 @@ The `state: 'waiting'` form default in `useInboxCards.ts` is a hand-edit (the ge
 `meta.default` for string fields) — keep it when regenerating.
 
 Cards are filled by `runCardsSync` (`server/utils/cards-sync-run.ts`), run by `POST /api/cards/sync` (owner-only, the
-inbox page on load) and by the clock at :00 and :30 UTC, and on any 10-minute tick after a GitHub webhook marked a change (`POST /api/github/webhook`, below) (`server/utils/cards-sync-clock.ts`; owner =
+map page `/` and the inbox page `/inbox` on load, #6028) and by the clock at :00 and :30 UTC, and on any 10-minute tick after a GitHub webhook marked a change (`POST /api/github/webhook`, below) (`server/utils/cards-sync-clock.ts`; owner =
 `NUXT_STATUS_OWNER_EMAIL`, team `test1`; both share the 60 s throttle key `cards-sync:last:<team>`): it reads GitHub live,
 upserts one card per waiting ask under the owner's team, never changes a card answered from the inbox, and leaves an
 item's cards untouched when its GitHub read fails. A failed card save never stops the others or answers 500: the sync
@@ -70,14 +70,16 @@ The delivery card (`app/components/cards/Delivery.vue`, rules in `app/utils/deli
 signed in via `loginHrefFor` → `/api/status/login/<payload.app>`; no `payload.app` → only the epic link.
 It also prints `payload.what` (the first line of the epic's "For humans" text, ≤280 chars, set by `whatChanged` in `server/utils/cards-sync-core.ts`; no key when the epic has none) as "What changed", and `payload.steps` as a numbered "How to check" list, both as plain text and only when present (`deliveryText`, #5816).
 
-Pages: `/` is the inbox (Waiting for you: waiting cards, newest first; list/answer rules in `app/utils/inbox-core.ts`;
+Pages: `/` is the map, the first screen (#6028, `pages/index.vue`; below); `/map` redirects to `/` (exact-path `routeRules` in `nuxt.config.ts`).
+`/inbox` is the inbox, under More (Waiting for you: waiting cards, newest first; list/answer rules in `app/utils/inbox-core.ts`;
 each card is drawn by `app/components/cards/Card.vue` (picks the view's component) and answered through `cardSendFor` in
 `app/utils/card-answers.ts`, #5880 — a card is drawn and answered by the same code wherever it is shown; whoever shows it
 owns the list of cards, an answered card leaves that list, a failed answer leaves it in);
-`/apps` is the five-tab page (Apps, Decisions, Changelog, Clock, Pipeline); `/map` is the map on its own page (#5960, `pages/map.vue`);
-`/more` lists the two screens not in the bar (`/apps`, `/connections`).
+`/apps` is the five-tab page (Apps, Decisions, Changelog, Clock, Pipeline);
+`/more` lists the screens not in the bar: `/inbox` first ("Inbox: the full list of what waits on you"), then `/apps`, `/connections`.
+The GitHub notes on top of the map and the inbox are one component, `components/GithubNotes.vue` (#6028): the `ReadAt` line, then the GitHub-limit banner; it reads `/api/cards/read-at` and `/api/status/gh-wait` (pure `readGithubNotes`, `app/utils/github-notes.ts`; a failed read keeps the last value) on mount and whenever its `tick` prop changes. Each page keeps its one 30 s timer and bumps `tick` on every visible re-read and when its own GitHub read settled.
 `/connections` lists Claude connections (address to paste, Revoke); `/auth/login` only forwards a connect request to `/signin`.
-The bottom bar (#5961, `components/AppBar.vue`: Inbox `/`, Map `/map`, More `/more`; which entry is marked is `barEntryFor` in `app/utils/app-bar.ts`, `/apps` and `/connections` mark More) lives only in the named layout `layouts/with-bar.vue`. Every signed-in page declares `layout: 'with-bar'` in its `definePageMeta` (`signin.vue` and `auth/` keep `layout: false`); `tests/app-bar-rule.test.ts` enforces it. The bar has no z-index on purpose (pop-ups and the feedback glasses stay on top; it keeps `pe-16` free for the glasses); page content with its own z-index gets `isolate` on its row (`ClockTab.vue`).
+The bottom bar (#5961, `components/AppBar.vue`: Map `/`, More `/more` since #6028; which entry is marked is `barEntryFor` in `app/utils/app-bar.ts`: `/` and `/map` mark Map, `/inbox`, `/apps` and `/connections` mark More) lives only in the named layout `layouts/with-bar.vue`. Every signed-in page declares `layout: 'with-bar'` in its `definePageMeta` (`signin.vue` and `auth/` keep `layout: false`); `tests/app-bar-rule.test.ts` enforces it. The bar has no z-index on purpose (pop-ups and the feedback glasses stay on top; it keeps `pe-16` free for the glasses); page content with its own z-index gets `isolate` on its row (`ClockTab.vue`).
 The Changelog tags each merged PR from its linked issue's `app:`/`poc:`/`pkg:` label (one cached issue search in `changelog.get.ts`, rules in `server/utils/changelog-core.ts`; bookkeeping labels never decide a tag), groups rows by Brussels day and hides chores behind "Show chores".
 
 Every GitHub read through `ghFetch` (`server/utils/github.ts`) carries `fetchedAt`, the time GitHub was really asked. A cached answer (cache `status-gh-2`, 5 min) keeps its first time, and `fresh: true` is now. Reads made with a request are noted on `event.context.ghReads`. `ghReadAt(event, error)` (pure rule `readAtFromReads` in `github-core.ts`) turns them into a `ReadAtRecord` whose `at` is the oldest ok read, or `ok: false` when none succeeded. The totest, decisions, changelog, clock and apps endpoints send it as `readAt`. `decisions` answers `data: null` instead of a 502 when both epic lists fail, and `apps` puts the inbox database error in `inboxError`, keeping `error` for GitHub only.
@@ -199,15 +201,14 @@ parked work; nothing already shown moves when the switch flips. The Pipeline col
 
 ## Map page
 
-The map (#5749; on its own page `/map` since #5960, `pages/map.vue` rendering `components/dashboard/MapTab.vue`) draws the map data on one canvas you drag and pinch.
+The map (#5749; on its own page since #5960, the first screen at `/` since #6028: `pages/index.vue` rendering `components/dashboard/MapTab.vue`) draws the map data on one canvas you drag and pinch.
 A tap on a card or an epic box opens it in place (`MapOpenCard.vue`, a `UModal` with `:portal="false"` inside the
 `[contain:layout]` canvas): its waiting questions through `CardsCard`, read from the page's own inbox list
 (`/api/teams/<team>/inbox-cards`, re-read every 30 s), with a line saying what a tap posts (`tapLine`, `app/utils/map-open.ts`)
 and an "Open on GitHub" link, plus a "Waits on #n · title" line per blocker on the map, with a "Show on map" button that closes the card and frames that ticket at the top of the canvas (#5994). On hold with no question here, it says the notes on GitHub say more. The panel closes when its last question is answered (#5895). Rule: a tap on the map opens; it
 never leaves the app. Dragging or pinching opens nothing.
-Above the map, the "Waits on you" strip (#6002, `MapWaitsStrip.vue`, pills from the pure `mapStrip`/`pickPill` in `app/utils/map-strip.ts`): one row, "Waits on you · <count>", then one yellow pill per map node (ticket or epic box) with open questions in the page's inbox list (`#<n> <title>`, title cut short, ` · <count>` for more than one), plus one pill per waiting question with no place on the map right now (a parked ticket while "Show parked" is off, an "other issue", a PR of no ticket on the board). Oldest question first. The row scrolls sideways and keeps its height ("Loading…", the load error, or "Nothing waits on you." in grey when it has no pills); the canvas gives up that height (`100dvh-17.25rem`). A tap on a node's pill only moves the map so that node stands at the top (the same `showOn` as "Show on map"), it never opens the card; while a card is open the modal takes the tap and only closes. A tap on a loose pill opens that question by itself in `MapOpenCard.vue` with `loose` instead of `node` (number and title, no badges, no "Waits on" lines), closing when the question leaves the list; one panel at a time.
-Data → layout → canvas: the page (`map.vue`) fetches `GET /api/status/map` and re-reads it every 30 s while visible and
-when the page becomes visible again (it never calls `/api/cards/sync`); `mapLayout` turns the nodes into Vue Flow nodes + edges + the hidden counts (shown as one line);
+Above the map, the "Waits on you" strip (#6002, `MapWaitsStrip.vue`, pills from the pure `mapStrip`/`pickPill` in `app/utils/map-strip.ts`): one row, "Waits on you · <count>" (only with pills, #6028), then one yellow pill per map node (ticket or epic box) with open questions in the page's inbox list (`#<n> <title>`, title cut short, ` · <count>` for more than one), plus one pill per waiting question with no place on the map right now (a parked ticket while "Show parked" is off, an "other issue", a PR of no ticket on the board). Oldest question first. The row scrolls sideways and keeps its height. With no pills it shows one line from `stripEmptyLine` (#6028, reads the page's inbox load state through MapTab's `inboxState`), first match wins: the load error (red), "Loading…" (first list, no cards), "Checking GitHub…" (the page's GitHub read still running), "Could not check everything on GitHub." (grey, after a failed or partial read; the alert above has the detail), else "Nothing waits on you.". Above the strip, in one `mb-3 space-y-3` wrapper: `GithubNotes` and a warning alert for the sync error. The canvas gives up the strip's, the read line's and the gap's height (`100dvh-19rem` = 17.25rem + the `text-xs` line 1rem + `mb-3` 0.75rem, default values checked against Tailwind 4's theme). A tap on a node's pill only moves the map so that node stands at the top (the same `showOn` as "Show on map"), it never opens the card; while a card is open the modal takes the tap and only closes. A tap on a loose pill opens that question by itself in `MapOpenCard.vue` with `loose` instead of `node` (number and title, no badges, no "Waits on" lines), closing when the question leaves the list; one panel at a time.
+Data → layout → canvas: the page (`pages/index.vue`) fetches `GET /api/status/map` and the stored inbox cards (lazy, so they show before GitHub answers), then on mount reads GitHub once (`openFirstScreen` in `app/utils/inbox-core.ts`: `POST /api/cards/sync`, list again, then `after` re-reads the map and bumps the notes' `tick`, also after a failed sync). Rule: the first screen is the one that reads GitHub when the app opens. It re-reads the map and the stored cards every 30 s while visible and when the page becomes visible again (stored only, never syncs; skipped while the GitHub read runs); `mapLayout` turns the nodes into Vue Flow nodes + edges + the hidden counts (shown as one line);
 `CroutonFlow` (`@fyit/crouton-flow`, extended in `nuxt.config.ts`) draws them in `data-mode="ephemeral"`, no controls, no
 minimap, no fit on mount. No overview map on purpose: the map is one tall column of initiative sections, so on a phone a
 minimap draws it unreadably small and Vue Flow's minimap ignores touch; "Top" does that job (#5777, #5918). Node types:
@@ -216,7 +217,7 @@ minimap draws it unreadably small and Vue Flow's minimap ignores touch; "Top" do
 ("Waits on you" yellow, "On hold" grey, "Waits on #n" grey, a second badge when both), title, progress bar; border + light tint in the chat colour) and `mapTicket` → `MapTicketNode.vue` (the Pipeline
 card, `PipelineCard.vue` with `fill`, at the layout's 220 × 118, plus badges in this order: status, waits-on, red check, draft PR, chat (package last); what does not fit in 220 × 118 is cut from the end). Badge rule (#5994, `statusTone`/`mapStatusText` in `app/utils/map-layout.ts`): "Waits on you" = an open question card here (not when queued or to test); "On hold" = `status:blocked` with no card here; "Queued"/"To test" as on the Pipeline tab; "Waits on #n" = an open `Blocked-by:` ticket on the map. No "Blocked"; a status badge is never red. Chat names become
 colours only in `app/utils/chat-colors.ts` (`chatHex`). Read-only: every node has `draggable: false`, `connectable: false`, and `focusable: false` (nodes, headings and lines), so the button inside a card is its only Tab stop;
-the handles only anchor the lines (invisible). Show parked (a page-level switch in `map.vue`, kept for the visit, off at
+the handles only anchor the lines (invisible). Show parked (a page-level switch in `pages/index.vue`, kept for the visit, off at
 first) adds the parked work dimmed (`opacity-60`) at the bottom of the map, under its initiative's heading marked parked; the counts line then says they are shown. Lines are 2 px
 with a matching arrowhead in one colour (`EDGE_COLOR`, `EDGE_WIDTH`). Start view: `focusBounds` is set on first load only,
 to the top of the map (`headings[0]` x and width, which is the map's full width) with the canvas's height-to-width ratio,
@@ -263,7 +264,7 @@ then updates the Pipeline board row (above; owner team from `NUXT_STATUS_OWNER_E
 board's red-check badge and never writes the dirty mark (202).
 The next clock tick syncs when that mark is newer than `cards-sync:synced-from` − 6 min. Two never-cleared timestamps,
 not a flag the clock clears, because KV reads can be ~60 s stale: a cleared flag could make a webhook skip its write
-and lose the change. The inbox page (`/`) re-reads its stored cards (no GitHub sync) every 30 s while visible and when
+and lose the change. The map (`/`) and the inbox page (`/inbox`) re-read their stored cards (no GitHub sync) every 30 s while visible and when
 the tab becomes visible again (`rereadDue` / `relistInbox` in `app/utils/inbox-core.ts`).
 Owner step: set the repo secret `STATUS_WEBHOOK_SECRET`, redeploy, then add a repo webhook (Settings → Webhooks) at
 `https://status.pmcp.dev/api/github/webhook`, content type `application/json`, the same secret, events Issues,
@@ -276,8 +277,8 @@ never shows; nothing else changes).
 GitHub's limit. Signed `x-hub-signature-256` with `deriveWaitKey(GITHUB_WEBHOOK_SECRET)` = HMAC-SHA256(secret,
 "gh-wait-report"), bad/missing → 401, bad fields → 400, nothing stored; stored as KV
 `gh-wait:<run_id>:<attempt>:<job>:<leg>` until its own `until` + 2 min → 204; never calls GitHub.
-`GET /api/status/gh-wait` (owner only) lists the waits whose `until` is still ahead (`activeWaits`). The inbox page
-shows a 'Waiting for GitHub until HH:MM · N jobs' banner from it on load and on its 30 s re-read; a new wait can take
+`GET /api/status/gh-wait` (owner only) lists the waits whose `until` is still ahead (`activeWaits`). The map and the inbox
+show a 'Waiting for GitHub until HH:MM · N jobs' banner from it (`components/GithubNotes.vue`, #6028) on load and on their 30 s re-read; a new wait can take
 ~90 s to show (KV up to 60 s stale). CI jobs report here through `.github/actions/gh-wait` (`report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}`) and `reportWait` in `scripts/lib/gh-wait.mjs` (#4920): one signed POST per wait, 3 s cap, never fails the job.
 
 ## Browser console logs
