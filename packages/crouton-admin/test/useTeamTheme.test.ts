@@ -9,6 +9,7 @@ import { ref, nextTick, type Ref } from 'vue'
  */
 
 vi.mock('#imports', () => ({ updateAppConfig: vi.fn(), useAppConfig: () => ({}) }))
+vi.mock('#build/crouton-app-ui-colors.mjs', () => ({ appUiColors: {} }))
 
 const state = new Map<string, Ref<unknown>>()
 let teamId: Ref<string | null>

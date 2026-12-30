@@ -34,6 +34,7 @@ Requires `@crouton/auth` as a peer dependency (uses its user/session/team tables
 | `app/middleware/team-admin.ts` | Deprecated shim → `checkRouteCan(to, ['team:manage'])`; package pages use crouton-auth's `can` middleware + `meta.can` (#4105) |
 | `server/utils/admin.ts` | Server-side admin utilities |
 | `app/utils/theme-picker.ts` | Pure helpers for the Look & Feel page (preset list visibility, colour/corner names); tested in `test/theme-picker.test.ts` |
+| `app/utils/savable-theme.ts` | `savableTheme()` drops a colour the save endpoint would refuse; tested in `test/savable-theme.test.ts` |
 | `app/utils/email-templates.ts` | Pure helpers for the E-mailsjablonen page: `cleanEmailSettings` (trim, drop empties) and `emailTemplatesChanged` (greys Opslaan until a real change, #4982); tested in `test/email-templates.test.ts` |
 
 ### Composables
@@ -44,7 +45,7 @@ Requires `@crouton/auth` as a peer dependency (uses its user/session/team tables
 | `app/composables/useAdminStats.ts` | Dashboard statistics composable |
 | `app/composables/useImpersonation.ts` | Impersonation composable |
 | `app/composables/useTeamAdminPages.ts` | Team pages for the side menu + team tabs, filtered by `can()` |
-| `app/composables/useTeamTheme.ts` | Team theme (Uiterlijk / Look & Feel): load, update, reset, apply; loads itself whenever the current team's theme isn't loaded yet (fresh sign-in #4551, team switch #4563); tested in `test/useTeamTheme.test.ts` and `test/team-theme-late-load.test.ts` |
+| `app/composables/useTeamTheme.ts` | Team theme (Uiterlijk / Look & Feel): load, update, reset, apply; loads itself whenever the current team's theme isn't loaded yet (fresh sign-in #4551, team switch #4563); tested in `test/useTeamTheme.test.ts` and `test/team-theme-late-load.test.ts`; a team with no saved colours falls back to the root app's own `app.config` `ui.colors` (build template `#build/crouton-app-ui-colors.mjs` from crouton-core), then emerald/slate; tested in `test/theme-app-colors.test.ts` |
 | `app/utils/team-pages.ts` | The one ordered team-page list (label, icon, path, action) |
 
 ## Composables
@@ -55,7 +56,7 @@ Requires `@crouton/auth` as a peer dependency (uses its user/session/team tables
 | `useAdminTeams()` | Team listing and member viewing |
 | `useAdminStats()` | Dashboard statistics |
 | `useImpersonation()` | Start/stop user impersonation |
-| `useTeamTheme()` | Team theme state (`theme`, `isLoading`, `error`, `updateTheme`, `resetTheme`, `refresh`). Loads whenever the current team's theme isn't loaded yet: after a fresh sign-in and on every team switch (#4563). Never twice for one team, never on the server. A user's saved pick wins on these loads (#1596). `error` holds the last failed load's message (#4551) |
+| `useTeamTheme()` | Team theme state (`theme`, `isLoading`, `error`, `updateTheme`, `resetTheme`, `refresh`). Loads whenever the current team's theme isn't loaded yet: after a fresh sign-in and on every team switch (#4563). Never twice for one team, never on the server. A user's saved pick wins on these loads (#1596). `error` holds the last failed load's message (#4551). `updateTheme`/`resetTheme` never send a `primary`/`neutral` outside `PRIMARY_COLORS`/`NEUTRAL_COLORS` (`utils/savable-theme.ts`); left out means not saved, so the app's own colour applies (#6063) |
 | `useAdmin()` | Barrel export for all admin composables |
 
 ## Components

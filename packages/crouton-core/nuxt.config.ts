@@ -33,7 +33,10 @@ export default defineNuxtConfig({
     '@nuxthub/core',
     // Copies the schema chunks NuxtHub leaves behind (#5597)
     join(currentDir, 'modules/hub-schema-chunks'),
-    '@nuxt/ui', '@vueuse/nuxt', '@nuxt/image', join(currentDir, 'modules/ipx-blob'), join(currentDir, 'modules/collection-forms'), '@nuxtjs/seo',
+    '@nuxt/ui', '@vueuse/nuxt', '@nuxt/image', join(currentDir, 'modules/ipx-blob'), join(currentDir, 'modules/collection-forms'),
+    // Root app's own ui.colors, the team-theme fallback (#6063)
+    join(currentDir, 'modules/app-ui-colors'),
+    '@nuxtjs/seo',
     // Visitors don't prefetch the editor/live-sync chunks (#4429)
     join(currentDir, 'modules/editor-no-prefetch')
   ],
