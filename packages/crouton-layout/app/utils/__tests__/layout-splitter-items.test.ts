@@ -6,7 +6,6 @@ import {
   editorHandleClass,
   rendererSplitterItems,
   rendererHandleClass,
-  collapseAction,
   hugPaneStyle,
   drawnRowSizes,
   editorRowItems,
@@ -219,7 +218,7 @@ describe('rendererSplitterItems', () => {
 
   it('without a collapse context: editor sizes + floors, no collapse keys', () => {
     const s = split([leaf('wide', { defaultSize: 40 }), leaf('b', { minSize: 5 })])
-    const items = rendererSplitterItems(s, floor, null)
+    const items = rendererSplitterItems(s, floor)
     expect(items.map(i => i.defaultSize)).toEqual([40, 50])
     expect(items.map(i => i.minSize)).toEqual([30, 5])
     for (const item of items) {
@@ -232,35 +231,11 @@ describe('rendererSplitterItems', () => {
     }
   })
 
-  it('in-place collapse: the collapsed child is pinned to pct, all are collapsible with the style class', () => {
-    const s = split([leaf('wide', { defaultSize: 40 }), leaf('b', { defaultSize: 60, minSize: 5 })])
-    const items = rendererSplitterItems(s, floor, { collapsed: [true, false], pct: 6, style: 'spring-drawer' })
-    expect(items[0]).toMatchObject({ defaultSize: 6, minSize: 6, collapsible: true, collapsedSize: 6 })
-    expect(items[1]).toMatchObject({ defaultSize: 60, minSize: 5, collapsible: true, collapsedSize: 6 })
-    for (const item of items) {
-      expect(item.class).toContain('mq-co-spring-drawer')
-      expect(item.class).toContain('overflow-hidden')
-    }
-  })
-
-  it('in-place with nothing collapsed: sizes + floors equal the no-collapse case (expand-back)', () => {
-    const s = split([leaf('wide', { defaultSize: 40 }), leaf('b', { minSize: 5 })])
-    const plain = rendererSplitterItems(s, floor, null)
-    const items = rendererSplitterItems(s, floor, { collapsed: [false, false], pct: 6, style: 'iris-portal' })
-    expect(items.map(i => i.defaultSize)).toEqual(plain.map(i => i.defaultSize))
-    expect(items.map(i => i.minSize)).toEqual(plain.map(i => i.minSize))
-    for (const item of items) {
-      expect(item.collapsible).toBe(true)
-      expect(item.collapsedSize).toBe(6)
-    }
-  })
-
   it('returns new objects each call', () => {
     const s = split([leaf('a'), leaf('b')])
-    const ctx = { collapsed: [false, false], pct: 6, style: 'spring-drawer' }
-    const first = rendererSplitterItems(s, () => 0, ctx)
+    const first = rendererSplitterItems(s, () => 0)
     first[0]!.ui!.panel = 'flex'
-    const second = rendererSplitterItems(s, () => 0, ctx)
+    const second = rendererSplitterItems(s, () => 0)
     expect(second[0]!.ui?.panel).toBe('block')
     expect(second[0]!.ui).not.toBe(first[0]!.ui)
   })
@@ -268,32 +243,9 @@ describe('rendererSplitterItems', () => {
 
 describe('rendererHandleClass', () => {
   it('interactive: the gap-wide handle with a 1 px centred line per orientation', () => {
-    expect(rendererHandleClass('horizontal', true)).toBe(editorHandleClass('horizontal', 'px'))
-    expect(rendererHandleClass('vertical', true)).toBe(editorHandleClass('vertical', 'px'))
-    expect(rendererHandleClass('horizontal', true)).toContain('after:w-px')
-  })
-
-  it('not interactive: invisible but one gap wide (the panes keep their gap, no seam, no tab stop)', () => {
-    expect(rendererHandleClass('horizontal', false)).toBe('invisible w-(--ui-layout-gap)')
-    expect(rendererHandleClass('vertical', false)).toBe('invisible h-(--ui-layout-gap)')
-    expect(rendererHandleClass('horizontal', false)).not.toContain('hidden')
-    // View-only in-place collapse still gets collapsible items (paired with the invisible handle).
-    const items = rendererSplitterItems(split([leaf('a'), leaf('b')]), () => 0, { collapsed: [true, false], pct: 6, style: 'crt-power-down' })
-    expect(items.every(i => i.collapsible === true && i.collapsedSize === 6)).toBe(true)
-  })
-})
-
-describe('collapseAction', () => {
-  it('collapses / expands only when the wanted state differs from the live one', () => {
-    expect(collapseAction(true, false)).toBe('collapse')
-    expect(collapseAction(false, true)).toBe('expand')
-    expect(collapseAction(true, true)).toBeNull()
-    expect(collapseAction(false, false)).toBeNull()
-  })
-
-  it('never touches a panel with no collapse context', () => {
-    expect(collapseAction(undefined, true)).toBeNull()
-    expect(collapseAction(undefined, false)).toBeNull()
+    expect(rendererHandleClass('horizontal')).toBe(editorHandleClass('horizontal', 'px'))
+    expect(rendererHandleClass('vertical')).toBe(editorHandleClass('vertical', 'px'))
+    expect(rendererHandleClass('horizontal')).toContain('after:w-px')
   })
 })
 

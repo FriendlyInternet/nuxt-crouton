@@ -7,8 +7,7 @@
  *    over a block and a row in a row, every block in the editor's frame has the page's left and
  *    width (±1 px, each relative to its own box). Opening the editor saves nothing.
  *  - T4 (here): the editor's handle box is one gap wide (a vertical split: one gap tall) and its
- *    `::after` line is 1 px, centred; a handle that is not interactive (the view-only in-place
- *    collapse) keeps the gap with `visibility: hidden`. Dragged to the end, « Bookings chart »
+ *    `::after` line is 1 px, centred. Dragged to the end, « Bookings chart »
  *    (280) stops at 280 − one gap — the page's own floor — and the saved sizes are what is drawn.
  *
  * LIVE harness (`./live/harness.ts`): the real `LayoutBreakpointAuthor` → `LayoutResponsiveRenderer`
@@ -187,7 +186,7 @@ function sizesAt(t: LayoutTree, w: number): number[] {
   return root.type === 'split' ? root.children.map(c => c.defaultSize ?? 100 / root.children.length) : []
 }
 
-describe('T4 — the full-screen editor: dragged to the end, and the view-only handle (step 11b)', () => {
+describe('T4 — the full-screen editor: dragged to the end (step 11b)', () => {
   for (const gap of [12, 24]) {
     it(`gap ${gap}: « Bookings chart » stops at 280 − ${gap}; the saved sizes are what is drawn`, async () => {
       const page = await open(gap, 900)
@@ -212,35 +211,6 @@ describe('T4 — the full-screen editor: dragged to the end, and the view-only h
         const total = panels[0]! + panels[1]!
         near(saved[0]!, (panels[0]! * 100) / total, 'saved share = drawn share (a)')
         near(saved[1]!, (panels[1]! * 100) / total, 'saved share = drawn share (chart)')
-      }
-      finally { await page.close() }
-    }, 90_000)
-  }
-
-  for (const gap of [8, 24]) {
-    it(`gap ${gap}: a handle that is not interactive keeps the gap, invisible`, async () => {
-      const page = await open(gap, 1000)
-      try {
-        const inPlace: LayoutTree = {
-          ...tree(split('horizontal', [leaf('a', 40), leaf('b', 30), leaf('c', 30)])),
-          breakpoints: [{ minWidth: 0, collapsed: ['b'], collapseStyle: 'spring-drawer' }],
-        }
-        await page.evaluate(cfg => (window as any).__t.mountPage(cfg), { tree: inPlace, host: '#page', width: 1000, interactive: false })
-        await page.waitForSelector(`${PAGE} [data-panel-group]`)
-        await page.waitForTimeout(900)
-        const hs = await handlesIn(page, PAGE)
-        expect(hs).toHaveLength(2)
-        for (const h of hs) {
-          near(h.w, gap, 'a view-only handle is one gap wide', 0.5)
-          expect(h.visibility).toBe('hidden')
-          expect(h.display).not.toBe('none')
-        }
-        // The panels keep one gap between them.
-        const gaps = await page.locator(`${PAGE} [data-panel-group]`).first().evaluate((el) => {
-          const ps = Array.from(el.querySelectorAll(':scope > [data-panel]'), p => p.getBoundingClientRect())
-          return ps.slice(1).map((p, i) => p.x - ps[i]!.right)
-        })
-        for (const d of gaps) near(d, gap, 'panels one gap apart', 0.5)
       }
       finally { await page.close() }
     }, 90_000)
