@@ -21,7 +21,7 @@ const checked = walk(pagesDir)
 
 describe('every signed-in page declares the with-bar layout', () => {
   it('checks exactly the five signed-in pages', () => {
-    expect(checked).toEqual(['apps.vue', 'connections.vue', 'index.vue', 'map.vue', 'more.vue'])
+    expect(checked).toEqual(['apps.vue', 'connections.vue', 'inbox.vue', 'index.vue', 'more.vue'])
   })
 
   it.each(checked)('%s declares layout: \'with-bar\'', (file) => {

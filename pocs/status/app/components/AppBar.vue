@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The bar at the bottom of every signed-in screen (#5961): Inbox, Map, More. It lives only in
+// The bar at the bottom of every signed-in screen (#5961): Map, More (#6028). It lives only in
 // layouts/with-bar.vue. It has no stacking order of its own on purpose: coming after the page, it draws
 // over page content, while pop-up panels and the feedback glasses (bottom right) still sit on top of it.
 // The right 4rem stay free so the glasses cover no entry.

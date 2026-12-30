@@ -2,7 +2,7 @@
 // for the owner, plus one pill per open question that has no place on the map right now (a parked ticket
 // while "Show parked" is off, an "other issue", a PR of no ticket on the board). Oldest question first.
 // No refs, no $fetch, no auto-imports, relative imports only, so it unit-tests.
-import type { InboxCard } from './inbox-core'
+import type { InboxCard, InboxLoadState } from './inbox-core'
 
 /** The part of a map node the strip reads (a `layout.nodes` entry). */
 export interface StripNode {
@@ -63,10 +63,20 @@ export function pickPill(pills: readonly MapPill[], key: string): { looseId: str
   return { looseId: p.cardIds[0] ?? null, show: null }
 }
 
-/** The strip's line when it has no pills: loading, the error, or "Nothing waits on you." (null with pills). */
-export function stripEmptyLine(pillCount: number, pending: boolean, error: string | null | undefined): { text: string, error: boolean } | null {
+/** The part of the page's inbox load state the strip's line reads (#6028). */
+export type StripLoadState = Pick<InboxLoadState, 'cards' | 'loading' | 'refreshing' | 'loadError' | 'syncError'>
+
+/**
+ * The strip's line when it has no pills (null with pills), first match wins (#6028): the load error (red); the
+ * first list still loading with no cards → "Loading…"; the GitHub read still running → "Checking GitHub…"; a failed
+ * or partial GitHub read → "Could not check everything on GitHub." (grey; the alert above has the detail); only then
+ * "Nothing waits on you.". Stricter than `nothingWaits`: after a failed read it never says "nothing".
+ */
+export function stripEmptyLine(pillCount: number, s: StripLoadState): { text: string, error: boolean } | null {
   if (pillCount > 0) return null
-  if (pending) return { text: 'Loading…', error: false }
-  if (error) return { text: error, error: true }
+  if (s.loadError) return { text: s.loadError, error: true }
+  if (s.loading && !s.cards.length) return { text: 'Loading…', error: false }
+  if (s.refreshing) return { text: 'Checking GitHub…', error: false }
+  if (s.syncError) return { text: 'Could not check everything on GitHub.', error: false }
   return { text: 'Nothing waits on you.', error: false }
 }

@@ -1,148 +1,122 @@
 <script setup lang="ts">
-// The inbox: every card that waits on the owner, newest first. The server renders the stored
-// cards (no GitHub call), then the browser syncs from GitHub (POST /api/cards/sync) in the
-// background and lists again. While the tab is visible it re-reads the stored cards every 30 s and
-// when it becomes visible again (#4309: the clock syncs after a GitHub webhook), never syncing itself.
-// Load/list rules: utils/inbox-core.ts; drawing and answering a card: components/cards/Card.vue + utils/card-answers.ts.
-import CardsCard from '~/components/cards/Card.vue'
+// The map, the app's first screen at `/` (#6028; on its own page since #5947, `/map` redirects here). Sections per
+// initiative, "Show parked", "Top", and a tap that opens a card in place — the canvas itself is
+// components/dashboard/MapTab.vue. Rule: the first screen is the one that reads GitHub when the app opens
+// (`openFirstScreen`, utils/inbox-core.ts); above the map, the GitHub notes (components/GithubNotes.vue).
+import { REREAD_MS, errorText, openFirstScreen, relistInbox, rereadDue, waitingCards, type InboxCard, type InboxLoadState } from '~/utils/inbox-core'
 import { cardSendFor } from '~/utils/card-answers'
-import type { ReadAtRecord } from '~~/shared/read-at'
-import { REREAD_MS, errorText, nothingWaits, refreshInbox, relistInbox, rereadDue, waitingCards, type InboxCard, type InboxLoadState } from '~/utils/inbox-core'
+import type { MapViewNode } from '~/utils/dashboard'
 
 definePageMeta({ middleware: 'auth', layout: 'with-bar' })
 
+// --- Map (#5749) --- re-read every 30 s while the page is visible (KV + D1 only, no GitHub).
+const { data: mapRes, status: mapStatus, refresh: refreshMap } = await useFetch<{ data: { nodes: MapViewNode[], updatedAt: string | null } | null, error: string | null }>('/api/status/map', { lazy: true })
+// A failed re-read answers `data: null`: keep the last good nodes so the canvas and an opened card stay (#5895).
+const lastMap = ref<MapViewNode[] | null>(null)
+watch(mapRes, (r) => {
+  if (r?.data?.nodes) lastMap.value = r.data.nodes
+}, { immediate: true })
+const mapNodes = computed(() => mapRes.value?.data?.nodes ?? lastMap.value)
+
+// --- The page's inbox list (#5895, #6028) --- the waiting inbox cards behind the strip and the opened card (same URL
+// as the inbox page). Stored cards first (lazy read), then one GitHub read on mount; the 30 s re-read is stored-only.
+// A failed re-read keeps the list.
 const { getTeamId } = useTeamContext()
-// One-team mode: the slug `test1` resolves too if the team is not known yet.
-const listUrl = `/api/teams/${getTeamId() ?? 'test1'}/inbox-cards`
-
-// Stored cards only, fetched during the server render so the first HTML already shows them.
-const { data: stored, error: storedError } = await useFetch<InboxCard[]>(listUrl)
-
-const cards = ref<InboxCard[]>(waitingCards(Array.isArray(stored.value) ? stored.value : []))
-const loading = ref(false)
-// The GitHub refresh runs once the page is open; until it ends, an empty list is not "nothing".
+const inboxUrl = `/api/teams/${getTeamId() ?? 'test1'}/inbox-cards`
+const { data: inboxRes, error: inboxFetchError, status: inboxStatus } = await useFetch<InboxCard[]>(inboxUrl, { lazy: true })
+const inboxCards = ref<InboxCard[]>([])
+const inboxLoadError = ref<string | null>(null)
+const inboxBusy = ref(false)
+// The GitHub read runs once the page is open; until it ends, an empty list is not "nothing".
 const refreshing = ref(true)
 const syncError = ref<string | null>(null)
-const loadError = ref<string | null>(storedError.value ? errorText(storedError.value, 'Could not load cards.') : null)
-
-const showNothing = computed(() => nothingWaits({
-  cards: cards.value,
-  loading: loading.value,
+watch(inboxRes, (d) => {
+  inboxCards.value = waitingCards(Array.isArray(d) ? d : [])
+}, { immediate: true })
+watch(inboxFetchError, (e) => {
+  inboxLoadError.value = e ? errorText(e, 'Could not load cards.') : null
+}, { immediate: true })
+function applyInbox(patch: Partial<InboxLoadState>) {
+  if (patch.cards !== undefined) inboxCards.value = patch.cards
+  if (patch.loading !== undefined) inboxBusy.value = patch.loading
+  if (patch.loadError !== undefined) inboxLoadError.value = patch.loadError
+  if (patch.refreshing !== undefined) refreshing.value = patch.refreshing
+  if (patch.syncError !== undefined) syncError.value = patch.syncError
+}
+// The first read only (the 30 s re-read's `loading` feeds `busy` alone, so the row keeps its line during it).
+const firstLoad = computed(() => inboxStatus.value === 'pending' && !inboxCards.value.length)
+const inboxState = computed(() => ({
+  cards: inboxCards.value,
+  loading: firstLoad.value,
   refreshing: refreshing.value,
-  loadError: loadError.value,
+  loadError: inboxLoadError.value,
   syncError: syncError.value
 }))
 
-function applyLoad(patch: Partial<InboxLoadState>) {
-  if (patch.cards !== undefined) cards.value = patch.cards
-  if (patch.loading !== undefined) loading.value = patch.loading
-  if (patch.refreshing !== undefined) refreshing.value = patch.refreshing
-  if (patch.loadError !== undefined) loadError.value = patch.loadError
-  if (patch.syncError !== undefined) syncError.value = patch.syncError
-}
+// The GitHub notes re-read whenever this changes: after the first screen's GitHub read and on every visible re-read.
+const tick = ref(0)
 
-function refresh() {
-  return refreshInbox({
-    list: () => $fetch<InboxCard[]>(listUrl),
-    sync: () => $fetch<unknown>('/api/cards/sync', { method: 'POST' }),
-    update: applyLoad
-  })
-}
-
-// Each card's answer path (#5880, utils/card-answers.ts): this page owns the list, $fetch posts.
-// On success the card leaves the list (and unmounts); on failure it stays.
-const sendFor = (c: InboxCard) => cardSendFor(
-  c,
-  { get: () => cards.value, set: (next) => { cards.value = next } },
-  (cardId, body) => $fetch(`/api/cards/${cardId}/answer`, { method: 'POST', body })
+onMounted(() => openFirstScreen({
+  list: () => $fetch<InboxCard[]>(inboxUrl),
+  sync: () => $fetch<unknown>('/api/cards/sync', { method: 'POST' }),
+  update: applyInbox,
+  // The map and the read-time line built from this read, not the one before it.
+  after: () => {
+    refreshMap()
+    tick.value++
+  }
+}))
+// Each card's answer path, as on the inbox page (utils/card-answers.ts). `set` also runs after a failed
+// answer, so the map is re-read only when the list got shorter (a card left it).
+const sendFor = (card: InboxCard) => cardSendFor(
+  card,
+  {
+    get: () => inboxCards.value,
+    set: (next) => {
+      const shorter = next.length < inboxCards.value.length
+      inboxCards.value = next
+      if (shorter) refreshMap()
+    }
+  },
+  (id, body) => $fetch(`/api/cards/${id}/answer`, { method: 'POST', body })
 )
 
-// The GitHub limit banner (#4909): CI jobs waiting for GitHub's rate limit. Extra, never a page error —
-// a failed read keeps the last value. Read on load and on the 30 s re-read below (no second timer).
-interface GhWaitJob { workflow: string, job: string, counter: string | null, until: string, runUrl: string }
-const waits = ref<{ until: string | null, jobs: GhWaitJob[] }>({ until: null, jobs: [] })
-const showWaitJobs = ref(false)
-async function loadWaits() {
-  try {
-    const res = await $fetch<{ data: { until: string | null, jobs: GhWaitJob[] } | null }>('/api/status/gh-wait')
-    if (res?.data) waits.value = res.data
-  } catch {
-    // keep the old value
-  }
-}
-// When the card sync last read GitHub (#5736, components/ReadAt.vue). undefined until the first answer;
-// a failed read keeps the last value. Read on load and on the 30 s re-read, as `loadWaits`.
-const readAt = ref<ReadAtRecord | null | undefined>(undefined)
-async function loadReadAt() {
-  try {
-    const res = await $fetch<{ data: ReadAtRecord | null }>('/api/cards/read-at')
-    readAt.value = res?.data ?? null
-  } catch {
-    // keep the old value
-  }
-}
-const hhmm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')
-const waitTitle = computed(() => {
-  const n = waits.value.jobs.length
-  return `Waiting for GitHub until ${hhmm(waits.value.until)}${n > 1 ? ` · ${n} jobs` : ''}`
-})
-
-onMounted(() => {
-  refresh()
-  loadWaits()
-  loadReadAt()
-})
-
-// Pick up cards the clock synced after a GitHub change, without a reload (stored list only).
 const visibility = useDocumentVisibility()
 function reread() {
-  if (!rereadDue({ visible: visibility.value === 'visible', busy: refreshing.value || loading.value })) return
-  loadWaits()
-  loadReadAt()
-  relistInbox({
-    list: () => $fetch<InboxCard[]>(listUrl),
-    sync: () => Promise.resolve(null),
-    update: applyLoad
-  })
+  const visible = visibility.value === 'visible'
+  // The first screen's GitHub read re-reads both when it ends.
+  if (!visible || refreshing.value) return
+  tick.value++
+  if (rereadDue({ visible, busy: mapStatus.value === 'pending' })) refreshMap()
+  if (rereadDue({ visible, busy: inboxBusy.value || inboxStatus.value === 'pending' })) {
+    relistInbox({ list: () => $fetch<InboxCard[]>(inboxUrl), sync: () => Promise.resolve(null), update: applyInbox })
+  }
 }
 useIntervalFn(reread, REREAD_MS)
 watch(visibility, (v) => {
   if (v === 'visible') reread()
 })
+
+// "Show parked" (#5777): off at first, for the visit only (never stored).
+const showParked = ref(false)
 </script>
 
 <template>
-  <UContainer class="@container py-4 sm:py-6">
-    <div class="mb-4 flex flex-wrap items-center gap-2">
-      <h1 class="flex-1 text-xl font-semibold">Waiting for you</h1>
-    </div>
-
-    <div class="space-y-4">
-      <ReadAt :read-at="readAt" />
-      <UAlert
-        v-if="waits.jobs.length > 0"
-        color="warning"
-        variant="subtle"
-        icon="i-lucide-hourglass"
-        :title="waitTitle"
-        :actions="[{ label: showWaitJobs ? 'Hide jobs' : 'Show jobs', color: 'warning', variant: 'ghost', onClick: () => { showWaitJobs = !showWaitJobs } }]"
-      >
-        <template v-if="showWaitJobs" #description>
-          <ul class="mt-1 space-y-1">
-            <li v-for="j in waits.jobs" :key="`${j.runUrl}:${j.job}:${j.until}`">
-              <ULink :to="j.runUrl" target="_blank" class="underline">{{ j.workflow }} · {{ j.job }} · {{ hhmm(j.until) }}</ULink>
-            </li>
-          </ul>
-        </template>
-      </UAlert>
+  <UContainer class="py-4 sm:py-6">
+    <div class="mb-3 space-y-3">
+      <GithubNotes :tick="tick" />
       <UAlert v-if="syncError" color="warning" variant="subtle" icon="i-lucide-triangle-alert" :title="syncError" />
-      <UAlert v-if="loadError" color="error" variant="subtle" icon="i-lucide-triangle-alert" :title="loadError" />
-
-      <p v-if="loading" class="text-muted">Loading…</p>
-      <p v-else-if="showNothing" class="text-muted">Nothing waits on you.</p>
-      <p v-else-if="refreshing && !cards.length && !loadError" class="text-muted">Checking GitHub…</p>
-
-      <CardsCard v-for="c in cards" :key="c.id" :card="c" :send="sendFor(c)" />
     </div>
+    <DashboardMapTab
+      v-model:show-parked="showParked"
+      :error="mapRes?.error"
+      :pending="mapStatus === 'pending'"
+      :nodes="mapNodes"
+      :inbox="inboxCards"
+      :inbox-pending="firstLoad"
+      :inbox-error="inboxLoadError"
+      :inbox-state="inboxState"
+      :send-for="sendFor"
+    />
   </UContainer>
 </template>

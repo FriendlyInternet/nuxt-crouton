@@ -85,12 +85,25 @@ describe('pickPill', () => {
 })
 
 describe('stripEmptyLine', () => {
-  it('error set and no pills → the error, not "Nothing waits on you."', () => {
-    expect(stripEmptyLine(0, false, 'Could not load cards.')).toEqual({ text: 'Could not load cards.', error: true })
+  // #6028: the line follows the page's load state; after a failed or partial GitHub read it never says "nothing".
+  const clear = { cards: [], loading: false, refreshing: false, loadError: null, syncError: null }
+  it('pills → null, even with an error or a running read', () => {
+    expect(stripEmptyLine(2, { ...clear, loadError: 'x', refreshing: true })).toBeNull()
   })
-  it('pending → Loading…; nothing → Nothing waits on you.; pills → null even with an error', () => {
-    expect(stripEmptyLine(0, true, 'x')).toEqual({ text: 'Loading…', error: false })
-    expect(stripEmptyLine(0, false, null)).toEqual({ text: 'Nothing waits on you.', error: false })
-    expect(stripEmptyLine(2, false, 'x')).toBeNull()
+  it('loadError → the error (red), and it wins over loading on purpose', () => {
+    expect(stripEmptyLine(0, { ...clear, loadError: 'Could not load cards.' })).toEqual({ text: 'Could not load cards.', error: true })
+    expect(stripEmptyLine(0, { ...clear, loading: true, loadError: 'Could not load cards.' })).toEqual({ text: 'Could not load cards.', error: true })
+  })
+  it('loading and no cards → Loading…', () => {
+    expect(stripEmptyLine(0, { ...clear, loading: true, refreshing: true })).toEqual({ text: 'Loading…', error: false })
+  })
+  it('refreshing and no cards → Checking GitHub…', () => {
+    expect(stripEmptyLine(0, { ...clear, refreshing: true })).toEqual({ text: 'Checking GitHub…', error: false })
+  })
+  it('syncError and no cards → Could not check everything on GitHub. (not an error tone)', () => {
+    expect(stripEmptyLine(0, { ...clear, syncError: 'Could not refresh from GitHub: 502' })).toEqual({ text: 'Could not check everything on GitHub.', error: false })
+  })
+  it('all clear and no cards → Nothing waits on you.', () => {
+    expect(stripEmptyLine(0, clear)).toEqual({ text: 'Nothing waits on you.', error: false })
   })
 })
