@@ -159,6 +159,7 @@ Side effects beyond the collection dir (config-mode run, same file `:1091-1152` 
 | `.nuxt`-adjacent registries | type registry + **`server/utils/crouton-query-registry.ts`** (lazy per-collection query lookup) |
 | **`crouton.layout.json`** (app root) | deterministic default layout (§6) — only when the app extends `@fyit/crouton-layout` (#2282) |
 | devtools | generation recorded for the DevTools Generators tab |
+| **`.crouton-generated.json`** (app root) | written right after the collection files, before the DB step; one entry per written file whose fingerprint changed (sha256, cli version, commit/dirty from a crouton checkout); `seed.json` never; committed; nothing reads it yet (#6035) |
 
 Real-world caveat: apps generated before #298/#709 (e.g. `apps/velo`, `fixtures/*`) lack `seed.json`-era artifacts at root (`crouton.layout.json`, query registry) — absence there is history, not a bug. `pocs/booking-demo` is a current-pipeline example with all of them.
 
@@ -191,7 +192,7 @@ Practical consequence: generation output is reproducible and diff-reviewable; th
 
 **Rollback** (`crouton rollback <layer> <collection> [--dry-run] [--keep-files] [--force]`) — verified `lib/rollback-collection.ts:252-300`, five steps:
 
-1. delete `layers/{layer}/collections/{plural}/` (skipped by `--keep-files`)
+1. delete `layers/{layer}/collections/{plural}/` (skipped by `--keep-files`); also drops the collection's keys from `.crouton-generated.json` (skipped with `--keep-files` / `--dry-run`, #6035)
 2. remove the schema export from `server/database/schema/index.ts`
 3. remove the `croutonCollections` entry + import from `app.config.ts`
 4. remove the collection from the layer root `nuxt.config.ts`

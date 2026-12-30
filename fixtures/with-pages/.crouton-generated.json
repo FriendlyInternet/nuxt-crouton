@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "files": {
+    "layers/main/collections/articles/README.md": {
+      "sha256": "89b871242eddfce4127d0846e6100ad16b3648abc8282e031abc3c28dea11bf4",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/articles/app/components/List.vue": {
+      "sha256": "4af3d82bbbbb09fd0e98f3348c0e104b10f357056ad288bad34423f570a143e7",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/articles/app/components/_Form.vue": {
+      "sha256": "1ffc14bac4ba238690207dabd9d5244302eda026dadb68ebd0498261107af50d",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/articles/app/composables/useMainArticles.ts": {
+      "sha256": "1bfb3d510b63d97571f22101ced70df326634568067d19cc17d123c7dca17cf6",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/articles/nuxt.config.ts": {
+      "sha256": "9aeeea5887b7eee263f631ac21c0e9cecec269fac30c05d5ab303a301e1b85e9",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/articles/server/api/teams/[id]/main-articles/[articleId].delete.ts": {
+      "sha256": "ebf5353f9d95f6c2b5f057f3bc3aae9c1d0d7ddb98ccd0dd3aaebc70bf71f6f1",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/articles/server/api/teams/[id]/main-articles/[articleId].patch.ts": {
+      "sha256": "86a7b6ddd3db1fe76ed62d8e2b545d4b328c7f117d232123b2a74f2c03038192",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/articles/server/api/teams/[id]/main-articles/index.get.ts": {
+      "sha256": "ccb9e6de6693acec019908ff303329f2118ce63936655fc2c283b1ae20c97362",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/articles/server/api/teams/[id]/main-articles/index.post.ts": {
+      "sha256": "f1e56314df9056b4b7a160304fe3cfe60e0219bb2f72cea16a91d823a7035d76",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/articles/server/database/queries.ts": {
+      "sha256": "cf9b7506d10fd9543fea2e87f3baaa12648d6bc82ca4a4ff1c29750d06ce81a0",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/articles/server/database/schema.ts": {
+      "sha256": "d40302a62e2c0fe63d5ed722cf709350e3a8a91383584b9ea8ccb21612fb5d31",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/articles/types.ts": {
+      "sha256": "48bf4c75f72669308a583cc5df32e8793791c3924af74283ecf7eaed678e5ac8",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/items/README.md": {
+      "sha256": "75a1209d0536fa4dda46c2da57fdee0e7b53786199ea351ee6c3ac21af906710",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/items/app/components/List.vue": {
+      "sha256": "84c13256c6d7ed2711133797e16c7f6bd63bd5892c2e3e14953c4018b9daf5be",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/items/app/components/_Form.vue": {
+      "sha256": "b8f85f98671b041d1762fdbf95bacf5cb9711a8804cda1db46e5ff3e85dd0b71",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/items/app/composables/useMainItems.ts": {
+      "sha256": "0e1b5969d207505e3d32eacbe4a6afffc912ebae33ac8feb537b08087e36e907",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/items/nuxt.config.ts": {
+      "sha256": "79d76f5aba8fee6c50f0ae74210bb05bab0fc636627c896c589f5b8548366da8",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/items/server/api/teams/[id]/main-items/[itemId].delete.ts": {
+      "sha256": "20a6397dd2db4b92bdf348d48c74bc9068e15ff3b3ffdcee6debd47939bc9b39",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/items/server/api/teams/[id]/main-items/[itemId].patch.ts": {
+      "sha256": "1f84d5bd2095073290aef1276c20e362096fa1049d62103abc1a6d18f7d53960",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/items/server/api/teams/[id]/main-items/index.get.ts": {
+      "sha256": "40f429a89b1ba8b78b6f61111738296394c03ee725139d66dcf370302b48a95f",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/items/server/api/teams/[id]/main-items/index.post.ts": {
+      "sha256": "152b9ff31bf3faf26be3fb19867e8ce41ba9643f27723d9eba15dc1879e2689b",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/items/server/database/queries.ts": {
+      "sha256": "1086039d2a706bded6dedd3e2154f3bb6ae11e608ce6f028e8c7a42a17beb466",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/items/server/database/schema.ts": {
+      "sha256": "c02284919ffded767667df697183fc089c2b9def2856543e81eaddb123eb0ed6",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    },
+    "layers/main/collections/items/types.ts": {
+      "sha256": "227cabf1c2f57859be5ca9a7740d0eebaa10ba57ff3458de93b593401c2be983",
+      "cli": "0.2.4",
+      "commit": "1cffbbf1ca316b343e2c423d8ca671e026cc31a1",
+      "dirty": true
+    }
+  }
+}

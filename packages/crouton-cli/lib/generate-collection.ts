@@ -28,6 +28,7 @@ import { pruneDanglingCollectionRefs } from './utils/prune-dangling-collections.
 import { getAllLayers, getAllCollectionsInLayer } from './utils/layer-discovery.ts'
 import { loadFields } from './utils/load-fields.ts'
 import { hierarchyFields } from './utils/system-fields.ts'
+import { saveGeneratedRecord, toRecordKey, generatorProvenance } from './utils/generated-record.ts'
 import { seedFixtureWarnings } from './utils/seed-fixture-drift.ts'
 import { validateConfig } from './utils/validate-config.ts'
 import { updateLayerRootConfig, setupLayerI18n } from './utils/layer-config.ts'
@@ -707,6 +708,14 @@ async function writeScaffoldFiles(files: GeneratedFile[], base: string, force: b
   }
   reportPreserved(preserved, base)
   warnAboutRewrittenEdits(dirtyBeforeWrite, base)
+  // Record what was written (#6035) — before the DB step, which can throw. seed.json is
+  // example content and never recorded (#6017); kept files are not in toWrite.
+  const appDir = process.cwd()
+  saveGeneratedRecord(
+    appDir,
+    toWrite.filter(f => path.basename(f.path) !== 'seed.json').map(f => ({ rel: toRecordKey(appDir, f.path), content: f.content })),
+    generatorProvenance()
+  )
   return toWrite.length
 }
 

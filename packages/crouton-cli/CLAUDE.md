@@ -306,7 +306,8 @@ crouton init my-site --site --poc --owner-email you@example.com
 **Removing a collection:** `crouton config` never deletes generated files. It does clean up *dangling* references (schema barrel, `app.config`, layer/root `extends`) to collection or layer folders that no longer exist (`lib/utils/prune-dangling-collections.ts`, exact matching). A collection that is still on disk but missing from `crouton.config` stays wired up and gets a warning; remove it with `crouton rollback <layer> <collection>`.
 
 Removes a generated collection — files, schema-index re-export, `app.config.ts`
-entry, and layer/root `extends`. Asks first via `confirmRollback` (shared with
+entry, and layer/root `extends`, and its entries in `.crouton-generated.json`
+(not with `--keep-files` / `--dry-run`, #6035). Asks first via `confirmRollback` (shared with
 `rollback-bulk`); `--force` skips; non-TTY (or a "no") stops with exit 1 in both
 `rollback` and `rollback-bulk` (bulk lib returns `'aborted'`, `bin/` exits); `--dry-run` never asks.
 Two things WS4 (#1445) got right:
@@ -796,6 +797,7 @@ layers/[layer]/collections/[collection]/
 # Also generated at app root (aggregated across all collections):
 server/utils/crouton-query-registry.ts   # Lazy-loaded query function registry
 crouton.layout.json                       # Deterministic default layout tree (#709) — seeded into layout_configs
+.crouton-generated.json                   # Committed per-file record (#6035): sha256 + cli version (+ commit/dirty from a crouton checkout) of every collection file this generator wrote; seed.json never; entries change only when a fingerprint changes; rollback removes a collection's keys. Module: lib/utils/generated-record.ts. Nothing reads it yet
 ```
 
 Generated POST / PATCH / DELETE endpoints call `crouton:activity` after a successful save (PATCH/DELETE pass the plain row read before it; `collection` is `<layerCamelCase><PascalCasePlural>`, the same key the browser tracker sends), so every new list records its changes on Activité; a hook failure never fails the save. Move / reorder do not record (#4766).
