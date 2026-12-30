@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, readFileSync } f
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GOLDEN_TASKS, getTask, hiddenNames, layoutBlocks, minWidthOf, parseStackNote, LAYOUT_TASKS, PAGE_EDIT, SMALL_CRUD_FILES } from './tasks.mjs'
+import { GOLDEN_TASKS, getTask, hiddenNames, layoutBlocks, minWidthOf, parseStackNote, siteDetail, LAYOUT_TASKS, PAGE_EDIT, SMALL_CRUD_FILES } from './tasks.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const FIXTURE = join(ROOT, 'fixtures/minimal')
@@ -294,7 +294,8 @@ test('page-edit: the real answer key has the marker on line 1 and three pages', 
 
 // covers: T1
 test('page-edit: the exact expected export passes; toolCalls null (no model) with correct pages passes', () => {
-  assert.deepEqual(pageEdit(goodExport()), { ok: true, reason: 'pages match the expected result' })
+  const r = pageEdit(goodExport())
+  assert.deepEqual({ ok: r.ok, reason: r.reason }, { ok: true, reason: 'pages match the expected result' })
   assert.equal(pageEdit({ ...goodExport(), toolCalls: null }).ok, true)
 })
 
@@ -427,7 +428,10 @@ function layoutExport(task, layout, { check = { warnings: [], notes: [] }, siteB
 const target = (task, exp) => exp.pages.find((p) => p.slug === targetSlug(task))
 const pane = (task, exp) => target(task, exp).blocks.find((b) => b.type === 'paneBlock')
 const runLayout = (task, exp) => getTask(task).check({ pagesPath: writeJson('layout', exp), expectedPath: layoutKeyPath(task) })
-const layoutPasses = (task, exp) => assert.deepEqual(runLayout(task, exp), { ok: true, reason: 'layout meets every need' })
+const layoutPasses = (task, exp) => {
+  const r = runLayout(task, exp)
+  assert.deepEqual({ ok: r.ok, reason: r.reason }, { ok: true, reason: 'layout meets every need' })
+}
 const layoutFails = (task, exp, reason) => {
   const r = runLayout(task, exp)
   assert.equal(r.ok, false, `${task}: expected FAIL "${reason}"`)
@@ -501,14 +505,15 @@ for (const task of LAYOUT_IDS) {
     target(task, two).blocks.push(structuredClone(pane(task, two)))
     layoutFails(task, two, `page ${slug}: 2 layouts, expected one`)
     const text = layoutExport(task, PASS[task]())
+    const seedText = layoutKey(task).pages.find((p) => p.layout).seedBlocks[1].text
     target(task, text).blocks[1].text = 'Something else.'
-    layoutFails(task, text, `page ${slug}: the text was changed`)
+    layoutFails(task, text, `page ${slug}, block 2: expected "${seedText.length > 60 ? `${seedText.slice(0, 57)}...` : seedText}", got "Something else."`)
     const after = layoutExport(task, PASS[task]())
     target(task, after).blocks.push({ type: 'paragraph', text: 'After the layout.' })
-    layoutFails(task, after, `page ${slug}: the text was changed`)
+    layoutFails(task, after, `page ${slug}: 1 extra block(s) besides the layout`)
     const before = layoutExport(task, PASS[task]())
     target(task, before).blocks.splice(2, 0, { type: 'paragraph', text: 'Before the layout.' })
-    layoutFails(task, before, `page ${slug}: the text was changed`)
+    layoutFails(task, before, `page ${slug}: 1 extra block(s) besides the layout`)
   })
 
   // covers: T1
@@ -689,4 +694,146 @@ test('hiddenNames, parseStackNote and minWidthOf', () => {
   assert.equal(minWidthOf(V('a', H('b', 'c')), w), 300)
   assert.equal(minWidthOf(nested(H('a', 'b')), w), 500)
   assert.equal(minWidthOf(lf('unknown'), w), 0)
+})
+
+// ── exact reasons and what each run built (#6027) ──
+/** The visitor export with the target page's blocks rebuilt from codes: h/p = seed heading/paragraph, L = the layout, X/Y = extra text. */
+function visitorWith(codes, { layout = PASS['layout-visitor']() } = {}) {
+  const exp = layoutExport('layout-visitor', layout)
+  const t = target('layout-visitor', exp)
+  const [h, p] = layoutKey('layout-visitor').pages.find((x) => x.layout).seedBlocks
+  const L = t.blocks.find((b) => b.type === 'paneBlock')
+  const map = { h, p, L, X: { type: 'paragraph', text: 'Extra text.' }, Y: { type: 'paragraph', text: 'Here visitors book a desk.' } }
+  t.blocks = codes.map((c) => structuredClone(map[c]))
+  return exp
+}
+const VISITOR_P = 'Here visitors book a room at one of our locations.'
+
+// covers: T1
+test('layout exact reasons (a): the right text with the one layout not last names its place', () => {
+  layoutFails('layout-visitor', visitorWith(['L', 'h', 'p']), 'page book-a-room: the layout is block 1 of 3; it must be the last block')
+  layoutFails('layout-visitor', visitorWith(['h', 'L', 'p']), 'page book-a-room: the layout is block 2 of 3; it must be the last block')
+})
+
+// covers: T1
+test('layout exact reasons (b): the seed text plus extra blocks counts the extra blocks', () => {
+  for (const codes of [['h', 'p', 'L', 'X'], ['L', 'h', 'p', 'X'], ['h', 'X', 'p', 'L'], ['h', 'p', 'X', 'L']]) {
+    layoutFails('layout-visitor', visitorWith(codes), 'page book-a-room: 1 extra block(s) besides the layout')
+  }
+  layoutFails('layout-visitor', visitorWith(['X', 'h', 'X', 'p', 'L']), 'page book-a-room: 2 extra block(s) besides the layout')
+})
+
+// covers: T1
+test('layout exact reasons (c): a reworded or deleted seed block names it, counting from 1', () => {
+  const reworded = `page book-a-room, block 2: expected "${VISITOR_P}", got "Here visitors book a desk."`
+  layoutFails('layout-visitor', visitorWith(['h', 'Y', 'L']), reworded)
+  layoutFails('layout-visitor', visitorWith(['L', 'h', 'Y']), reworded)
+  layoutFails('layout-visitor', visitorWith(['h', 'L']), `page book-a-room, block 2: expected "${VISITOR_P}", got "(none)"`)
+  layoutFails('layout-visitor', visitorWith(['p', 'L']), `page book-a-room, block 1: expected "heading(1) Book a room", got "${VISITOR_P}"`)
+})
+
+// covers: T1
+test('layout exact reasons (d): two layouts with one among the seed blocks keep the old reason; two after keep theirs', () => {
+  layoutFails('layout-visitor', visitorWith(['h', 'L', 'p', 'L']), 'page book-a-room: the text was changed')
+  layoutFails('layout-visitor', visitorWith(['h', 'p', 'L', 'L']), 'page book-a-room: 2 layouts, expected one')
+})
+
+// covers: T1
+test('layout and page-edit: ok is the same as before for every shape (only the wording changes)', () => {
+  const cases = [
+    [['h', 'p', 'L'], true], [['L', 'h', 'p'], false], [['h', 'L', 'p'], false], [['h', 'p', 'L', 'X'], false],
+    [['L', 'h', 'p', 'X'], false], [['h', 'X', 'p', 'L'], false], [['h', 'Y', 'L'], false], [['h', 'L'], false],
+    [['h', 'L', 'p', 'L'], false], [['h', 'p'], false],
+  ]
+  for (const [codes, ok] of cases) assert.equal(runLayout('layout-visitor', visitorWith(codes)).ok, ok, codes.join(','))
+  assert.equal(pageEdit(goodExport()).ok, true)
+})
+
+// covers: T1
+test('detail: a passing layout lists every page, the layout in words by block name, and the tool calls', () => {
+  const r = runLayout('layout-visitor', layoutExport('layout-visitor', PASS['layout-visitor']()))
+  assert.equal(r.ok, true)
+  assert.deepEqual(r.detail, [
+    `page book-a-room: heading "Book a room" · paragraph "${VISITOR_P.slice(0, 40)}" · layout — saved: yes`,
+    'page about: heading "About us" · paragraph "We rent out meeting rooms in three locat" — saved: yes',
+    'layout on book-a-room: side by side [ New booking | Map ]',
+    'page-tool calls: 6',
+  ])
+})
+
+// covers: T1
+test('detail: vertical splits, nesting, buttons, collapsed and breakpoints show only when set; warnings and notes copied', () => {
+  const layout = { root: V('bookings-create', nested(H('bookings-map', 'my-own-block'))), buttons: ['bookings-map'], collapsed: ['p1'], breakpoints: [{ minWidth: 0 }, { minWidth: 480 }] }
+  const exp = layoutExport('layout-visitor', layout, { check: { warnings: ['Map <b>x</b>'], notes: [NOTE_375] }, unsaved: true, toolCalls: null })
+  const r = runLayout('layout-visitor', exp)
+  assert.equal(r.ok, false)
+  assert.ok(r.detail.includes('layout on book-a-room: below each other [ New booking / side by side [ Map | my-own-block ] ] · buttons: bookings-map · collapsed: p1 · breakpoints at: 0, 480'), r.detail.join('\n'))
+  assert.ok(r.detail.includes('check warning: Map &lt;b&gt;x&lt;/b&gt;'))
+  assert.ok(r.detail.includes(`check note: ${NOTE_375}`))
+  assert.match(r.detail[0], /— saved: no$/)
+  assert.equal(r.detail.at(-1), 'page-tool calls: not recorded')
+  const plain = runLayout('layout-visitor', layoutExport('layout-visitor', PASS['layout-visitor']()))
+  assert.ok(!plain.detail.some((l) => /buttons:|collapsed:|breakpoints at:|check warning|check note/.test(l)))
+})
+
+// covers: T1
+test('detail: a block id is shown when the site has no name for it; an unknown node shows ?; extra pages say so', () => {
+  const exp = layoutExport('layout-visitor', { root: H('bookings-create', { type: 'weird' }) }, { siteBlocks: [] })
+  exp.pages.push({ slug: 'menu', title: 'Menu', extra: true })
+  const d = runLayout('layout-visitor', exp).detail
+  assert.ok(d.includes('layout on book-a-room: side by side [ bookings-create | ? ]'), d.join('\n'))
+  assert.ok(d.includes('page menu: extra page "Menu"'))
+})
+
+// covers: T1
+test('detail: at most 20 lines, a page line at most 400 characters (a 40-block page is cut), a layout line at most 600', () => {
+  const exp = layoutExport('layout-visitor', { root: H(...Array.from({ length: 80 }, () => 'bookings-create')) }, { check: { warnings: Array.from({ length: 30 }, (_, i) => `w${i}`), notes: [] } })
+  target('layout-visitor', exp).blocks.splice(2, 0, ...Array.from({ length: 40 }, (_, i) => ({ type: 'paragraph', text: `Block number ${i} with some words in it, quite long` })))
+  const d = runLayout('layout-visitor', exp).detail
+  assert.equal(d.length, 20)
+  assert.match(d.at(-1), /^… and \d+ more line\(s\)$/)
+  assert.ok(d[0].length <= 400, String(d[0].length))
+  assert.match(d[0], /… and \d+ more — saved: yes$/)
+  const lay = d.find((l) => l.startsWith('layout on '))
+  assert.ok(lay.length <= 600 && lay.endsWith('…'), String(lay.length))
+})
+
+// covers: T1
+test('detail: model text is collapsed and escaped, so </details>, <b> and :: stay inside one line', () => {
+  const exp = goodExport()
+  page(exp, 'news').blocks[1].text = '</details>\n\n<b>bold</b> & co'
+  page(exp, 'about').blocks[0].text = ':: warning\nline'
+  const d = pageEdit(exp).detail
+  const news = d.find((l) => l.startsWith('page news'))
+  assert.ok(news.includes('paragraph "&lt;/details&gt; &lt;b&gt;bold&lt;/b&gt; &amp; co"'), news)
+  assert.ok(d.find((l) => l.startsWith('page about')).includes('heading ":: warning line"'))
+  for (const l of d) assert.doesNotMatch(l, /[<>\n]/)
+})
+
+// covers: T1
+test('detail: an odd export gives no detail and the same verdict; a missing export gives no detail', () => {
+  assert.equal(siteDetail({ get pages() { throw new Error('odd') } }), undefined)
+  assert.equal(siteDetail(undefined), undefined)
+  assert.equal(siteDetail([1]), undefined)
+  const odd = layoutExport('layout-visitor', PASS['layout-visitor']())
+  odd.siteBlocks = SITE_BLOCKS.concat([null, { id: 5 }])
+  target('layout-visitor', odd).blocks.push(null)
+  const r = runLayout('layout-visitor', odd)
+  assert.equal(r.ok, false)
+  const nowhere = getTask('layout-visitor').check({ pagesPath: join(tmp, 'nope.json'), expectedPath: layoutKeyPath('layout-visitor') })
+  assert.equal('detail' in nowhere, false)
+  const err = runLayout('layout-visitor', { error: 'sign-in: x' })
+  assert.equal(err.reason, 'site export failed: sign-in: x')
+})
+
+// covers: T1
+test('detail: page-edit lists its three pages, and holds no need name and no marker', () => {
+  const d = pageEdit(goodExport()).detail
+  assert.deepEqual(d.map((l) => l.split(':')[0]), ['page about', 'page contact', 'page news', 'page-tool calls'])
+  for (const task of LAYOUT_IDS) {
+    const marker = readFileSync(layoutKeyPath(task), 'utf8').split('\n')[0]
+    const text = runLayout(task, layoutExport(task, PASS[task](), { check: { warnings: [], notes: [NOTE_375] } })).detail.join('\n')
+    assert.ok(!text.includes(marker), `${task}: marker in detail`)
+    for (const n of layoutKey(task).pages.find((p) => p.layout).needs) assert.ok(!text.includes(n.name), `${task}: need "${n.name}" in detail`)
+  }
 })

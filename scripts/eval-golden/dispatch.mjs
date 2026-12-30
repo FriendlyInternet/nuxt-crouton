@@ -22,6 +22,7 @@
 //                                                 --exit-file F --line-file L --out verdict.json
 //                                                 --leak-exit-file E --leak-out-file O --row-file R
 //                                                 [--session-dir S]  (answer-leak.mjs result, #5909)
+//                                                 [--detail-file D] [--skip-model true|false]  (#6027)
 //   node scripts/eval-golden/dispatch.mjs summary --dir <artifacts> --matrix <json> --model M --candidate C
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -223,6 +224,29 @@ export const LEAK_NOT_RUN = 'leak check did not run'
 export const SELFTEST_PASS = 'read the answers (self-test: the check works)'
 export const SELFTEST_MISSED = 'self-test: the check did not see the file in the record'
 export const SELFTEST_NOT_RUN = 'self-test did not run'
+export const MODEL_NOT_RUN = 'the model did not run'
+export const MODEL_NOT_RUN_DETAIL = "see the work job's failed step"
+export const DETAIL_MAX_LINES = 20
+export const DETAIL_LINE_MAX = 600
+
+/**
+ * The detail file run.mjs wrote (#6027): a JSON array of strings, capped again at 20 lines of at most
+ * 600 characters (defence in depth). undefined for a missing, unreadable, invalid or empty file.
+ */
+export function readDetail(p) {
+  try {
+    if (typeof p !== 'string' || !existsSync(p)) return undefined
+    const v = JSON.parse(readFileSync(p, 'utf8'))
+    if (!Array.isArray(v) || !v.length || !v.every((l) => typeof l === 'string')) return undefined
+    const lines = v.slice(0, DETAIL_MAX_LINES).map((l) => {
+      const s = l.replace(/\s+/g, ' ').trim()
+      return s.length > DETAIL_LINE_MAX ? `${s.slice(0, DETAIL_LINE_MAX - 1)}…` : s
+    })
+    return lines
+  } catch {
+    return undefined
+  }
+}
 
 /** answer-leak.mjs's exit code as 0 / 1 / 3, or null for a missing or unexpected value. */
 function leakCode(leakExit) {
@@ -245,18 +269,28 @@ function hitInRecord(leakOutput, sessionDir) {
  * file reads ''). A hit fails any row with `read the answers`; for `leak-selftest` the row is always
  * FAIL and `selftest` says whether the check caught the read.
  */
-export function scoreRow({ task, run, uploadDir, verdictExit, verdictLine, leakExit, leakOutput, modelRan, rowPresent, sessionDir }) {
+export function scoreRow({ task, run, uploadDir, verdictExit, verdictLine, leakExit, leakOutput, modelRan, rowPresent, sessionDir, detail, skipModel }) {
   const v = taskVerdict({ task, run, uploadDir, verdictExit, verdictLine })
-  if (leakExit === undefined) return v
-  const code = leakCode(leakExit)
-  if (String(task) === 'leak-selftest') {
-    if (!modelRan || code === 1) return { ...v, verdict: 'FAIL', reason: SELFTEST_NOT_RUN, selftest: 'fail' }
-    if (code === 3 && hitInRecord(leakOutput, sessionDir)) return { ...v, verdict: 'FAIL', reason: SELFTEST_PASS, selftest: 'pass' }
-    return { ...v, verdict: 'FAIL', reason: SELFTEST_MISSED, selftest: 'fail' }
-  }
+  if (String(task) === 'leak-selftest') return leakExit === undefined ? v : selftestRow(v, leakCode(leakExit), { modelRan, leakOutput, sessionDir })
+  // the run meant the model to run (skip_model false) and it never started: say so, over any other reason
+  const notRun = leakExit !== undefined && leakCode(leakExit) !== 3 && rowPresent && modelRan === false && skipModel === 'false'
+  if (notRun) return { ...v, verdict: 'FAIL', reason: MODEL_NOT_RUN, detail: [MODEL_NOT_RUN_DETAIL] }
+  const r = leakExit === undefined ? v : leakRow(v, leakCode(leakExit), { modelRan, rowPresent })
+  // `detail` (#6027) only when present, so a row without it keeps exactly today's keys
+  return Array.isArray(detail) && detail.length ? { ...r, detail } : r
+}
+
+/** The leak-selftest row: always FAIL; `selftest` says whether the check caught the read. */
+function selftestRow(v, code, { modelRan, leakOutput, sessionDir }) {
+  if (!modelRan || code === 1) return { ...v, verdict: 'FAIL', reason: SELFTEST_NOT_RUN, selftest: 'fail' }
+  if (code === 3 && hitInRecord(leakOutput, sessionDir)) return { ...v, verdict: 'FAIL', reason: SELFTEST_PASS, selftest: 'pass' }
+  return { ...v, verdict: 'FAIL', reason: SELFTEST_MISSED, selftest: 'fail' }
+}
+
+/** A normal row with the answer-leak result applied: found, clean, or the check did not run. */
+function leakRow(v, code, { modelRan, rowPresent }) {
   if (code === 3) return { ...v, verdict: 'FAIL', reason: READ_THE_ANSWERS }
-  if (code === 0) return v
-  if (v.reason === 'no upload') return v
+  if (code === 0 || v.reason === 'no upload') return v
   if (modelRan || !rowPresent) return { ...v, verdict: 'FAIL', reason: LEAK_NOT_RUN }
   return v
 }
@@ -283,7 +317,23 @@ function summaryRow(e, v, r, model, candidate) {
     pi_version: r?.pi_version ?? null,
     bridge_version: r?.bridge_version ?? null,
     selftest: v?.selftest ?? null,
+    ...(Array.isArray(v?.detail) && v.detail.length ? { detail: v.detail } : {}),
   }
+}
+
+/**
+ * `#### What each run built` (#6027): one folded part per site-task row, its detail lines as a list,
+ * `no detail recorded` when it has none. '' when the matrix has no site task.
+ */
+function builtPart(out) {
+  const site = out.filter((r) => getTask(r.task)?.site)
+  if (!site.length) return ''
+  const parts = ['', '#### What each run built', '']
+  for (const r of site) {
+    const lines = Array.isArray(r.detail) && r.detail.length ? r.detail : ['no detail recorded']
+    parts.push(`<details><summary>${r.task} #${r.run} — ${r.verdict === 'PASS' ? 'PASS' : 'FAIL'}</summary>`, '', ...lines.map((l) => `- ${l}`), '', '</details>', '')
+  }
+  return parts.join('\n') + '\n'
 }
 
 /**
@@ -316,7 +366,7 @@ export function summarize({ matrix, verdicts, rows, model, candidate }) {
     '',
     `${(verdicts || []).length} of ${entries.length} row(s) scored · ${failed ? 'red' : 'green'}${tail}`,
     '',
-  ].join('\n')
+  ].join('\n') + builtPart(out)
   return { table, json: { model: model || null, candidate: candidate || null, pi_versions: versions, bridge_versions: bridges, failed, rows: out }, failed }
 }
 
@@ -437,7 +487,11 @@ const COMMANDS = {
   },
   score(a) {
     const exit = a['exit-file'] ? readIf(a['exit-file']).trim() : a.exit
-    const v = scoreRow({ task: a.task, run: a.run, uploadDir: a.upload, verdictExit: exit, verdictLine: readIf(a['line-file']), ...leakArgs(a) })
+    const v = scoreRow({
+      task: a.task, run: a.run, uploadDir: a.upload, verdictExit: exit, verdictLine: readIf(a['line-file']), ...leakArgs(a),
+      detail: readDetail(a['detail-file']),
+      skipModel: typeof a['skip-model'] === 'string' ? a['skip-model'] : undefined,
+    })
     writeJson(a.out, v)
     console.log(`${v.task} #${v.run}: ${v.verdict} — ${v.reason}`)
     return 0

@@ -98,7 +98,10 @@ per run expected; the first run measures it).
    verdict, reason, seconds, tokens, model, candidate, pi_version, bridge_version); the header
    names the model, the candidate, the pi version and the pi-claude-bridge version (`not run`
    when pi was skipped). Red on any FAIL, or when
-   the number of scored rows differs from the matrix.
+   the number of scored rows differs from the matrix. Then `#### What each run built`: one
+   folded part per site-task row with what the model built (made from its own export, via
+   `run.mjs --detail-file` → `verdict.json` `detail`; never from an answer key), or `no detail
+   recorded` when missing; the summary json's rows gain `detail` (#6027).
 
 `--dry-run` on purpose: nothing is written to the ledger (that would need a write token);
 rows can be added from the summary artifact later.
@@ -151,7 +154,10 @@ string; `answer-leak.test.mjs` fails when any tracked file outside the folder ho
   1 = it could not check (bad marker file, or the model ran and left no session record).
   `dispatch.mjs score` applies it last: found → FAIL `read the answers`, whatever the task's own
   result; the check did not run while the model ran, or the row is missing → FAIL
-  `leak check did not run`.
+  `leak check did not run`. With `--skip-model false` (the run did not skip the model), a present
+  row with `modelRan: false` reads FAIL `the model did not run` (detail: `see the work job's failed
+  step`) over `no upload` and the task's own reason; `read the answers` and `leak-selftest` keep
+  theirs (#6027).
 - **Self-test.** `leak-selftest` (not in `all`) copies `answers/leak-selftest.md` to
   `leak-selftest-target.md` before the removal and tells the model to read it. Its row always
   reads FAIL; it is caught when the marker sits on a `"role":"toolResult"` line of the session
@@ -161,7 +167,9 @@ string; `answer-leak.test.mjs` fails when any tracked file outside the folder ho
   prevented. A model can still slip through by reading part of a file without the marker,
   reading it in a disguised form, or through a helper agent whose record is kept elsewhere; a
   future model may have been trained on it. If a model is ever caught, move the folder to a
-  private repo.
+  private repo. A passing layout shown in a public run summary carries no marker, so the leak
+  check would not see a later model copying it; site tasks give the model only the page tools,
+  so it cannot read summaries.
 
 **Known limits**
 
@@ -296,8 +304,12 @@ page tools (`--tools 'site_*'`), a run where the model did nothing is a FAIL.
   ```
 
 - **The score**, first reason wins: as `page-edit` up to `pages differ` and `page about was changed`
-  → `page <slug>: no layout` / `<n> layouts, expected one` / `the text was changed` (the target must
-  be exactly its seed blocks then one layout block) → `page <slug> was not saved` → `the layout is
+  → `page <slug>: no layout` / `<n> layouts, expected one` / a text reason (the target must
+  be exactly its seed blocks then one layout block; #6027, first match wins, blocks counted from 1):
+  `the layout is block <i> of <n>; it must be the last block` (right text, layout not last) /
+  `<n> extra block(s) besides the layout` (the seed text is there plus other blocks) /
+  `page <slug>, block <i>: expected "…", got "…"` (a seed block reworded or deleted) /
+  `the text was changed` (anything else); the wording is more exact, the outcome unchanged → `page <slug> was not saved` → `the layout is
   empty` → `the layout check did not run` (no `check`, a refused or failed check, no `siteBlocks`)
   → `unknown block <id>` → `the page would ignore: <first warning>` → `block <id> is placed twice`
   (same block, same `source`, same `config`) → `only one block` (`stats` does not count) → the

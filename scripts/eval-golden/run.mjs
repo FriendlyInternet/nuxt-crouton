@@ -24,8 +24,11 @@
 //   Every artifact path the task reads is required — a missing one is a FAIL (no root fallback).
 //
 //   --dry-run   run the check and print the verdict, but don't append to the ledger.
+//   --detail-file <path>  write what a site-task run built (the check's `detail`, a JSON array of
+//               lines) to <path>, before the verdict line; nothing is written without detail (#6027).
 //   --ledger    override the ledger path (passed through to append.mjs).
 import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getTask, GOLDEN_TASKS } from './tasks.mjs'
@@ -72,6 +75,11 @@ const ctx = {
 }
 
 const verdict = task.check(ctx)
+
+// The detail goes to its own file, never to stdout: the score job reads the LAST output line as the verdict.
+if (typeof args['detail-file'] === 'string' && Array.isArray(verdict.detail) && verdict.detail.length) {
+  try { writeFileSync(args['detail-file'], JSON.stringify(verdict.detail)) } catch { /* no detail, same verdict */ }
+}
 
 console.log(`golden-${task.id}: ${verdict.ok ? 'PASS' : 'FAIL'} — ${verdict.reason}`)
 
