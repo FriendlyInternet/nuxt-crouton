@@ -219,6 +219,7 @@ The table below is generated from the workflow files and the grouping in
 | [deploy-app.yml](../../.github/workflows/deploy-app.yml) | Deploy App (reusable, Cloudflare Workers) | `workflow_call` |
 | [deploy-apps.yml](../../.github/workflows/deploy-apps.yml) | Deploy Apps (Cloudflare Workers) | `push`, `pull_request`, `workflow_dispatch` |
 | [deploy-docs.yml](../../.github/workflows/deploy-docs.yml) | Deploy Docs | `push`, `pull_request`, `workflow_dispatch` |
+| [deploy-page-pictures.yml](../../.github/workflows/deploy-page-pictures.yml) | Deploy page-pictures Worker | `push`, `workflow_dispatch` |
 | [deploy-pocs.yml](../../.github/workflows/deploy-pocs.yml) | Deploy POCs (preview) | `push`, `pull_request`, `workflow_dispatch` |
 | [deploy-sandbox.yml](../../.github/workflows/deploy-sandbox.yml) | Deploy Sandbox (manual, Cloudflare Workers) | `workflow_dispatch` |
 | [deploy-themes-playground.yml](../../.github/workflows/deploy-themes-playground.yml) | Deploy Themes Playground | `push`, `pull_request`, `workflow_dispatch` |
@@ -240,7 +241,6 @@ The table below is generated from the workflow files and the grouping in
 | [job-watch.yml](../../.github/workflows/job-watch.yml) | Job watch | `workflow_run`, `schedule`, `workflow_dispatch` |
 | [loop-station-inventory.yml](../../.github/workflows/loop-station-inventory.yml) | loop-station-inventory | `push`, `workflow_dispatch` |
 | [loop-station-refresh.yml](../../.github/workflows/loop-station-refresh.yml) | Loop-station refresh | `push`, `workflow_dispatch` |
-| [page-shot-trial.yml](../../.github/workflows/page-shot-trial.yml) | Page picture trial (manual, issue 6012) | `workflow_dispatch` |
 | [pi-key-canary.yml](../../.github/workflows/pi-key-canary.yml) | Provider key canary | `workflow_dispatch` |
 | [pipeline-metrics.yml](../../.github/workflows/pipeline-metrics.yml) | Pipeline metrics (collect + roll up run history) | `workflow_dispatch` |
 | [pipeline-review.yml](../../.github/workflows/pipeline-review.yml) | Pipeline review (every 10 closed epics) | `workflow_dispatch` |
