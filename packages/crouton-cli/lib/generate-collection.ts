@@ -17,7 +17,7 @@ import { addToNuxtConfigExtends, addRuntimeConfig } from './utils/update-nuxt-co
 import { resolveExtendedPackages } from './utils/extended-packages.ts'
 import { addNamedSchemaExport, getSchemaPath } from './utils/update-schema-index.ts'
 import { validateRefTargets } from './utils/validate-ref-targets.ts'
-import { findHalfNewConflicts, findFieldDrift, formatFieldDriftError, gitDirtyPaths } from './utils/regenerate-guard.ts'
+import { findHalfNewConflicts, findDroppedExportConflicts, findFieldDrift, formatFieldDriftError, gitDirtyPaths } from './utils/regenerate-guard.ts'
 import { schemaDefaultLiteral } from './utils/field-default.ts'
 import { assertNoOwnedCollections, ownedRefTargets, ownedRefTargetNames, type OwnedRefTarget } from './utils/owned-collections.ts'
 import { resolveRefCollectionKey } from './utils/ref-collection.ts'
@@ -28,7 +28,8 @@ import { pruneDanglingCollectionRefs } from './utils/prune-dangling-collections.
 import { getAllLayers, getAllCollectionsInLayer } from './utils/layer-discovery.ts'
 import { loadFields } from './utils/load-fields.ts'
 import { hierarchyFields } from './utils/system-fields.ts'
-import { saveGeneratedRecord, toRecordKey, generatorProvenance } from './utils/generated-record.ts'
+import { saveGeneratedRecord, toRecordKey, generatorProvenance, readRecord, planScaffoldWrites, RECORD_FILE } from './utils/generated-record.ts'
+import type { GeneratedRecord, ScaffoldPlan } from './utils/generated-record.ts'
 import { seedFixtureWarnings } from './utils/seed-fixture-drift.ts'
 import { validateConfig } from './utils/validate-config.ts'
 import { updateLayerRootConfig, setupLayerI18n } from './utils/layer-config.ts'
@@ -135,6 +136,12 @@ interface WriteScaffoldOptions {
   seed?: boolean
   seedCount?: number
   tests?: boolean
+  /**
+   * The app's generation record, read once per `crouton config` run (#6046): existing
+   * files nobody edited since they were generated are updated, edited ones kept.
+   * null → keep every existing file (crouton generate, --force, no/unreadable record).
+   */
+  updateFrom: GeneratedRecord | null
 }
 
 interface RunConfigOptions {
@@ -667,9 +674,11 @@ function assertNoHierarchyNameClash(fields: { name: string }[], hierarchy: Hiera
 
 // Refuse a regeneration (without --force) that would write a new file importing
 // something a kept file on disk doesn't export — a half-new set won't build (#4439).
-function assertNoHalfNewSet(files: GeneratedFile[], ctx: { base: string; layer: string; collection: string; force: boolean }): void {
+// "Written" = the plan's toWrite: missing files, plus files updated from the record (#6046).
+function assertNoHalfNewSet(files: GeneratedFile[], plan: ScaffoldPlan<GeneratedFile>, ctx: { base: string; layer: string; collection: string; force: boolean }): void {
   if (ctx.force) return
-  const conflicts = findHalfNewConflicts(files, existsSync, p => readFileSync(p, 'utf8'))
+  const toWritePaths = new Set(plan.toWrite.map(f => f.path))
+  const conflicts = findHalfNewConflicts(files, existsSync, p => readFileSync(p, 'utf8'), p => toWritePaths.has(p))
   if (conflicts.length === 0) return
   const lines = conflicts.map(c =>
     `  - ${path.relative(ctx.base, c.newFile)} needs ${c.missing.join(', ')} from ${path.relative(ctx.base, c.keptFile)}`
@@ -679,6 +688,38 @@ function assertNoHalfNewSet(files: GeneratedFile[], ctx: { base: string; layer: 
     + `${lines.join('\n')}\n`
     + 'The kept file was generated before this change. Re-run with --force to regenerate the whole collection (#4439).'
   )
+}
+
+// Refuse an update (#6046) that would rewrite a file so it no longer exports a name a
+// KEPT file imports — kept = edited, without a record entry, or recorded under this
+// collection but no longer generated (e.g. reorder.patch.ts after `sortable` is dropped).
+function assertNoDroppedExports(files: GeneratedFile[], plan: ScaffoldPlan<GeneratedFile>, updateFrom: GeneratedRecord | null, ctx: { base: string; layer: string; collection: string }): void {
+  if (!updateFrom || plan.updated.length === 0) return
+  const conflicts = findDroppedExportConflicts(
+    keptFilesForGuard(files, plan, updateFrom, ctx.base).map(p => ({ path: p, content: readFileSync(p, 'utf8') })),
+    files.filter(f => plan.updated.includes(f.path))
+  )
+  if (conflicts.length === 0) return
+  const lines = conflicts.map(c =>
+    `  - ${path.relative(ctx.base, c.keptFile)} needs ${c.missing.join(', ')} from ${path.relative(ctx.base, c.updatedFile)}, which the update no longer exports`
+  )
+  throw new Error(
+    `Updating ${ctx.layer}/${ctx.collection} would break a kept file:\n`
+    + `${lines.join('\n')}\n`
+    + 'The kept file was edited or is no longer generated. Re-run with --force to regenerate the whole collection, or fix the kept file first (#6046).'
+  )
+}
+
+// Kept edited/unrecorded files, plus recorded files under the collection that this run no longer generates.
+function keptFilesForGuard(files: GeneratedFile[], plan: ScaffoldPlan<GeneratedFile>, record: GeneratedRecord, base: string): string[] {
+  const appDir = process.cwd()
+  const prefix = `${toRecordKey(appDir, base)}/`
+  const generated = new Set(files.map(f => f.path))
+  const stale = Object.keys(record.files)
+    .filter(k => k.startsWith(prefix))
+    .map(k => path.resolve(appDir, k))
+    .filter(p => !generated.has(p) && existsSync(p))
+  return [...plan.keptEdited, ...plan.keptNoRecord, ...stale]
 }
 
 // Field-name drift between the schema and a collection's kept files (#5172), or null.
@@ -694,19 +735,22 @@ function assertNoFieldDrift(layer: string, collection: string, fields: Field[], 
   if (drift) throw new Error(formatFieldDriftError([drift]))
 }
 
-// The #1260 write loop: keep existing files unless --force; under --force list changed
+// The write loop, driven by the plan (#1260, #6046): write missing + updated files (all
+// under --force), report updated/kept/preserved files; under --force list changed
 // existing files as `↻ rewrote` and warn about overwritten uncommitted edits (#5172).
 // Returns how many files were written.
-async function writeScaffoldFiles(files: GeneratedFile[], base: string, force: boolean): Promise<number> {
+async function writeScaffoldFiles(plan: ScaffoldPlan<GeneratedFile>, files: GeneratedFile[], base: string, force: boolean): Promise<number> {
   const rewritten = new Set(force ? changedExistingFiles(files) : [])
   const dirtyBeforeWrite = uncommittedAmong([...rewritten])
-  const toWrite = force ? files : files.filter(f => !existsSync(f.path))
-  const preserved = files.filter(f => !toWrite.includes(f)).map(f => f.path)
+  const { toWrite } = plan
+  const updated = new Set(plan.updated)
   for (const file of toWrite) {
     await fsp.writeFile(file.path, file.content, 'utf8')
-    console.log(`  ${rewritten.has(file.path) ? '↻ rewrote' : '✓'} ${path.relative(base, file.path)}`)
+    const mark = updated.has(file.path) ? '↻ updated' : rewritten.has(file.path) ? '↻ rewrote' : '✓'
+    console.log(`  ${mark} ${path.relative(base, file.path)}`)
   }
-  reportPreserved(preserved, base)
+  reportUpdateOutcome(plan, base)
+  reportPreserved(plan.preserved, base)
   warnAboutRewrittenEdits(dirtyBeforeWrite, base)
   // Record what was written (#6035) — before the DB step, which can throw. seed.json is
   // example content and never recorded (#6017); kept files are not in toWrite.
@@ -736,6 +780,22 @@ function recordScaffoldHistory(collection: string, fields: Field[], layer: strin
 
 function changedExistingFiles(files: GeneratedFile[]): string[] {
   return files.filter(f => existsSync(f.path) && readFileSync(f.path, 'utf8') !== f.content).map(f => f.path)
+}
+
+// The #6046 summary: how many untouched files were updated, which edited/unrecorded ones were kept.
+function reportUpdateOutcome(plan: ScaffoldPlan<GeneratedFile>, base: string): void {
+  if (plan.updated.length > 0) console.log(`  updated ${plan.updated.length} file(s) nobody edited since they were generated`)
+  reportList(plan.keptEdited, `kept ${plan.keptEdited.length} file(s) you edited:`, base)
+  reportList(plan.keptNoRecord, `kept ${plan.keptNoRecord.length} file(s) without a record:`, base)
+  if (plan.updated.length > 0 && plan.keptEdited.length + plan.keptNoRecord.length > 0) {
+    console.log(`  kept files are yours: run the app's typecheck after an update`)
+  }
+}
+
+function reportList(paths: string[], heading: string, base: string): void {
+  if (paths.length === 0) return
+  console.log(`  ${heading}`)
+  for (const p of paths) console.log(`     · ${path.relative(base, p)}`)
 }
 
 function reportPreserved(preserved: string[], base: string): void {
@@ -1482,7 +1542,7 @@ async function registerCollectionInAppConfig(params: {
   }
 }
 
-async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb, force = false, noTranslations = false, config = null, collectionConfig = null, hierarchy: hierarchyFlag = false, seed = false, seedCount = 25, tests = false }: WriteScaffoldOptions): Promise<MigrationOutcome | null> {
+async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb, force = false, noTranslations = false, config = null, collectionConfig = null, hierarchy: hierarchyFlag = false, seed = false, seedCount = 25, tests = false, updateFrom }: WriteScaffoldOptions): Promise<MigrationOutcome | null> {
   // REFUSE an unresolvable relation BEFORE anything is written or installed (#1957). The queries
   // generator would otherwise fall through its `// or unknown — fall back to existing behavior`
   // branch and emit an import to a collection that does not exist, turning a local, obvious
@@ -1562,9 +1622,15 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
   // One exception (#4439): if a NEW file imports something a KEPT file on disk doesn't
   // export (e.g. the collection just became sortable), stop before writing anything —
   // a half-new set would not build. A plainly deleted file still comes back as before.
-  assertNoHalfNewSet(files, { base, layer, collection, force })
+  // Since #6046 a plain `crouton config` with a readable record also UPDATES existing
+  // files nobody edited (their content still matches the record's sha256) and keeps
+  // edited ones; the plan says which. A second guard stops an update that would drop
+  // an export a kept file imports. Both guards run per collection.
+  const plan = planScaffoldWrites(files, { force, updateFrom, appDir: process.cwd(), exists: existsSync, read: p => readFileSync(p, 'utf8') })
+  assertNoHalfNewSet(files, plan, { base, layer, collection, force })
+  assertNoDroppedExports(files, plan, updateFrom, { base, layer, collection })
 
-  const written = await writeScaffoldFiles(files, base, force)
+  const written = await writeScaffoldFiles(plan, files, base, force)
 
   // Note: team-auth utility is provided by @fyit/crouton-auth (bundled via crouton-core)
   // No need to generate it per-layer
@@ -1969,6 +2035,19 @@ async function preloadConfigFields(
   return loaded
 }
 
+// The record a plain config run updates from (#6046): only without --force/--dryRun and
+// only when readable. Unreadable → one warning, every existing file kept.
+function recordToUpdateFrom(config: Record<string, any>): GeneratedRecord | null {
+  if (config.flags?.force || config.flags?.dryRun) return null
+  const { record, exists, warning } = readRecord(process.cwd())
+  if (warning) {
+    const reason = warning.replace(`${RECORD_FILE} unreadable (`, '').replace(/\), writing a fresh record$/, '')
+    console.warn(`  ⚠ ${RECORD_FILE} unreadable (${reason}) — keeping every existing file`)
+    return null
+  }
+  return exists ? record : null
+}
+
 // Generate one collection entry from the enhanced config format. Returns the
 // entry to track for the batch db:generate, or null when the collection has no
 // fields file.
@@ -1980,6 +2059,8 @@ async function generateConfigEntry(params: {
   typeMapping: any
   /** Fields already loaded by the pre-pass (#5172); loaded here when absent. */
   fields?: Field[]
+  /** The app's record when this run may update untouched files (#6046), else null. */
+  updateFrom: GeneratedRecord | null
 }): Promise<{ name: string; layer: string; fields: Field[] } | null> {
   const { layer, collectionName, collectionConfig, config, typeMapping } = params
 
@@ -2020,7 +2101,8 @@ async function generateConfigEntry(params: {
     collectionConfig: collectionConfig, // Pass individual collection config for hierarchy detection
     seed: !!collectionSeed,
     seedCount: collectionSeed?.count || config?.seed?.defaultCount || 25,
-    tests: config.flags?.tests === true || collectionConfig?.tests === true
+    tests: config.flags?.tests === true || collectionConfig?.tests === true,
+    updateFrom: params.updateFrom
   })
 
   return { name: collectionName, layer, fields }
@@ -2044,6 +2126,9 @@ async function runEnhancedConfigFormat(config: Record<string, any>, typeMapping:
 
   // Field-drift stop before anything is touched (#5172) — also loads each schema once.
   const preloaded = await preloadConfigFields(config, collectionConfigMap, typeMapping)
+
+  // Read the generation record once (#6046) — each collection's keys sit under its own prefix.
+  const updateFrom = recordToUpdateFrom(config)
 
   // Drop references to collection folders that were deleted (#226) — the stale
   // barrel would otherwise crash the migration step below.
@@ -2071,7 +2156,8 @@ async function runEnhancedConfigFormat(config: Record<string, any>, typeMapping:
       collectionConfig: collectionConfigMap[collectionName],
       config,
       typeMapping,
-      fields: preloaded.get(`${layer}/${collectionName}`)
+      fields: preloaded.get(`${layer}/${collectionName}`),
+      updateFrom
     })
     if (generated) {
       allCollections.push(generated)
@@ -2205,7 +2291,8 @@ export async function runGenerate(options: RunGenerateOptions = {}): Promise<voi
   await pruneDanglingCollectionRefs({ dryRun: args.dryRun })
 
   // Proceed with generation
-  const migration = await writeScaffold({ ...args, fields })
+  // crouton generate never updates existing files: it lacks the app's collection config (access, hierarchy) — #6046
+  const migration = await writeScaffold({ ...args, fields, updateFrom: null })
 
   // Generate the type + query registries for type-safe CRUD composables
   if (!args.dryRun) {

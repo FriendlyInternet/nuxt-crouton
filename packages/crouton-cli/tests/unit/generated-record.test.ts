@@ -15,6 +15,7 @@ import {
   generatorProvenance,
   saveGeneratedRecord,
   emptyRecord,
+  planScaffoldWrites,
 } from '../../lib/utils/generated-record.ts'
 
 // #6035 — the per-file record module.
@@ -119,10 +120,88 @@ describe('saveGeneratedRecord', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/could not write \.crouton-generated\.json: /))
   })
 
+  // covers: T2
+  it('unreadable record and zero writes → no warning, record left as is (#6046)', () => {
+    writeFileSync(join(dir, RECORD_FILE), 'garbage')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    saveGeneratedRecord(dir, [], { cli: '1' })
+    expect(warn).not.toHaveBeenCalled()
+    expect(readFileSync(join(dir, RECORD_FILE), 'utf8')).toBe('garbage')
+  })
+
   it('no writes and no record → no file', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     saveGeneratedRecord(dir, [], { cli: '1' })
     expect(existsSync(join(dir, RECORD_FILE))).toBe(false)
+  })
+})
+
+// covers: T2
+describe('planScaffoldWrites (#6046)', () => {
+  const APP = '/app'
+  const abs = (rel: string) => `${APP}/${rel}`
+  const SEED = 'layers/main/collections/pins/seed.json'
+  const ORIG = 'generated v1'
+  const NEW = 'generated v2'
+  // A record that says A and B were generated as ORIG.
+  const record = () => ({ version: 1 as const, files: { [A]: { sha256: sha256(ORIG), cli: '1' }, [B]: { sha256: sha256(ORIG), cli: '1' } } })
+  const plan = (disk: Record<string, string>, files: { path: string; content: string }[], opts: { force?: boolean; updateFrom?: ReturnType<typeof record> | null } = {}) =>
+    planScaffoldWrites(files, {
+      force: opts.force ?? false,
+      updateFrom: opts.updateFrom === undefined ? record() : opts.updateFrom,
+      appDir: APP,
+      exists: p => p in disk,
+      read: p => disk[p]!,
+    })
+
+  it('--force writes every file', () => {
+    const files = [{ path: abs(A), content: NEW }, { path: abs(B), content: NEW }]
+    const r = plan({ [abs(A)]: 'edited', [abs(B)]: ORIG }, files, { force: true })
+    expect(r.toWrite).toEqual(files)
+    expect(r.updated).toEqual([])
+  })
+
+  it('missing file → written, not listed', () => {
+    const r = plan({}, [{ path: abs(A), content: NEW }])
+    expect(r.toWrite.map(f => f.path)).toEqual([abs(A)])
+    expect([...r.updated, ...r.keptEdited, ...r.keptNoRecord, ...r.preserved]).toEqual([])
+  })
+
+  it('no record → every existing file preserved, even one equal to today\'s output', () => {
+    const r = plan({ [abs(A)]: NEW, [abs(B)]: ORIG }, [{ path: abs(A), content: NEW }, { path: abs(B), content: NEW }], { updateFrom: null })
+    expect(r.toWrite).toEqual([])
+    expect(r.preserved).toEqual([abs(A), abs(B)])
+  })
+
+  it('with a record: content equal to today\'s output → skipped, not listed', () => {
+    const r = plan({ [abs(A)]: NEW }, [{ path: abs(A), content: NEW }])
+    expect(r).toEqual({ toWrite: [], updated: [], keptEdited: [], keptNoRecord: [], preserved: [] })
+  })
+
+  it('untouched since generated (sha matches) → updated and written', () => {
+    const r = plan({ [abs(A)]: ORIG }, [{ path: abs(A), content: NEW }])
+    expect(r.updated).toEqual([abs(A)])
+    expect(r.toWrite.map(f => f.path)).toEqual([abs(A)])
+  })
+
+  it('edited (sha differs) → kept as edited, not written', () => {
+    const r = plan({ [abs(A)]: `${ORIG}!` }, [{ path: abs(A), content: NEW }])
+    expect(r.keptEdited).toEqual([abs(A)])
+    expect(r.toWrite).toEqual([])
+  })
+
+  it('no entry → kept without a record', () => {
+    const C = 'layers/main/collections/pins/other.ts'
+    const r = plan({ [abs(C)]: ORIG }, [{ path: abs(C), content: NEW }])
+    expect(r.keptNoRecord).toEqual([abs(C)])
+    expect(r.toWrite).toEqual([])
+  })
+
+  it('an existing seed.json is never updated, even with a matching entry', () => {
+    const upd = { version: 1 as const, files: { [SEED]: { sha256: sha256(ORIG), cli: '1' } } }
+    const r = plan({ [abs(SEED)]: ORIG }, [{ path: abs(SEED), content: NEW }], { updateFrom: upd })
+    expect(r).toEqual({ toWrite: [], updated: [], keptEdited: [], keptNoRecord: [], preserved: [] })
   })
 })
 

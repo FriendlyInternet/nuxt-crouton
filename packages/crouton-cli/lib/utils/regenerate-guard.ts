@@ -12,6 +12,12 @@
 // file's on-disk text does not export the name. Everything else (imports from
 // packages, from files outside the set, from files also being newly written)
 // is left alone, so a plainly missing file is still re-created as before.
+//
+// Since #6046 a plain `crouton config` also UPDATES existing files nobody edited.
+// `willWrite` tells findHalfNewConflicts which files this run writes (missing or
+// updated), so an updated importer is checked and an updated target counts as
+// consistent. findDroppedExportConflicts covers the other direction: a KEPT file
+// (edited, or no longer generated) that imports a name an UPDATED file drops.
 
 import path from 'node:path'
 
@@ -78,14 +84,14 @@ function addMissing(into: Map<string, Set<string>>, keptPath: string, names: str
 function conflictsForNewFile(
   file: FileEntry,
   byPath: Map<string, FileEntry>,
-  exists: (p: string) => boolean,
+  willWrite: (p: string) => boolean,
   readFile: (p: string) => string
 ): HalfNewConflict[] {
   const missingByTarget = new Map<string, Set<string>>()
   for (const { spec, names } of relativeNamedImports(file.content)) {
     const target = resolveInSet(file.path, spec, byPath)
-    // Outside the generated set, or also newly written (consistent by construction).
-    if (!target || !exists(target.path)) continue
+    // Outside the generated set, or also written by this run (consistent by construction).
+    if (!target || willWrite(target.path)) continue
     addMissing(missingByTarget, target.path, names, readFile(target.path))
   }
   return [...missingByTarget]
@@ -96,12 +102,45 @@ function conflictsForNewFile(
 export function findHalfNewConflicts(
   files: FileEntry[],
   exists: (p: string) => boolean,
-  readFile: (p: string) => string
+  readFile: (p: string) => string,
+  /** Which files this run writes; default: the missing ones (#6046). */
+  willWrite: (p: string) => boolean = p => !exists(p)
 ): HalfNewConflict[] {
   const byPath = new Map(files.map(f => [path.resolve(f.path), f]))
   return files
-    .filter(file => !exists(file.path)) // only newly written files can be half-new
-    .flatMap(file => conflictsForNewFile(file, byPath, exists, readFile))
+    .filter(file => willWrite(file.path)) // only written files can be half-new
+    .flatMap(file => conflictsForNewFile(file, byPath, willWrite, readFile))
+}
+
+export interface DroppedExportConflict {
+  /** Absolute path of the kept file (edited, or no longer generated). */
+  keptFile: string
+  /** Absolute path of the file the update rewrites. */
+  updatedFile: string
+  /** Names the kept file imports that the updated content no longer exports. */
+  missing: string[]
+}
+
+/**
+ * Kept files (`content` = on disk) importing a name an updated file (`content` = new
+ * output) no longer exports (#6046). Imports from packages or from files that are not
+ * being updated are ignored.
+ */
+export function findDroppedExportConflicts(kept: FileEntry[], updated: FileEntry[]): DroppedExportConflict[] {
+  const byPath = new Map(updated.map(f => [path.resolve(f.path), f]))
+  return kept.flatMap(file => droppedForKeptFile(file, byPath))
+}
+
+/** Conflicts for ONE kept file: imported names an updated target no longer exports. */
+function droppedForKeptFile(file: FileEntry, byPath: Map<string, FileEntry>): DroppedExportConflict[] {
+  const missingByTarget = new Map<string, Set<string>>()
+  for (const { spec, names } of relativeNamedImports(file.content)) {
+    const target = resolveInSet(file.path, spec, byPath)
+    if (target) addMissing(missingByTarget, target.path, names, target.content)
+  }
+  return [...missingByTarget]
+    .filter(([, missing]) => missing.size > 0)
+    .map(([updatedFile, missing]) => ({ keptFile: file.path, updatedFile, missing: [...missing] }))
 }
 
 // ── Field-drift guard (#5172) ────────────────────────────────────────────────

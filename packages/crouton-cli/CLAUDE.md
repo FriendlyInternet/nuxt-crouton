@@ -440,6 +440,27 @@ machine-owned files (the schema index, type/query registries, `app.config.ts` en
 rewritten every run regardless. Guarded by the write loop in `writeScaffold`
 (`lib/generate-collection.ts`).
 
+**A plain `crouton config` updates untouched files (#6046).** Without `--force`/`--dryRun`,
+`runEnhancedConfigFormat` reads `.crouton-generated.json` once and passes it to `writeScaffold` as
+`updateFrom` (a required `WriteScaffoldOptions` key). `planScaffoldWrites`
+(`lib/utils/generated-record.ts`) decides per file, in this order: `--force` → write; missing → write;
+`updateFrom === null` → `preserved` (old `⏭ preserved` output); existing `seed.json` → skip; on disk
+equal to today's output → skip, not listed; record entry with `sha256(disk) === entry.sha256` →
+`↻ updated`; entry with another hash → `kept N file(s) you edited:`; no entry → `kept N file(s)
+without a record:`. Only `sha256` decides. `runGenerate` (`crouton generate`, so also the MCP
+`generate_collection` tool) passes `updateFrom: null`: it lacks the app's collection config (access,
+hierarchy), so it never updates. A missing record → `null`; an unreadable one → one warning
+(`⚠ … unreadable (…) — keeping every existing file`) and `null`; `saveGeneratedRecord` warns about
+an unreadable record only when the run writes. Updated + kept files together print `kept files
+are yours: run the app's typecheck after an update`. Two import guards run per collection before
+any of its writes (so an earlier collection may already be updated when a later one stops): the
+#4439 half-new guard now treats every file in the plan's `toWrite` as written (`willWrite` on
+`findHalfNewConflicts`), and `findDroppedExportConflicts` stops when an updated file would no
+longer export a name a kept file imports — kept = edited, without an entry, or recorded under the
+collection's folder but no longer generated (e.g. `reorder.patch.ts` after `sortable` is dropped).
+The generated headers/README still say "regeneration requires --force" — rewording them is a
+follow-up (it regenerates every fixture).
+
 **seed.json is content (#6017).** An existing `seed.json` is never rewritten, with or without
 `--force`; the run prints `kept example content: <path> (delete it to get fresh sample rows)` and
 warns (exit 0) on a row key that is not a schema field/`translations`/auto/hierarchy column, and on a
@@ -459,7 +480,8 @@ detected.
 
 Contract tests: `tests/integration/regenerate-preserve.test.ts`,
 `tests/integration/regenerate-half-new.test.ts`, `tests/integration/regenerate-field-drift-config.test.ts`,
-`tests/unit/utils/regenerate-guard.test.ts`.
+`tests/integration/regenerate-update-untouched.test.ts` (#6046), `tests/unit/utils/regenerate-guard.test.ts`,
+`tests/unit/generated-record.test.ts`.
 
 ## Key Files
 
@@ -797,7 +819,7 @@ layers/[layer]/collections/[collection]/
 # Also generated at app root (aggregated across all collections):
 server/utils/crouton-query-registry.ts   # Lazy-loaded query function registry
 crouton.layout.json                       # Deterministic default layout tree (#709) — seeded into layout_configs
-.crouton-generated.json                   # Committed per-file record (#6035): sha256 + cli version (+ commit/dirty from a crouton checkout) of every collection file this generator wrote; seed.json never; entries change only when a fingerprint changes; rollback removes a collection's keys. Module: lib/utils/generated-record.ts. Nothing reads it yet
+.crouton-generated.json                   # Committed per-file record (#6035): sha256 + cli version (+ commit/dirty from a crouton checkout) of every collection file this generator wrote; seed.json never; entries change only when a fingerprint changes; rollback removes a collection's keys. Module: lib/utils/generated-record.ts. Read by a plain `crouton config` to tell untouched files from edited ones (#6046)
 ```
 
 Generated POST / PATCH / DELETE endpoints call `crouton:activity` after a successful save (PATCH/DELETE pass the plain row read before it; `collection` is `<layerCamelCase><PascalCasePlural>`, the same key the browser tracker sends), so every new list records its changes on Activité; a hook failure never fails the save. Move / reorder do not record (#4766).
