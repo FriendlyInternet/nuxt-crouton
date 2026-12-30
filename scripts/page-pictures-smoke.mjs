@@ -9,6 +9,7 @@
  *
  * Never prints a cookie value, the password or a picture; both secrets are masked (`::add-mask::`).
  * The pictures are not saved. Imports only node:* and relative files.
+ * Starts wrangler in its own process group and stops the whole group, so the script ends by itself (#6049).
  */
 import { spawn as nodeSpawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
@@ -62,6 +63,12 @@ export function checkPictures(pictures) {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
+/** Stop a detached child and everything it started (its process group). No pid → nothing; already gone (ESRCH) → fine. */
+export function stopTree(child) {
+  if (!child?.pid) return
+  try { process.kill(-child.pid, 'SIGTERM') } catch (e) { if (e?.code !== 'ESRCH') throw e }
+}
+
 /** Run the smoke. Every collaborator is injected. Returns the exit code. */
 export async function runSmoke({ spawn = nodeSpawn, fetch = globalThis.fetch, env = process.env, log = console.log, now = Date.now, wait = sleep } = {}) {
   const missing = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', 'REVIEW_SEED_SECRET'].find(k => !env[k])
@@ -84,7 +91,7 @@ export async function runSmoke({ spawn = nodeSpawn, fetch = globalThis.fetch, en
   const { email, password } = reviewAccount('velo', env.REVIEW_SEED_SECRET)
   mask(password)
 
-  const child = spawn('npx', ['--yes', 'wrangler@4', 'dev', '--port', '8787'], { cwd: 'workers/page-pictures', env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn('npx', ['--yes', 'wrangler@4', 'dev', '--port', '8787'], { cwd: 'workers/page-pictures', env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
   child.stdout?.on('data', keep)
   child.stderr?.on('data', keep)
   let jar = new Map()
@@ -138,7 +145,7 @@ export async function runSmoke({ spawn = nodeSpawn, fetch = globalThis.fetch, en
         method: 'POST', headers: { origin: SITE, cookie: cookieHeader(jar), 'content-type': 'application/json' }, body: '{}'
       }).catch(() => null)
     }
-    child.kill?.()
+    stopTree(child)
   }
 }
 
