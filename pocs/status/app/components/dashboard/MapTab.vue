@@ -136,7 +136,7 @@ watch(() => props.inbox, (after, before) => {
         <p class="text-xs text-muted">{{ counts }}</p>
         <USwitch v-model="showParked" label="Show parked" size="sm" />
       </div>
-      <div ref="canvas" class="relative h-[calc(100dvh-19rem)] min-h-80 overflow-hidden rounded-md border border-default [contain:layout]">
+      <div ref="canvas" class="relative h-[calc(100dvh-19rem)] min-h-80 overflow-hidden rounded-md [contain:layout]">
         <CroutonFlow
           :rows="rows"
           :additional-edges="edges"
@@ -146,6 +146,7 @@ watch(() => props.inbox, (after, before) => {
           :draggable="false"
           :controls="false"
           :minimap="false"
+          :background="false"
           :fit-view-on-mount="false"
           :focus-bounds="focus"
           @node-click="onNodeClick"
