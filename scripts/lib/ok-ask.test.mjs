@@ -13,7 +13,6 @@ import { checksHeldNote } from './pr-merge-gate.mjs'
 import { buildCard } from '../test-card.mjs'
 import { decideSignoff } from '../signoff-surface.mjs'
 import { draftReadyNote, FULL_WATCH } from './held-draft-ready.mjs'
-import { signoffPingBody } from './pr-status.mjs'
 import { buildEpicMainPr } from '../epic-ready.mjs'
 import { redPingHeading } from './fix-bot-dispatch.mjs'
 import { timeoutNote, draftVerdict } from './pi-time-budget.mjs'
@@ -153,7 +152,6 @@ test('checks-held note, test card, visual draft notes, epic→main PR and red pi
   const ready = draftReadyNote({ isDraft: true, body: `Held for your sign-off\n${FULL_WATCH}`, ciGate: 'success', hasCapture: true, sha: 'a'.repeat(40), comments: [goOnSha], base: 'main' })
   assert.equal(count(ready), 1)
   assert.match(ready, /Reply `ok` → merges into main/)
-  assert.equal(count(signoffPingBody({ epicNumber: 3, owner: 'o', title: 'T' })), 1)
   const pr = buildEpicMainPr({ epicNumber: 7, epicBranch: 'epic/7-x', epicTitle: 'Epic: Thing', subIssues: [{ number: 1, title: 'a' }], carry: { packagesPrs: [], approved: [], unapproved: [], line: null }, declared: [], owner: 'pmcp' })
   assert.equal(count(pr.body), 1)
   assert.match(pr.body, /Reply `ok` → merges the epic into main once green, or `not ok: what's wrong` — you are the review gate\./)

@@ -67,7 +67,9 @@ const quizBody = (pr = 77) => [
 ].join('\n')
 
 // fixtures, one per kind
-const signoffPr = (n = 10, closes = 11) => pr(n, { body: `Closes #${closes}\n\nHeld for your sign-off.\n${SIGNOFF_PREVIEW_MARKER}`, closesIssue: closes })
+/** The "Ready for your ok" note the pipeline posts on a held draft's head commit (#6029). */
+const note = (sha: string, at: string, user: GhUser = BOT) => comment(user, `✅ Ready for your ok\n<!-- held-draft-ready:${sha} -->`, at)
+const signoffPr = (n = 10, closes = 11) => pr(n, { body: `Closes #${closes}\n\nHeld for your sign-off.\n${SIGNOFF_PREVIEW_MARKER}`, closesIssue: closes, comments: [note(`sha${n}`, T(2.5))] })
 const buildFinalPr = (n = 20) => pr(n, { user: MALLORY, headSha: `abc${n}`, comments: [comment(BOT, buildReview(`abc${n}`, 'no-go', true), T(3))] })
 const buildOwnerPr = (n = 21) => pr(n, { user: MALLORY, headSha: `abc${n}`, comments: [comment(BOT, buildReview(`abc${n}`, 'needs-owner'), T(3))] })
 const needsMergePr = (n = 30, closes = 31) => pr(n, { labels: ['status:needs-merge'], events: [event('status:needs-merge', T(4))], closesIssue: closes, body: `Closes #${closes}` })
@@ -195,23 +197,25 @@ describe('cards-sync-core', () => {
     expect(a.map(x => [x.kind, x.sourceType, x.sourceNumber])).toEqual([['review', 'pr', 30]])
   })
 
-  it('9. PR card keys on the newest non-merge, non-CI-fix commit across 45 commits', () => {
+  // covers: T14
+  it('9. sign-off card keys on look:<head sha>; only a non-merge, non-CI-fix commit voids an ok (45 commits)', () => {
     const commits = Array.from({ length: 45 }, (_, i) => commit(`sha${i + 1}`, T(i / 10)))
-    const p = signoffPr(10, 11)
-    p.commits = commits
+    const p: SyncItem = { ...signoffPr(10, 11), commits, headSha: 'sha45', comments: [note('sha45', T(5))] }
     const first = sync({ items: [p] })
-    expect(first.asks[0]!.sourceCommentId).toBe('sha45')
+    expect(first.asks).toHaveLength(1)
+    expect(first.asks[0]).toMatchObject({ sourceCommentId: 'look:sha45', askedAt: T(5) })
     const answered = first.cards.map(c => ({ ...c, state: 'answered', answeredVia: 'inbox' }))
-    // a merge commit → no new card
-    const merged = sync({ items: [{ ...p, commits: [...commits, commit('m1', T(10), { merge: true })] }] }, answered)
-    expect(merged.plan.counts).toEqual({ created: 0, updated: 0, stale: 0, answered: 0 })
-    // a CI-fix commit → no new card
-    const ciFix = sync({ items: [{ ...p, commits: [...commits, commit('fix1', T(10), { ciFix: true })] }] }, answered)
-    expect(ciFix.plan.counts.created).toBe(0)
-    // a normal commit → one new waiting card
-    const revised = sync({ items: [{ ...p, commits: [...commits, commit('m1', T(10), { merge: true }), commit('sha46', T(11))] }] }, answered)
+    const ok = comment(OWNER, 'ok', T(6))
+    // a merge commit → the ok still counts, no card
+    const merged = { ...p, commits: [...commits, commit('m1', T(10), { merge: true })], headSha: 'm1', comments: [...p.comments, ok] }
+    expect(collectAsks({ items: [merged] }).asks).toEqual([])
+    // a CI-fix commit → the ok still counts, no card
+    const ciFix = { ...p, commits: [...commits, commit('fix1', T(10), { ciFix: true })], headSha: 'fix1', comments: [...p.comments, ok] }
+    expect(collectAsks({ items: [ciFix] }).asks).toEqual([])
+    // a normal commit with its note → one new waiting card
+    const revised = sync({ items: [{ ...p, commits: [...commits, commit('m1', T(10), { merge: true }), commit('sha46', T(11))], headSha: 'sha46', comments: [...p.comments, ok, note('sha46', T(12))] }] }, answered)
     expect(revised.plan.counts.created).toBe(1)
-    expect(revised.plan.create[0]).toMatchObject({ sourceCommentId: 'sha46', state: 'waiting' })
+    expect(revised.plan.create[0]).toMatchObject({ sourceCommentId: 'look:sha46', state: 'waiting', askedAt: new Date(T(12)) })
   })
 
   it('10. askedAt per source', () => {
@@ -399,7 +403,7 @@ describe('cards-sync-core — stuck rules (#3880)', () => {
     // its issue still gets no quiet card while the draft card holds it
     expect(stuckOf(collectAsks({ items: [touchedDraft, quietTicket(111, 4)], now: later }).asks)).toEqual([['draft', 'pr', 110]])
     // a bot draft that is a sign-off hold → only #3777's review card
-    const hold = botDraft(110, 2, { body: `Closes #111\n${SIGNOFF_PREVIEW_MARKER}` })
+    const hold = botDraft(110, 2, { body: `Closes #111\n${SIGNOFF_PREVIEW_MARKER}`, comments: [note('sha110', ago(2.5))] })
     expect(collectAsks({ items: [hold, quietTicket(111, 4)], now: NOW }).asks.map(a => [a.kind, a.sourceNumber, a.payload.stuck])).toEqual([['review', 110, undefined]])
     // needs-merge, or its issue blocked → no draft card
     expect(collectAsks({ items: [botDraft(110, 2, { labels: ['status:needs-merge'], events: [event('status:needs-merge', ago(3))] })], now: NOW }).asks.map(a => a.kind)).toEqual(['review'])
@@ -425,6 +429,97 @@ describe('cards-sync-core — stuck rules (#3880)', () => {
     const { asks } = collectAsks({ items: [draftPr, timedOut, quietTicket(3862, 30)], now })
     expect(stuckOf(asks)).toEqual([['draft', 'pr', 3873], ['quiet', 'issue', 3813]])
     expect(stuckCounts(asks)).toEqual({ quiet: 1, draft: 1 })
+  })
+})
+
+// #6029 — a held sign-off draft is asked for only once its "Ready for your ok" note is on the head.
+const heldDraft = (h = 2, o: Partial<SyncItem> = {}) => pr(110, {
+  draft: true, updatedAt: ago(h), headSha: 'abc110', commits: [commit('abc110', ago(3))],
+  body: `Closes #111\n\nHeld for your sign-off.\n${SIGNOFF_PREVIEW_MARKER}`, closesIssue: 111, ...o
+})
+const heldTicket = () => issue(111, { labels: ['status:blocked', 'work-this'], events: [event('status:blocked', ago(3))], updatedAt: ago(3) })
+const LOOK = 'Look at the preview, then reply ok or not ok.'
+const cardsOf = (items: SyncItem[]) => collectAsks({ items, now: NOW }).asks
+
+describe('sign-off card waits for the "Ready for your ok" note (#6029)', () => {
+  // covers: T1
+  it('held draft with no note → no review card, and no link card for its blocked ticket', () => {
+    const asks = cardsOf([heldDraft(0.5), heldTicket()])
+    expect(asks).toEqual([])
+  })
+
+  // covers: T2
+  it('note on the head → review card keyed look:<head sha>, askedAt = the note; an owner verdict after the counted commit → none', () => {
+    const n = note('abc110', ago(1))
+    const asks = cardsOf([heldDraft(0.5, { comments: [n] }), heldTicket()])
+    expect(asks).toHaveLength(1)
+    expect(asks[0]).toMatchObject({ kind: 'review', sourceType: 'pr', sourceNumber: 110, sourceCommentId: 'look:abc110', ask: LOOK, askedAt: ago(1) })
+    // the newest of two notes on the head wins
+    expect(cardsOf([heldDraft(0.5, { comments: [note('abc110', ago(2)), n] })])[0]!.askedAt).toBe(ago(1))
+    for (const verdict of ['ok', 'not ok: fix the colour']) {
+      expect(cardsOf([heldDraft(0.5, { comments: [n, comment(OWNER, verdict, ago(0.8))] }), heldTicket()])).toEqual([])
+    }
+  })
+
+  // covers: T3
+  it('a note on another commit, or the same text from a person or claude[bot] → no review card', () => {
+    const CLAUDE: GhUser = { login: 'claude[bot]', type: 'Bot' }
+    for (const c of [note('abc109', ago(1)), note('abc110', ago(1), MALLORY), note('abc110', ago(1), OWNER), note('abc110', ago(1), CLAUDE)]) {
+      const asks = cardsOf([heldDraft(0.5, { comments: [c] }), heldTicket()])
+      expect(asks.filter(a => a.ask === LOOK)).toEqual([])
+    }
+  })
+
+  // covers: T4
+  it('held draft without the note + a build review final / needs-owner on the head → that question\'s card, no stuck card', () => {
+    for (const [v, final, kind] of [['no-go', true, 'final'], ['needs-owner', false, 'needs-owner']] as const) {
+      const asks = cardsOf([heldDraft(2, { comments: [comment(BOT, buildReview('abc110', v, final), ago(2.2))] }), heldTicket()])
+      expect(asks).toHaveLength(1)
+      expect(asks[0]).toMatchObject({ kind: 'review', sourceNumber: 110, payload: { review: kind } })
+      expect(asks[0]!.payload.stuck).toBeUndefined()
+    }
+  })
+
+  // covers: T6
+  it('held draft without the note quiet 2 h, ticket blocked → exactly the held stuck card; 30 min → none; after an owner verdict → none', () => {
+    const asks = cardsOf([heldDraft(2), heldTicket()])
+    expect(asks).toHaveLength(1)
+    expect(asks[0]).toMatchObject({
+      kind: 'issue', sourceType: 'pr', sourceNumber: 110,
+      sourceCommentId: `draft:abc110:${ago(2)}`, askedAt: ago(2), payload: { stuck: 'draft' },
+      title: 'Stuck: draft PR #110 is not ready for your ok yet',
+      ask: 'This screen change has been quiet for over an hour and is not ready for your ok yet — open it on GitHub.'
+    })
+    expect(stuckCounts(asks).draft).toBe(1)
+    expect(cardsOf([heldDraft(0.5), heldTicket()])).toEqual([])
+    expect(cardsOf([heldDraft(2, { comments: [comment(OWNER, 'ok', ago(2.5))] }), heldTicket()])).toEqual([])
+  })
+
+  // covers: T12
+  it('planSync over time: note on a → waiting; head becomes a merge / CI-fix commit b with no note → stale; note on b → waiting again', () => {
+    for (const opts of [{ merge: true }, { ciFix: true }]) {
+      const a = heldDraft(0.5, { comments: [note('abc110', ago(1))] })
+      const first = stuckSync({ items: [a] })
+      expect(first.cards.map(c => [c.sourceCommentId, c.state])).toEqual([['look:abc110', 'waiting']])
+      const b = { ...a, headSha: 'b', commits: [...a.commits!, commit('b', ago(0.4), opts)] }
+      const moved = stuckSync({ items: [b] }, first.cards, noReplies(first.cards))
+      expect(moved.cards.map(c => c.state)).toEqual(['stale'])
+      const ready = stuckSync({ items: [{ ...b, comments: [...b.comments, note('b', ago(0.2))] }] }, moved.cards)
+      expect(ready.plan.counts.created).toBe(1)
+      expect(ready.cards.map(c => [c.sourceCommentId, c.state])).toEqual([['look:abc110', 'stale'], ['look:b', 'waiting']])
+    }
+  })
+
+  // covers: T13
+  it('landing: a waiting card with the old sha key and no note → stale; then the note → a waiting look: card', () => {
+    const old: ExistingCard = {
+      id: 'old1', sourceType: 'pr', sourceNumber: 110, sourceCommentId: 'abc110', kind: 'review', state: 'waiting',
+      title: 'PR 110', link: 'https://github.com/o/r/pull/110', ask: LOOK, payload: {}, askedAt: ago(3)
+    } as unknown as ExistingCard
+    const landed = stuckSync({ items: [heldDraft(0.5)] }, [old], noReplies([old]))
+    expect(landed.cards.map(c => c.state)).toEqual(['stale'])
+    const ready = stuckSync({ items: [heldDraft(0.5, { comments: [note('abc110', ago(0.2))] })] }, landed.cards)
+    expect(ready.cards.map(c => [c.sourceCommentId, c.state])).toEqual([['abc110', 'stale'], ['look:abc110', 'waiting']])
   })
 })
 

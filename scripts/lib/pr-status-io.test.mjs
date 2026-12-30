@@ -105,10 +105,9 @@ async function go(f, eventName, payload) {
       const body = L.slice(si + 1, ei).map(l => l.slice(12)).join('\n')
       const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
       process.env.GITHUB_WORKSPACE = ROOT
-      process.env.OWNER_LOGIN = 'pmcp'
       await new AsyncFunction('github', 'context', 'core', body)(f.github, ctx(eventName, payload), f.core)
     } else {
-      await runStatus({ github: f.github, context: ctx(eventName, payload), core: f.core, owner: 'pmcp' })
+      await runStatus({ github: f.github, context: ctx(eventName, payload), core: f.core })
     }
   } finally { restore() }
 }
@@ -258,26 +257,23 @@ test('#4316: a rolling epic card counts steps from the bot step list; a not-plan
   assert.ok(!card.body.includes('Assembled'))
 })
 
-test('j: sign-off hold pings once when the held PR is green; a visual PR with no capture is withheld', async () => {
+// covers: T8
+test('j: a blocked epic with no tickets whose held PR is green gets its card and no sign-off message of its own (#6029)', async () => {
   const issue = { number: 31, body: '<!-- pipeline: epic=30 -->', title: 'x' }
   const held = makePr({ number: 99, head: { ref: 'work-30', sha: 'hhh' } })
-  const mkF = files => fake({
-    issues: { 30: { title: 'Epic: Held', labels: [{ name: 'status:blocked' }] } },
-    workPrs: { 30: [held] }, checks: [run('CI Gate')], prs: { 99: held }, files,
-  })
-  const f = mkF([{ filename: 'README.md', status: 'modified', patch: '@@ -1 +1 @@\n-a\n+b' }])
-  await go(f, 'issues', { action: 'reopened', issue })
-  const pings = f.calls.create.filter(c => c.body.includes('<!-- signoff-ping:30 -->'))
-  assert.equal(pings.length, 1)
-  assert.ok(pings[0].body.includes('🎨 **@pmcp — this needs your sign-off** (Held).'))
-  await go(f, 'issues', { action: 'reopened', issue })
-  assert.equal(f.calls.create.filter(c => c.body.includes('<!-- signoff-ping:30 -->')).length, 1, 'not pinged twice')
-  // visual (a .vue template change) with no capture comment → withheld, no ping
-  const v = mkF([{ filename: 'apps/a/app/components/X.vue', status: 'added', patch: '@@ -0,0 +1,3 @@\n+<template>\n+<div>hi</div>\n+</template>' }])
-  await go(v, 'issues', { action: 'reopened', issue })
-  assert.equal(v.calls.create.filter(c => c.body.includes('signoff-ping')).length, 0)
-  const w = v.calls.create.find(c => c.body.includes('<!-- signoff-withheld-nocapture:30 -->'))
-  assert.ok(w && w.body.includes('PR #99 changes a visual surface'))
+  for (const files of [
+    [{ filename: 'README.md', status: 'modified', patch: '@@ -1 +1 @@\n-a\n+b' }],
+    [{ filename: 'apps/a/app/components/X.vue', status: 'added', patch: '@@ -0,0 +1,3 @@\n+<template>\n+<div>hi</div>\n+</template>' }],
+  ]) {
+    const f = fake({
+      issues: { 30: { title: 'Epic: Held', labels: [{ name: 'status:blocked' }] } },
+      workPrs: { 30: [held] }, checks: [run('CI Gate')], prs: { 99: held }, files,
+    })
+    await go(f, 'issues', { action: 'reopened', issue })
+    const card = f.calls.create.find(c => c.issue_number === 30 && c.body.startsWith('<!-- crouton-epic-rollup -->'))
+    assert.ok(card && card.body.includes('## 🎨 Awaiting your sign-off — Held'), 'epic card posted')
+    assert.equal(f.calls.create.filter(c => /signoff-ping|signoff-withheld/.test(c.body)).length, 0)
+  }
 })
 
 test('k: a check event resolves PRs by head SHA and only updates the open ones', async () => {

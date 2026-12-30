@@ -118,7 +118,6 @@ After the preview deploys, a script opens the changed page and puts a picture on
 - **Green means a good picture was posted. Red means a picture was expected and did not come. Grey means none was expected.** Why: for over a week no pictures reached the PRs and the check stayed grey. ([#3575](https://github.com/FriendlyInternet/nuxt-crouton/issues/3575), screenshot-verdict.mjs)
 - **An app without a sign-in is photographed too, opened as is.** Why: a PR naming a Loop Station page was red forever and never got its 'Ready for your ok' note. ([#5498](https://github.com/FriendlyInternet/nuxt-crouton/issues/5498), deploy-app.yml, preview-screenshot.yml)
 - **When the check is not red, it asks the merge step to look again.** Why: green PRs waited up to an hour. ([#4407](https://github.com/FriendlyInternet/nuxt-crouton/issues/4407), preview-screenshot.yml)
-- **For a held epic, the status job tags you to approve a visual change only when its checks are green and a picture is there.** Without a picture it posts one note and does not tag you. Why: you were asked to approve things that were not finished or never shown. ([#2158](https://github.com/FriendlyInternet/nuxt-crouton/issues/2158), [#2171](https://github.com/FriendlyInternet/nuxt-crouton/issues/2171), pr-status-io.mjs)
 
 ## Red: the note on the PR
 

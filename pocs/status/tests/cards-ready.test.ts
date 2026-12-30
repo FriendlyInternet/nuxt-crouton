@@ -243,3 +243,32 @@ describe('ready card — sync behaviour (T3)', () => {
     expect(asksFor(signoff([previewOk, q, comment(OWNER, 'ok', T(2.5))]))).toEqual([])
   })
 })
+
+// #6029 — a sign-off PR released by an ok (no longer a draft) with a new commit is any other PR again.
+describe('released sign-off PR (#6029)', () => {
+  const released = (o: Partial<SyncItem> = {}) => ticket({
+    body: `Closes #40\n${SIGNOFF_PREVIEW_MARKER}`, draft: false, closesIssue: 40,
+    commits: [commit('aaa', T(1)), commit('bbb', T(2))], headSha: 'bbb',
+    comments: [comment(OWNER, 'ok', T(1.5)), go('bbb', T(2.5))],
+    ...o
+  })
+
+  // covers: T7
+  it('marker in the body, a new commit after the ok, build review go, checks green, into main → the ready card, no preview card', () => {
+    const asks = asksFor(released())
+    expect(asks).toHaveLength(1)
+    expect(asks[0]).toMatchObject({ sourceCommentId: 'ready:bbb', ask: READY_TICKET_ASK, payload: { ready: 'ticket' } })
+    expect(asks.some(a => a.ask === 'Look at the preview, then reply ok or not ok.')).toBe(false)
+  })
+
+  // covers: T11
+  it('the same PR with no review yet, quiet 4 h, ticket labelled work-this → the ticket\'s quiet card', () => {
+    const pr = released({ comments: [comment(OWNER, 'ok', T(1.5))], updatedAt: T(2) })
+    const ticketIssue: SyncItem = {
+      number: 40, isPr: false, title: 'Issue 40', html_url: 'https://github.com/o/r/issues/40',
+      labels: ['work-this'], user: OWNER, body: '', state: 'open', comments: [], events: [], updatedAt: T(2)
+    }
+    const asks = collectAsks({ items: [pr, ticketIssue], now: Date.parse(T(6)) }).asks
+    expect(asks.map(a => [a.payload.stuck, a.sourceType, a.sourceNumber])).toEqual([['quiet', 'issue', 40]])
+  })
+})

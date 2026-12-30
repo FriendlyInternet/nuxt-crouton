@@ -196,56 +196,6 @@ export function uiTouched(diff, getLines) {
   return parseDiff(diff).some(f => fileTouchesUi(f, getLines)) ? 1 : 0
 }
 
-/**
- * Same verdict from GitHub `pulls.listFiles` entries (#3228) -- for status.yml, which has no checkout of the PR's files.
- * @param {{filename:string, patch?:string, status?:string, previous_filename?:string}[]} files
- * @param {(ref:'head'|'merge-base', path:string) => string | null | Promise<string|null>} readText
- *   'head' = PR head; 'merge-base' = merge base of base...head (patch old-side line numbers
- *   refer to it, NOT to the base tip).
- * @returns {Promise<0|1>}
- */
-export async function uiTouchedFromFiles(files, readText) {
-  try {
-    let diff = ''
-    const cache = {}
-    for (const f of files) {
-      const path = f.filename || ''
-      if (!isCandidatePath(path)) continue
-      if (!f.patch) return 1 // too large / binary: can't prove it's invisible
-      diff += githubFileDiff(f)
-      await cacheSides(cache, f, readText)
-    }
-    return uiTouched(diff, (side, path) => cache[`${side}:${path}`] ?? null)
-  } catch {
-    return 1
-  }
-}
-
-/** A file worth diffing: visual path or app config, and not a fixture. */
-export function isCandidatePath(path) {
-  if (FIXTURE_PATH.test(path)) return false
-  return VISUAL_PATH.test(path) || APP_CONFIG.test(path)
-}
-
-/** Rebuild a `git diff` section from a GitHub listFiles entry. */
-export function githubFileDiff(f) {
-  const path = f.filename || ''
-  const oldPath = f.previous_filename || path
-  const from = f.status === 'added' ? '/dev/null' : `a/${oldPath}`
-  const to = f.status === 'removed' ? '/dev/null' : `b/${path}`
-  return `diff --git a/${oldPath} b/${path}\n--- ${from}\n+++ ${to}\n${f.patch}\n`
-}
-
-async function cacheSides(cache, f, readText) {
-  const path = f.filename || ''
-  const oldPath = f.previous_filename || path
-  for (const side of ['old', 'new']) {
-    let text = null
-    try { text = await readText(side === 'old' ? 'merge-base' : 'head', side === 'old' ? oldPath : path) } catch { text = null }
-    cache[`${side}:${path}`] = typeof text === 'string' ? text.split('\n') : null
-  }
-}
-
 function main() {
   const range = process.argv[2]
   try {
