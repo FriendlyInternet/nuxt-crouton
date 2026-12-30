@@ -171,3 +171,5 @@ fixtures/with-mcp-oauth/.data
 apps/kdm/.data
 
 fixtures/with-page-tools/.data
+pocs/notes/.data
+pocs/kvr/.data

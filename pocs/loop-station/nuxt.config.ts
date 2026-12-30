@@ -8,6 +8,10 @@ export default defineNuxtConfig({
   // PR previews must have it (#2070); production builds ship nothing (#2377).
   modules: ['@nuxt/ui', 'nuxt-charts', '@fyit/crouton-devtools'],
   compatibilityDate: '2025-07-15',
+  // Nuxt 5 mode, still on Nuxt 4 (epic #5436)
+  future: { compatibilityVersion: 5 },
+  // Keep server auto-imports on; Nuxt 5 mode flips the default off (#5437)
+  experimental: { nitroAutoImports: true },
   devtools: { enabled: false },
   devServer: { port: 3021 },
   css: ['~/assets/css/main.css'],

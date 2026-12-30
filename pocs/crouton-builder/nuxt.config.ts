@@ -13,6 +13,8 @@ export default defineNuxtConfig({
   modules: ['@fyit/crouton-devtools'],
   css: ['~/assets/css/main.css'],
   compatibilityDate: '2025-07-15',
+  // Nuxt 5 mode, still on Nuxt 4 (epic #5436)
+  future: { compatibilityVersion: 5 },
   devtools: { enabled: true },
   // crouton-flow (Site level) rides Vue Flow; extended here (not default-on).
   // crouton-flow pulls in crouton-collab; live sync stays off because this app doesn't opt in (no "collab": true, #3810).
@@ -25,7 +27,9 @@ export default defineNuxtConfig({
   // Matching `view-transition-name` on the flow card + the board makes the card grow
   // into the board and shrink back; replaces the POC's cross-fade stopgap.
   experimental: {
-    viewTransition: true
+    viewTransition: true,
+    // Keep server auto-imports on; Nuxt 5 mode flips the default off (#5437)
+    nitroAutoImports: true
   },
 
   // Surface the spec-derived graduation plan IN-APP as a @fyit/crouton-feedback
