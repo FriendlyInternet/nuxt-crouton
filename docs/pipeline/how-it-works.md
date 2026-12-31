@@ -219,7 +219,6 @@ The table below is generated from the workflow files and the grouping in
 | [deploy-app.yml](../../.github/workflows/deploy-app.yml) | Deploy App (reusable, Cloudflare Workers) | `workflow_call` |
 | [deploy-apps.yml](../../.github/workflows/deploy-apps.yml) | Deploy Apps (Cloudflare Workers) | `push`, `pull_request`, `workflow_dispatch` |
 | [deploy-docs.yml](../../.github/workflows/deploy-docs.yml) | Deploy Docs | `push`, `pull_request`, `workflow_dispatch` |
-| [deploy-page-pictures.yml](../../.github/workflows/deploy-page-pictures.yml) | Deploy page-pictures Worker | `push`, `workflow_dispatch` |
 | [deploy-pocs.yml](../../.github/workflows/deploy-pocs.yml) | Deploy POCs (preview) | `push`, `pull_request`, `workflow_dispatch` |
 | [deploy-sandbox.yml](../../.github/workflows/deploy-sandbox.yml) | Deploy Sandbox (manual, Cloudflare Workers) | `workflow_dispatch` |
 | [deploy-themes-playground.yml](../../.github/workflows/deploy-themes-playground.yml) | Deploy Themes Playground | `push`, `pull_request`, `workflow_dispatch` |
