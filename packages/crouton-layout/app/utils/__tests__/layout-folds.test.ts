@@ -30,7 +30,10 @@ function shownAt(t: LayoutTree, w: number): string[] {
   return leavesOf(r.root).map(l => (isLeafCollapsed(l, c) ? 'fold' : isLeafButton(l, b, c) ? 'button' : 'block'))
 }
 /** Folded or a button counts as "away"; a block is a block. */
-const awayAt = (t: LayoutTree, w: number) => shownAt(t, w).map(s => (s === 'block' ? 'block' : 'button'))
+const asAway = (shown: string[]) => shown.map(s => (s === 'block' ? 'block' : 'button'))
+const awayAt = (t: LayoutTree, w: number) => asAway(shownAt(t, w))
+/** The labels of the checks that failed (`[failed, label]` pairs). */
+const failed = (checks: [boolean, string][]) => checks.filter(([bad]) => bad).map(([, label]) => label)
 
 const WIDTHS = [0, 200, 400, 479, 480, 600, 719, 720, 850, 959, 960, 1400]
 
@@ -61,13 +64,24 @@ function randomFoldTree(rand: () => number): LayoutTree {
   return tree(root, bps, maybe(rand, 0.5, () => ({ exactBreakpoints: true as const })))
 }
 
-/** At every width: no fold left, and each leaf is away (fold/button) exactly as before. Returns the count compared. */
-function compareAtEveryWidth(before: LayoutTree, after: LayoutTree): number {
-  for (const w of WIDTHS) {
-    expect(shownAt(after, w)).not.toContain('fold')
-    expect(awayAt(after, w), JSON.stringify({ before, w })).toEqual(awayAt(before, w))
-  }
-  return WIDTHS.length
+/** Every way one converted layout is wrong, labelled; [] when it is right. Four checks (#6056). */
+function differences(before: LayoutTree, after: LayoutTree): string[] {
+  return [
+    ...failed([[after === before, 'new object: the result is the input itself']]),
+    ...WIDTHS.flatMap(w => differencesAt(before, after, w)),
+    ...failed([[foldsToButtons(after) !== after, 'converting twice: a second conversion made a new object']]),
+  ]
+}
+/** At width `w`: a fold left in place, or a leaf away (fold/button) differently than before. */
+function differencesAt(before: LayoutTree, after: LayoutTree, w: number): string[] {
+  const shown = shownAt(after, w)
+  const now = asAway(shown).join(',')
+  const was = awayAt(before, w).join(',')
+  // `awayAt` counts a fold as away, so a fold left in place needs its own check.
+  return failed([
+    [shown.includes('fold'), `fold left @${w}: ${shown.join(',')}`],
+    [now !== was, `away @${w}: ${now} ≠ before ${was}`],
+  ])
 }
 
 describe('foldsToButtons (#5832 T1) — a fold becomes a button at the same widths', () => {
@@ -118,16 +132,19 @@ describe('foldsToButtons (#5832 T1) — a fold becomes a button at the same widt
   })
 
   it('random layouts (fixed seed): a leaf is a button after exactly where it was folded or a button before', () => {
+    // 300, not 2000: the generator repeats itself (961 of 2000 distinct, 299 of the first 300) and
+    // every planted conversion mistake shows up many times in the first 300 (#6056).
+    const LAYOUTS = 300
     const rand = seededRandom(5832)
     let compared = 0
-    for (let n = 0; n < 2000; n++) {
+    for (let n = 0; n < LAYOUTS; n++) {
       const before = randomFoldTree(rand)
       const after = foldsToButtons(before)
-      expect(after).not.toBe(before)
-      compared += compareAtEveryWidth(before, after)
-      expect(foldsToButtons(after)).toBe(after)
+      const diffs = differences(before, after)
+      expect(diffs, JSON.stringify(before)).toEqual([])
+      compared += WIDTHS.length
     }
-    expect(compared).toBe(2000 * WIDTHS.length)
+    expect(compared).toBe(LAYOUTS * WIDTHS.length)
   })
 })
 

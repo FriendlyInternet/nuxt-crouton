@@ -169,30 +169,46 @@ function nodesWithPath(n: LayoutNode, path: string): { node: LayoutNode, path: s
 /** Widths that cover every band edge an edit at a size's widest width could touch. */
 const SAMPLES = [0, 479, 480, 600, 719, 720, 850, 959, 960, 1280]
 const SEEDS = Array.from({ length: 300 }, (_, i) => i + 1)
+/** Deep-equal for two values from the same `drawnAt`/`drawnAtWidth` builder (keys line up), without an `expect` per check (#6056). */
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+/** The labels of the checks that failed (`[failed, label]` pairs). */
+const failed = (checks: [boolean, string][]) => checks.filter(([bad]) => bad).map(([, label]) => label)
+
+/** Every way the drag / fold at `tier`'s widest width goes wrong for `tree`, labelled; [] when right. */
+function editDiffs(tree: LayoutTree, base: Map<number, unknown>, label: string, tier: LayoutTier): string[] {
+  const resized = drag(tree, tier, [20, 30, 50])
+  const folded = fold(tree, tier, 'c')
+  const sizes = widthsBy(resized)[tier]
+  // 960 is the base: it counts for every wider width, so nothing is "wider" there.
+  const wider = SAMPLES.filter(x => tier < 960 && x > WIDEST[tier])
+  return [
+    ...wider.flatMap(w => failed([
+      [!same(drawnAtWidth(resized, w), base.get(w)), `${label} drag@${tier} → ${w}`],
+      [!same(drawnAtWidth(folded, w), base.get(w)), `${label} fold@${tier} → ${w}`],
+    ])),
+    ...failed([
+      [!same(sizes, [20, 30, 50]), `${label} sizes@${tier}: ${JSON.stringify(sizes)}`],
+      [foldsAt(folded, tier).includes('c') === foldsAt(tree, tier).includes('c'), `${label} fold c@${tier}`],
+    ]),
+  ]
+}
 
 describe('rewrite and edits never change another size (T2)', () => {
   it('an unchanged rewrite draws every size exactly as before', () => {
     for (const seed of SEEDS) {
       const tree = genTree(seed)
       const out = rewriteUnchanged(tree)
-      for (const t of ALL_TIERS) expect(drawnAt(out, t), `seed ${seed} tier ${t}`).toEqual(drawnAt(tree, t))
+      const diffs = ALL_TIERS.filter(t => !same(drawnAt(out, t), drawnAt(tree, t))).map(t => `seed ${seed} tier ${t}`)
+      expect(diffs, `seed ${seed}`).toEqual([])
     }
   })
 
   it('an edit at each size\'s widest width leaves every wider width as it was, and shows at that size', () => {
     for (const seed of SEEDS) {
       const tree = genTree(seed)
-      for (const tier of ALL_TIERS) {
-        const resized = drag(tree, tier, [20, 30, 50])
-        const folded = fold(tree, tier, 'c')
-        // 960 is the base: it counts for every wider width, so nothing is "wider" there.
-        for (const w of SAMPLES.filter(x => tier < 960 && x > WIDEST[tier])) {
-          expect(drawnAtWidth(resized, w), `seed ${seed} drag@${tier} → ${w}`).toEqual(drawnAtWidth(tree, w))
-          expect(drawnAtWidth(folded, w), `seed ${seed} fold@${tier} → ${w}`).toEqual(drawnAtWidth(tree, w))
-        }
-        expect(widthsBy(resized)[tier]).toEqual([20, 30, 50])
-        expect(foldsAt(folded, tier).includes('c')).toBe(!foldsAt(tree, tier).includes('c'))
-      }
+      // The unchanged original, worked out once per width.
+      const base = new Map<number, unknown>(SAMPLES.map(w => [w, drawnAtWidth(tree, w)]))
+      expect(ALL_TIERS.flatMap(tier => editDiffs(tree, base, `seed ${seed}`, tier))).toEqual([])
     }
   })
 })
