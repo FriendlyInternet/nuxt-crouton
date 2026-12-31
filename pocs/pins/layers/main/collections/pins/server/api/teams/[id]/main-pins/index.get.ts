@@ -1,5 +1,6 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
+import { defineEventHandler, getQuery } from 'nuxt/server'
 import { getAllMainPins, getMainPinsByIds } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 
@@ -24,12 +25,12 @@ export default defineEventHandler(async (event) => {
   if (query.page !== undefined) {
     const page = Math.max(1, Number(query.page) || 1)
     const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 10))
-    const { items, total } = await getAllMainPins(team.id, { limit: pageSize, offset: (page - 1) * pageSize })
+    const { items, total } = await getAllMainPins(team.id, { owner: query.owner ? String(query.owner) : undefined, createdBy: query.createdBy ? String(query.createdBy) : undefined, updatedBy: query.updatedBy ? String(query.updatedBy) : undefined, limit: pageSize, offset: (page - 1) * pageSize })
     dbTimer.end()
     return { items, total, page, pageSize }
   }
 
-  const result = await getAllMainPins(team.id)
+  const result = await getAllMainPins(team.id, { owner: query.owner ? String(query.owner) : undefined, createdBy: query.createdBy ? String(query.createdBy) : undefined, updatedBy: query.updatedBy ? String(query.updatedBy) : undefined })
   dbTimer.end()
   return result
 })

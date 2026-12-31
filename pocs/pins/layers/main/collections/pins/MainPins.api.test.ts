@@ -8,28 +8,43 @@
  * mocked team-auth util + queries module and a fake H3 event. Covers what the
  * schema-smoke can't — team-scoping (unauthenticated → rejected; queries called
  * with the resolved team id) and error paths (invalid body → rejected, missing
- * id → 400, not-found → 404). Runtime-free: no Nuxt/DB, no network.
- * Regenerate with --force; suppress with --no-tests.
+ * id → 400, not-found → 404) and Activité (#4766: a successful save asks for
+ * one crouton:activity entry, a failed save none, a failing hook or before-read
+ * never fails the save). Runtime-free: no Nuxt/DB, no network.
+ * Regenerate with --force --tests.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// The generated handlers reference Nitro/H3 auto-imports as globals. Define them
-// BEFORE the route modules import (vi.hoisted runs first) so that the route's
-// `export default defineEventHandler(...)` evaluates. `createError` attaches its
+// The generated handlers import their server helpers from `nuxt/server` (mocked
+// below) and use our own auto-imports useDB / useServerTiming as globals. Define those
+// BEFORE the route modules import (vi.hoisted runs first). `createError` attaches its
 // fields to the thrown Error so status codes stay assertable.
+// Activité (#4766): hookSpy stands in for useServerHooks().callHook, whereSpy
+// resolves the endpoints' plain "before" read (useDB().select().from().where()).
+const { hookSpy, whereSpy } = vi.hoisted(() => ({ hookSpy: vi.fn(), whereSpy: vi.fn() }))
 vi.hoisted(() => {
   const g = globalThis as any
-  g.defineEventHandler = (fn: any) => fn
+  g.useDB = () => ({ select: () => ({ from: () => ({ where: (...a: any[]) => whereSpy(...a) }) }) })
   g.useServerTiming = () => ({ start: () => ({ end: () => {} }) })
-  g.getQuery = (event: any) => event?.__query ?? {}
-  g.getRouterParams = (event: any) => event?.__params ?? {}
-  g.readBody = async (event: any) => event?.__body
-  g.readValidatedBody = async (event: any, validate: any) => validate(event?.__body)
-  g.createError = (err: any) => Object.assign(new Error(err?.statusText || err?.message || 'error'), err)
 })
 
+vi.mock('nuxt/server', () => ({
+  defineEventHandler: (fn: any) => fn,
+  getQuery: (event: any) => event?.__query ?? {},
+  getRouterParams: (event: any) => event?.__params ?? {},
+  readBody: async (event: any) => event?.__body,
+  readValidatedBody: async (event: any, validate: any) => validate(event?.__body),
+  createError: (err: any) => Object.assign(new Error(err?.statusText || err?.message || 'error'), err),
+  useServerHooks: () => ({ callHook: hookSpy }),
+}))
 vi.mock('@fyit/crouton-auth/server/utils/team', () => ({
   resolveTeamAndCheckMembership: vi.fn(),
+}))
+// Action checks (#4108): the test caller has no action, so update/delete and
+// list: 'own' stay scoped to the caller's own rows.
+vi.mock('@fyit/crouton-auth/server/utils/team-auth', () => ({
+  can: vi.fn().mockResolvedValue(false),
+  requireCan: vi.fn(),
 }))
 vi.mock('./server/database/queries', () => ({
   getAllMainPins: vi.fn(),
@@ -54,6 +69,7 @@ import deleteHandler from './server/api/teams/[id]/main-pins/[pinId].delete.ts'
 const TEAM = { id: 'team_1' }
 const USER = { id: 'user_1' }
 const MEMBERSHIP = { role: 'member' }
+const COLLECTION = 'mainPins'
 const VALID_BODY = {
   title: 'sample',
   url: 'sample',
@@ -67,6 +83,9 @@ const unauth = () => (resolveTeamAndCheckMembership as any).mockRejectedValueOnc
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.restoreAllMocks()
+  hookSpy.mockReset().mockResolvedValue(undefined)
+  whereSpy.mockReset().mockResolvedValue([])
   authed()
 })
 
@@ -93,6 +112,7 @@ describe('main/pins API handlers (generated)', () => {
       unauth()
       await expect(postHandler({ __body: VALID_BODY } as any)).rejects.toBeTruthy()
       expect(createMainPin).not.toHaveBeenCalled()
+      expect(hookSpy).not.toHaveBeenCalled()
     })
 
     it('creates scoped to the resolved team', async () => {
@@ -100,6 +120,22 @@ describe('main/pins API handlers (generated)', () => {
       const result = await postHandler({ __body: VALID_BODY } as any)
       expect(createMainPin).toHaveBeenCalledWith(expect.objectContaining({ teamId: TEAM.id, owner: USER.id }))
       expect(result).toMatchObject({ id: 'rec_1' })
+    })
+
+    it('records one Activité entry on a successful create', async () => {
+      ;(createMainPin as any).mockResolvedValue({ id: 'rec_1' })
+      const ev = { __body: VALID_BODY } as any
+      await postHandler(ev)
+      expect(hookSpy).toHaveBeenCalledTimes(1)
+      expect(hookSpy).toHaveBeenCalledWith('crouton:activity', expect.objectContaining({ operation: 'create', teamId: TEAM.id, event: ev, collection: COLLECTION, itemId: 'rec_1' }))
+    })
+
+    it('a failing Activité hook never fails the save', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      hookSpy.mockRejectedValueOnce(new Error('boom'))
+      ;(createMainPin as any).mockResolvedValue({ id: 'rec_1' })
+      await expect(postHandler({ __body: VALID_BODY } as any)).resolves.toMatchObject({ id: 'rec_1' })
+      expect(createMainPin).toHaveBeenCalled()
     })
 
     it('rejects an invalid body before writing', async () => {
@@ -118,6 +154,7 @@ describe('main/pins API handlers (generated)', () => {
       unauth()
       await expect(patchHandler({ __params: { pinId: 'rec_1' }, __body: {} } as any)).rejects.toBeTruthy()
       expect(updateMainPin).not.toHaveBeenCalled()
+      expect(hookSpy).not.toHaveBeenCalled()
     })
 
     it('updates scoped to the resolved team', async () => {
@@ -129,6 +166,31 @@ describe('main/pins API handlers (generated)', () => {
     it('propagates a not-found from the query as a 404', async () => {
       ;(updateMainPin as any).mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }))
       await expect(patchHandler({ __params: { pinId: 'missing' }, __body: {} } as any)).rejects.toMatchObject({ status: 404 })
+      expect(hookSpy).not.toHaveBeenCalled()
+    })
+
+    it('records one Activité entry on a successful update', async () => {
+      ;(updateMainPin as any).mockResolvedValue({ id: 'rec_1' })
+      const ev = { __params: { pinId: 'rec_1' }, __body: {} } as any
+      await patchHandler(ev)
+      expect(hookSpy).toHaveBeenCalledTimes(1)
+      expect(hookSpy).toHaveBeenCalledWith('crouton:activity', expect.objectContaining({ operation: 'update', teamId: TEAM.id, event: ev, collection: COLLECTION, itemId: 'rec_1' }))
+    })
+
+    it('a failing Activité hook never fails the save', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      hookSpy.mockRejectedValueOnce(new Error('boom'))
+      ;(updateMainPin as any).mockResolvedValue({ id: 'rec_1' })
+      await expect(patchHandler({ __params: { pinId: 'rec_1' }, __body: {} } as any)).resolves.toMatchObject({ id: 'rec_1' })
+      expect(updateMainPin).toHaveBeenCalled()
+    })
+
+    it('a failing before-read never fails the save', async () => {
+      whereSpy.mockRejectedValueOnce(new Error('db'))
+      ;(updateMainPin as any).mockResolvedValue({ id: 'rec_1' })
+      await expect(patchHandler({ __params: { pinId: 'rec_1' }, __body: {} } as any)).resolves.toMatchObject({ id: 'rec_1' })
+      expect(hookSpy).toHaveBeenCalledTimes(1)
+      expect(hookSpy).toHaveBeenCalledWith('crouton:activity', expect.objectContaining({ before: null }))
     })
   })
 
@@ -141,6 +203,7 @@ describe('main/pins API handlers (generated)', () => {
       unauth()
       await expect(deleteHandler({ __params: { pinId: 'rec_1' } } as any)).rejects.toBeTruthy()
       expect(deleteMainPin).not.toHaveBeenCalled()
+      expect(hookSpy).not.toHaveBeenCalled()
     })
 
     it('deletes scoped to the resolved team', async () => {
@@ -152,6 +215,31 @@ describe('main/pins API handlers (generated)', () => {
     it('propagates a not-found from the query as a 404', async () => {
       ;(deleteMainPin as any).mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }))
       await expect(deleteHandler({ __params: { pinId: 'missing' } } as any)).rejects.toMatchObject({ status: 404 })
+      expect(hookSpy).not.toHaveBeenCalled()
+    })
+
+    it('records one Activité entry on a successful delete', async () => {
+      ;(deleteMainPin as any).mockResolvedValue({ success: true })
+      const ev = { __params: { pinId: 'rec_1' } } as any
+      await deleteHandler(ev)
+      expect(hookSpy).toHaveBeenCalledTimes(1)
+      expect(hookSpy).toHaveBeenCalledWith('crouton:activity', expect.objectContaining({ operation: 'delete', teamId: TEAM.id, event: ev, collection: COLLECTION, itemId: 'rec_1' }))
+    })
+
+    it('a failing Activité hook never fails the save', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      hookSpy.mockRejectedValueOnce(new Error('boom'))
+      ;(deleteMainPin as any).mockResolvedValue({ success: true })
+      await expect(deleteHandler({ __params: { pinId: 'rec_1' } } as any)).resolves.toMatchObject({ success: true })
+      expect(deleteMainPin).toHaveBeenCalled()
+    })
+
+    it('a failing before-read never fails the save', async () => {
+      whereSpy.mockRejectedValueOnce(new Error('db'))
+      ;(deleteMainPin as any).mockResolvedValue({ success: true })
+      await expect(deleteHandler({ __params: { pinId: 'rec_1' } } as any)).resolves.toMatchObject({ success: true })
+      expect(hookSpy).toHaveBeenCalledTimes(1)
+      expect(hookSpy).toHaveBeenCalledWith('crouton:activity', expect.objectContaining({ before: null }))
     })
   })
 })
