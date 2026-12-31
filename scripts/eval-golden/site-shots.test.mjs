@@ -168,6 +168,14 @@ test('targetPage and currentSlug: the LAYOUT_TASKS page, never about; translatio
   assert.equal(currentSlug({ slug: 'old', translations: 'not json' }), 'old')
 })
 
+// covers: T5 (#6075)
+test('targetPage: a keep-the-layout task finds bookings-overview (PICTURE_TASKS), photographed at 390 and 1280', () => {
+  for (const task of ['layout-keep-add', 'layout-keep-text']) {
+    assert.equal(targetPage({ task, site: SITE }).id, 'p-staff', task)
+    assert.deepEqual(widthsFor(task), [390, 1280])
+  }
+})
+
 // covers: T3
 test('shoot: reads the page by ?ids=, publishes with PATCH, opens the current slug at 390 and 1280, all calls carry the session', async () => {
   const site = fakeSite({ rows: [{ id: 'p-staff', slug: 'bookings-overview', translations: JSON.stringify({ en: { slug: 'staff-view' } }) }] })

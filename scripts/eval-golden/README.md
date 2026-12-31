@@ -17,6 +17,8 @@ throwaway-issue-shaped tasks with **deterministic** pass criteria, scored on
 | `layout-visitor` | layout | build one page from the site's existing blocks for a goal (see **The layout tasks**) | target page = seed + one layout; the site's layout check (`add_layout` again) has no warnings; only listed blocks; the goal's needs from `answers/<task>.json` |
 | `layout-staff` | layout | build one page from the site's existing blocks for a goal (see **The layout tasks**) | target page = seed + one layout; the site's layout check (`add_layout` again) has no warnings; only listed blocks; the goal's needs from `answers/<task>.json` |
 | `layout-reception` | layout | build one page from the site's existing blocks for a goal (see **The layout tasks**) | as above, plus the list and the form side by side and always visible at 768 px |
+| `layout-keep-add` | layout-keep | a follow-up request on a page a person arranged: add the chart below the list (see **Keep the layout tasks**) | the person's split, phone/width settings and "Screen height" kept exactly, plus the chart directly below the list |
+| `layout-keep-text` | layout-keep | a follow-up request on a page a person arranged: change the sentence (see **Keep the layout tasks**) | the person's layout and "Screen height" kept exactly, plus the new sentence |
 
 Each task's `check(ctx)` is pure and dependency-free — no LLM judge, same
 gather→verify discipline as the rest of the eval-ledger tooling.
@@ -68,7 +70,7 @@ per run expected; the first run measures it).
 
 | input | values | default |
 |---|---|---|
-| `task` | `all`, `reports-only`, `small-crud`, `scaffold`, `page-edit`, `layout-visitor`, `layout-staff`, `layout-reception`, `leak-selftest` (not in `all`; see **Answer keys**) | `all` |
+| `task` | `all`, `reports-only`, `small-crud`, `scaffold`, `page-edit`, `layout-visitor`, `layout-staff`, `layout-reception`, `layout-keep-add`, `layout-keep-text`, `leak-selftest` (not in `all`; see **Answer keys**) | `all` |
 | `runs` | `1`–`3` runs per task | `1` |
 | `candidate` | an id from `scripts/eval-golden/candidates.json` (a tier candidate resolves via `.claude/pipeline-models.json`; `haiku-5-5` names its model; `mistral-5-flash` names a Mistral model and needs `MISTRAL_API_KEY`); pi and pi-claude-bridge are pinned for this workflow only (see **Test-set pi pair** below) | `build` |
 | `skip_model` | skip setup-pi and pi; every row must then read FAIL (spends nothing) | `false` |
@@ -335,6 +337,42 @@ page tools (`--tools 'site_*'`), a run where the model did nothing is a FAIL.
 - **Not scored here:** how the page looks, and whether a block shows data; the pictures (see
   Layout tasks: data and pictures) show it, but never score it. Notes at other widths
   never fail a row; they stay in the export for the pictures step.
+
+### Keep the layout tasks (#6075)
+
+The owner's loop goes on after a layout is built: a person moves and resizes things, and the agent
+must carry on from that version. These two tasks start from a page a person already arranged and
+give the model a follow-up request. The model is not told that a person arranged it, on purpose.
+
+- **The seeded page** (`site/layout-keep-add.seed.json`, `site/layout-keep-text.seed.json`, identical):
+  "Bookings overview" (`bookings-overview`) = a heading, the sentence "Here staff keep an eye on all
+  bookings.", and a layout set to "Screen height" (`height: "screen"`): locations 25% on the left,
+  the bookings list 75% on the right, the locations a button on a phone (breakpoints 0 and 480,
+  `exactBreakpoints`). Plus the bystander "About" page. A seed entry may carry `blocks` (TipTap
+  nodes, passed to `create_page` as given) instead of `markdown`; any warning from `create_page`
+  fails the seed step (`site-sign-in.mjs`).
+- **The prompts** (`tasks.mjs KEEP_TASKS`): `layout-keep-add` — add the bookings chart directly
+  below the bookings list, in the same column; `layout-keep-text` — change the sentence under the
+  heading to "Staff see every booking here.". Both end "Save the page. Change nothing else."
+- **The rule:** what the person set is kept exactly, the layout's height included. A run that loses
+  any of it fails, however good the model's own change is.
+- **The score**, first reason wins: as `page-edit` up to `pages differ` and `page about was changed`
+  → `page bookings-overview unchanged` (the text AND the layout and height equal the seed) →
+  `page bookings-overview was not saved` → `: no layout` / `: more than one layout`. Then:
+  - `layout-keep-add`: `the 25% / 75% split is gone` (root not a horizontal split of two, the
+    locations leaf changed, or the right part not at 75) → `the list is gone` / `no chart on the page` /
+    `the chart is not directly below the list` (the right part must be a vertical split: the list,
+    then a `bookings-chart` leaf; sizes on those two are allowed) → with the list put back in the
+    split's place the whole layout must equal the seed: `the phone or width settings were changed`
+    (the difference is in `breakpoints` / `exactBreakpoints`) or `the layout was changed in another
+    place` → `the layout height was changed` → a text reason as `page-edit` → PASS `the arrangement
+    is kept and the chart is below the list`.
+  - `layout-keep-text`: `the layout was changed` (layout or height differs from the seed; key order
+    does not count) → `the sentence was not changed` → a text reason as `page-edit` → PASS `the
+    sentence is changed and the layout is untouched`.
+- **Pictures:** both tasks count as layout tasks (`dispatch.mjs siteInfo` → `layout=true`): bookings
+  data, pictures at 390 and 1280 under the headings "Keep the layout: add a chart" / "Keep the
+  layout: change the text" (`PICTURE_TASKS`).
 
 ### Layout tasks: data and pictures (#6042)
 

@@ -154,6 +154,58 @@ test('a create_page answer sent as an SSE data: line is read', async () => {
   assert.deepEqual(out.pages, [{ id: 'sse-1', title: 'About', slug: 'about' }])
 })
 
+// ── seed blocks (#6075) ──
+const HERE = new URL('.', import.meta.url).pathname
+const readSeed = (id) => JSON.parse(readFileSync(join(HERE, 'site', `${id}.seed.json`), 'utf8'))
+const createArgs = (site) => site.calls.filter(c => c.step === 'create_page').map(c => JSON.parse(c.body).params.arguments)
+
+// covers: T2
+test('a seed entry with blocks reaches create_page unchanged (TipTap nodes, height "screen" included); markdown entries as before', async () => {
+  const seed = readSeed('layout-keep-add')
+  const site = fakeSite()
+  const out = await signIn({ base: BASE, seed, fetch: site.fetch })
+  const [page, about] = createArgs(site)
+  assert.deepEqual(page.blocks, seed[0].blocks)
+  assert.equal(page.blocks[2].attrs.height, 'screen')
+  assert.equal('markdown' in page, false)
+  assert.deepEqual(about, { team: out.team, locale: 'en', title: 'About', slug: 'about', markdown: seed[1].markdown })
+  assert.deepEqual(out.pages.map(p => p.slug), ['bookings-overview', 'about'])
+})
+
+// covers: T2
+test('a markdown entry behaves as today: no blocks key in the create_page call', async () => {
+  const site = fakeSite()
+  await signIn({ base: BASE, seed: SEED, fetch: site.fetch })
+  for (const a of createArgs(site)) { assert.equal('blocks' in a, false); assert.ok(a.markdown) }
+})
+
+// covers: T2
+test('a create_page answer with warnings fails the step with the tool\'s text', async () => {
+  const site = fakeSite({
+    over: { create_page: () => json({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: JSON.stringify({ pageId: 'p1', warnings: ['block x is unknown', 'size dropped'] }) }] } }) }
+  })
+  await assert.rejects(signIn({ base: BASE, seed: readSeed('layout-keep-text'), fetch: site.fetch }), /create_page #1: warnings: block x is unknown; size dropped/)
+  const empty = fakeSite({
+    over: { create_page: () => json({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: JSON.stringify({ pageId: 'p1', warnings: [] }) }] } }) }
+  })
+  const ok = await signIn({ base: BASE, seed: SEED.slice(0, 1), fetch: empty.fetch })
+  assert.equal(ok.pages[0].id, 'p1')
+})
+
+// covers: T2
+test('the two keep seed files hold TipTap nodes, not the flat answer-key shape, and are identical', () => {
+  const add = readSeed('layout-keep-add')
+  assert.deepEqual(readSeed('layout-keep-text'), add)
+  const [heading, paragraph, pane] = add[0].blocks
+  assert.deepEqual(heading, { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Bookings overview' }] })
+  assert.deepEqual(paragraph, { type: 'paragraph', content: [{ type: 'text', text: 'Here staff keep an eye on all bookings.' }] })
+  for (const b of add[0].blocks) { assert.equal('text' in b, false); assert.equal('level' in b, false) }
+  assert.equal(pane.type, 'paneBlock')
+  assert.equal(pane.attrs.height, 'screen')
+  assert.equal(pane.attrs.layout.root.children.map(c => c.defaultSize).join('/'), '25/75')
+  assert.deepEqual(add[1], readSeed('layout-staff')[1])
+})
+
 // covers: T5 (#6011)
 test('keepSession: true also returns the session cookie; without it there is no cookie and no output carries it', async () => {
   const kept = await signIn({ base: BASE, seed: [], fetch: fakeSite().fetch, keepSession: true })
