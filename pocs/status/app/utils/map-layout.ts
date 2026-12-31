@@ -14,7 +14,7 @@ export const CARD_W = 220
 export const CARD_H = 118
 export const GAP = 20
 export const PAD = 16
-export const HEADER = 96
+export const HEADER = 116
 /** A group always fits two cards side by side. */
 export const GROUP_MIN_W = 2 * CARD_W + GAP + 2 * PAD
 /** The waits-on line and its arrowhead: one mid neutral grey (neutral-400) that reads on light and dark (#5777, #6048). */
@@ -33,7 +33,7 @@ export interface FlowNode {
   height?: number
   style?: { width: string, height: string }
   parentNode?: string
-  data: MapViewNode & { statusText: string, waitsText: string | null, parked?: true }
+  data: MapViewNode & { status: MapStatus[], parked?: true }
   draggable: false
   connectable: false
   selectable: false
@@ -98,21 +98,46 @@ function waitsOn(node: MapViewNode, shown: Set<number>): string | null {
   return `Waits on ${head}${waits.length > 2 ? ` +${waits.length - 2}` : ''}`
 }
 
-/** The one-line status of a card: first matching rule wins. `shown` = the numbers on the map. */
-export function mapStatusText(node: MapViewNode, shown: Set<number>): string {
-  const tone = statusTone(node)
-  if (tone === 'you') return 'Waits on you'
-  if (tone === 'hold') return 'On hold'
-  const waits = waitsOn(node, shown)
-  if (waits) return waits
-  if (node.stage) return stageLabel(node.stage)
-  if (node.labels.chore) return 'Recurring chore'
-  return 'Not started'
+/** One status entry of a node (#6071): on the map a small grey icon, in the opened card its icon and word. */
+export interface MapStatus {
+  kind: 'running' | 'queued' | 'test' | 'done' | 'idle' | 'hold' | 'waits'
+  icon: string | null
+  label: string
 }
 
-/** The second badge: "Waits on #n" when the status already says "Waits on you" or "On hold", else null. */
-export function mapWaitsText(node: MapViewNode, shown: Set<number>): string | null {
-  return statusTone(node) === 'plain' ? null : waitsOn(node, shown)
+const STAGE_STATUS: Record<string, Omit<MapStatus, 'label'>> = {
+  working: { kind: 'running', icon: 'i-lucide-circle-dot' },
+  review: { kind: 'running', icon: 'i-lucide-circle-dot' },
+  queued: { kind: 'queued', icon: 'i-lucide-hourglass' },
+  test: { kind: 'test', icon: 'i-lucide-flask-conical' },
+  done: { kind: 'done', icon: 'i-lucide-check' }
+}
+
+/**
+ * The node's status entries (#6071): at most one status (none for "Waits on you", which is the yellow line,
+ * and none for a plain node that waits on another, which the lock says), then a lock when it waits on a
+ * ticket on the map. `shown` = the numbers on the map.
+ */
+export function mapStatus(node: MapViewNode, shown: Set<number>): MapStatus[] {
+  const waits = waitsOn(node, shown)
+  const head = statusEntry(node, statusTone(node), waits !== null)
+  const lock: MapStatus[] = waits ? [{ kind: 'waits', icon: 'i-lucide-lock', label: waits }] : []
+  return head ? [head, ...lock] : lock
+}
+
+/** The one status entry before the lock, or null ("Waits on you", or a plain node the lock speaks for). */
+function statusEntry(node: MapViewNode, tone: StatusTone, waits: boolean): MapStatus | null {
+  if (tone === 'hold') return { kind: 'hold', icon: 'i-lucide-pause', label: 'On hold' }
+  if (tone === 'you' || waits) return null
+  return stageEntry(node)
+}
+
+/** A plain node's entry from its stage (`labels.toTest` counts as `test`); no stage → idle, no icon. */
+function stageEntry(node: MapViewNode): MapStatus {
+  const stage = node.stage ?? (node.labels.toTest ? 'test' : null)
+  const hit = stage ? STAGE_STATUS[stage] : undefined
+  if (stage && hit) return { ...hit, label: stageLabel(stage) }
+  return { kind: 'idle', icon: null, label: node.labels.chore ? 'Recurring chore' : 'Not started' }
 }
 
 /** The node's blockers that are on the map, in `blockedBy` order, with their titles (the opened card's list). */
@@ -289,7 +314,7 @@ function makeNode(ctx: Ctx, num: number, p: { x: number, y: number }, parent: nu
     id: String(num),
     type: isGroup(ctx, num) ? 'mapGroup' : 'mapTicket',
     position: { x: p.x, y: p.y },
-    data: { ...n, statusText: mapStatusText(n, ctx.shown), waitsText: mapWaitsText(n, ctx.shown) },
+    data: { ...n, status: mapStatus(n, ctx.shown) },
     draggable: false,
     connectable: false,
     selectable: false,
