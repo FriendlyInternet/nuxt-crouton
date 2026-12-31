@@ -1,4 +1,4 @@
-import { contentAgendas } from '~~/layers/content/collections/agendas/server/database/schema'
+import { contentAgendas } from '~~/server/db/schema'
 import { eq, and } from 'drizzle-orm'
 
 export default defineEventHandler(async (event) => {

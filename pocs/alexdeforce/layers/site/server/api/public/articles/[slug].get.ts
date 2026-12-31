@@ -1,4 +1,4 @@
-import { contentArticles } from '~~/layers/content/collections/articles/server/database/schema'
+import { contentArticles } from '~~/server/db/schema'
 import { eq, and } from 'drizzle-orm'
 
 export default defineEventHandler(async (event) => {
