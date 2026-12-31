@@ -13,6 +13,8 @@
  *   - `app.config.ts` → visual only if a changed line sits under a `ui:` key.
  *
  *   - `fixtures/**` → never visual (regenerated e2e output, #2852).
+ *   - `e2e/**`, `__tests__/**`, `*.test|spec.*` → never visual (#6074); decided once in
+ *     `isScreenFile`, shared with capture-review-surfaces.mjs.
  *
  * Fails toward holding: if the diff can't be read, prints 1. Never toward skipping.
  *
@@ -23,8 +25,16 @@
  */
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { TEST_FILE } from './lib/removed-tests.mjs'
 
-export const VISUAL_PATH = /\.(vue|css)$|\/app\/(components|layouts|pages)\//
+const VISUAL_PATH = /\.(vue|css)$|\/app\/(components|layouts|pages)\//
+const NOT_SCREEN_DIR = /^(?:fixtures|e2e)\/|(^|\/)__tests__\//
+
+/** A file that can change what is on screen (#6074): not a fixture, e2e app or test. */
+export function isScreenFile(path) {
+  const p = String(path ?? '').trim()
+  return Boolean(p) && !NOT_SCREEN_DIR.test(p) && !TEST_FILE.test(p) && VISUAL_PATH.test(p)
+}
 // Regenerated e2e fixture apps: generator output, never a surface a human signs off on (#2852).
 const FIXTURE_PATH = /^fixtures\//
 const APP_CONFIG = /(^|\/)app\.config\.ts$/
@@ -184,7 +194,7 @@ function visualFileChanged(f, getLines) {
 function fileTouchesUi(f, getLines) {
   if (FIXTURE_PATH.test(f.path)) return false
   if (APP_CONFIG.test(f.path)) return appConfigTouchesUi(f, getLines)
-  return VISUAL_PATH.test(f.path) && visualFileChanged(f, getLines)
+  return isScreenFile(f.path) && visualFileChanged(f, getLines)
 }
 
 /**

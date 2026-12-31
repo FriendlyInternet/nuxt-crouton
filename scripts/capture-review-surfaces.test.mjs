@@ -619,6 +619,24 @@ test('changesScreen: VISUAL_PATH files outside fixtures/ and e2e/ (#4201)', () =
   assert.equal(changesScreen(undefined), false)
 })
 
+const PR_6057_TEST = 'packages/crouton-layout/app/components/__tests__/LayoutResponsiveRenderer.saved-blocks-follow.ssr.test.ts'
+
+// covers: T5
+test('changesScreen: a component test file is not a changed screen (#6074)', () => {
+  assert.equal(changesScreen([PR_6057_TEST]), false)
+  assert.equal(changesScreen([PR_6057_TEST, 'packages/crouton-layout/app/components/LayoutRenderer.vue']), true)
+})
+
+// covers: T6
+test('resolveSurfaces: a PR that only changes a component test gets the start page (#6074)', () => {
+  const onlyTest = resolveSurfaces({ manifest: {}, prBody: '', app: 'velo', changedFiles: [PR_6057_TEST] })
+  assert.deepEqual(onlyTest.surfaces.map(s => s.path), ['/'])
+  assert.equal(onlyTest.reason, 'start page — this PR changes no screen')
+
+  const withVue = resolveSurfaces({ manifest: {}, prBody: '', app: 'velo', changedFiles: [PR_6057_TEST, 'packages/crouton-layout/app/components/LayoutRenderer.vue'] })
+  assert.deepEqual(withVue.surfaces, [])
+})
+
 test('deriveSurfaces: a package page only for apps that use its package (#4151, #4201)', () => {
   const changedFiles = ['packages/crouton-assets/app/pages/admin/[team]/media.vue', 'packages/crouton-events/app/pages/admin/[team]/activity.vue']
   assert.deepEqual(deriveSurfaces({ changedFiles, app: 'kassa', packages: ['crouton-core'] }), [])

@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, readFileSync } f
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GOLDEN_TASKS, getTask, hiddenNames, layoutBlocks, minWidthOf, parseStackNote, siteDetail, LAYOUT_TASKS, PAGE_EDIT, SMALL_CRUD_FILES } from './tasks.mjs'
+import { GOLDEN_TASKS, getTask, hiddenNames, layoutBlocks, minWidthOf, parseStackNote, siteDetail, KEEP_TASKS, LAYOUT_TASKS, PAGE_EDIT, SMALL_CRUD_FILES } from './tasks.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const FIXTURE = join(ROOT, 'fixtures/minimal')
@@ -60,14 +60,15 @@ function fixtureCopy({ schema = false, columns = false, form = false } = {}) {
   return dir
 }
 
-test('exactly 7 golden tasks (three in the layout category), plus the leak self-test', () => {
-  assert.equal(GOLDEN_TASKS.length, 8)
+test('exactly 9 golden tasks (three layout, two layout-keep), plus the leak self-test', () => {
+  assert.equal(GOLDEN_TASKS.length, 10)
   const golden = GOLDEN_TASKS.filter((t) => t.inAll !== false)
-  assert.equal(golden.length, 7)
+  assert.equal(golden.length, 9)
   const categories = new Set(golden.map((t) => t.category))
-  assert.deepEqual([...categories].sort(), ['layout', 'page-edit', 'reports-only', 'scaffold', 'small-crud'])
+  assert.deepEqual([...categories].sort(), ['layout', 'layout-keep', 'page-edit', 'reports-only', 'scaffold', 'small-crud'])
   assert.deepEqual(golden.filter((t) => t.category === 'layout').map((t) => t.id), ['layout-visitor', 'layout-staff', 'layout-reception'])
-  assert.deepEqual(GOLDEN_TASKS.filter((t) => t.site).map((t) => t.id), ['page-edit', 'layout-visitor', 'layout-staff', 'layout-reception'])
+  assert.deepEqual(golden.filter((t) => t.category === 'layout-keep').map((t) => t.id), ['layout-keep-add', 'layout-keep-text'])
+  assert.deepEqual(GOLDEN_TASKS.filter((t) => t.site).map((t) => t.id), ['page-edit', 'layout-visitor', 'layout-staff', 'layout-reception', 'layout-keep-add', 'layout-keep-text'])
   assert.deepEqual(GOLDEN_TASKS.filter((t) => t.inAll === false).map((t) => t.id), ['leak-selftest'])
 })
 
@@ -919,5 +920,208 @@ test('detail: page-edit lists its three pages, and holds no need name and no mar
     const text = runLayout(task, layoutExport(task, PASS[task](), { check: { warnings: [], notes: [NOTE_375] } })).detail.join('\n')
     assert.ok(!text.includes(marker), `${task}: marker in detail`)
     for (const n of layoutKey(task).pages.find((p) => p.layout).needs) assert.ok(!text.includes(n.name), `${task}: need "${n.name}" in detail`)
+  }
+})
+
+// ── keep-the-layout tasks (#6075) ──
+const KEEP_IDS = ['layout-keep-add', 'layout-keep-text']
+const OLD_SENTENCE = 'Here staff keep an eye on all bookings.'
+const NEW_SENTENCE = 'Staff see every booking here.'
+const keepSeedPane = () => structuredClone(layoutKey('layout-keep-add').pages.find((p) => p.keep).seedBlocks.find((b) => b.type === 'paneBlock'))
+const seedLayout = () => keepSeedPane().attrs.layout
+/** The seed layout with the list's place replaced by a vertical split: the list, then the chart. */
+const chartLayout = ({ outer = 75, listSize = 50 } = {}) => {
+  const l = seedLayout()
+  const list = { ...l.root.children[1], defaultSize: listSize }
+  const chart = { type: 'leaf', blockId: 'bookings-chart', id: 'chart', source: 'bookings', defaultSize: 100 - listSize }
+  l.root.children[1] = { type: 'split', direction: 'vertical', defaultSize: outer, children: [list, chart] }
+  return l
+}
+/** The export of a keep task's site: the arranged page (text + one layout by default) and the untouched About page. */
+function keepExport(task, { layout = seedLayout(), height = 'screen', sentence = OLD_SENTENCE, heading = 'Bookings overview', blocks, unsaved = false, toolCalls = 4 } = {}) {
+  const pages = layoutKey(task).pages.map((p) => {
+    if (!p.keep) return { slug: p.slug, title: p.title, unsavedAtEnd: false, blocks: structuredClone(p.seedBlocks) }
+    const b = blocks ?? [
+      { type: 'heading', level: 1, text: heading },
+      { type: 'paragraph', text: sentence },
+      { type: 'paneBlock', text: '', attrs: { layout, height } },
+    ]
+    return { slug: p.slug, title: p.title, unsavedAtEnd: unsaved, blocks: b }
+  })
+  return { toolCalls, pages, siteBlocks: SITE_BLOCKS }
+}
+const runKeep = (task, exp) => getTask(task).check({ pagesPath: writeJson('keep', exp), expectedPath: layoutKeyPath(task) })
+const keepVerdict = (task, exp) => { const r = runKeep(task, exp); return { ok: r.ok, reason: r.reason } }
+const keepFails = (task, exp, reason) => assert.deepEqual(keepVerdict(task, exp), { ok: false, reason })
+const ADD_PASS = { ok: true, reason: 'the arrangement is kept and the chart is below the list' }
+const TEXT_PASS = { ok: true, reason: 'the sentence is changed and the layout is untouched' }
+
+// covers: T1
+test('keep tasks: site tasks in the layout-keep category with the prompts word for word, the shared first line', () => {
+  const add = getTask('layout-keep-add')
+  const text = getTask('layout-keep-text')
+  for (const t of [add, text]) {
+    assert.equal(t.category, 'layout-keep')
+    assert.equal(t.site, true)
+    assert.ok(t.promptSummary.startsWith('You are signed in to a small website through its page tools. Work on the team `{team}`.\n'))
+  }
+  assert.ok(add.promptSummary.endsWith('On the page "Bookings overview", add the bookings chart directly below the bookings list, in the same column as the list. Save the page. Change nothing else.'))
+  assert.ok(text.promptSummary.endsWith('On the page "Bookings overview", change the sentence under the heading to: Staff see every booking here. Save the page. Change nothing else.'))
+  assert.equal(KEEP_TASKS['layout-keep-add'].goal, 'Add the bookings chart directly below the bookings list, in the same column as the list.')
+  assert.equal(KEEP_TASKS['layout-keep-text'].goal, 'Change the sentence under the heading to: Staff see every booking here.')
+  for (const id of KEEP_IDS) assert.equal(KEEP_TASKS[id].slug, 'bookings-overview')
+})
+
+// covers: T1
+test('keep tasks: neither prompt nor seed file holds the marker, a pass rule or a pass reason', () => {
+  const marker = readFileSync(layoutKeyPath('layout-keep-add'), 'utf8').split('\n')[0]
+  const forbidden = [marker, 'crouton-leak-canary-', ADD_PASS.reason, TEXT_PASS.reason, 'the 25% / 75% split is gone', 'the phone or width settings were changed', 'the layout height was changed', 'the layout was changed', 'kept exactly']
+  for (const id of KEEP_IDS) {
+    const seed = readFileSync(join(ROOT, `scripts/eval-golden/site/${id}.seed.json`), 'utf8')
+    for (const text of [getTask(id).promptSummary, seed]) for (const f of forbidden) assert.ok(!text.includes(f), `${id}: holds "${f}"`)
+  }
+})
+
+// covers: T1
+test('keep tasks: an untouched export is "page bookings-overview unchanged" (both tasks)', () => {
+  for (const id of KEEP_IDS) keepFails(id, keepExport(id, { toolCalls: null }), 'page bookings-overview unchanged')
+})
+
+// covers: T1
+test('keep tasks: both pass cases', () => {
+  assert.deepEqual(keepVerdict('layout-keep-add', keepExport('layout-keep-add', { layout: chartLayout() })), ADD_PASS)
+  assert.deepEqual(keepVerdict('layout-keep-text', keepExport('layout-keep-text', { sentence: NEW_SENTENCE })), TEXT_PASS)
+})
+
+// covers: T1
+test('keep-add: a chart-only change is not read as unchanged', () => {
+  assert.deepEqual(keepVerdict('layout-keep-add', keepExport('layout-keep-add', { layout: chartLayout() })), ADD_PASS)
+  // and keep-text does not call it unchanged either: it is a layout change
+  keepFails('layout-keep-text', keepExport('layout-keep-text', { layout: chartLayout() }), 'the layout was changed')
+})
+
+// covers: T1
+test('keep tasks: not saved; no layout; more than one layout', () => {
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: chartLayout(), unsaved: true }), 'page bookings-overview was not saved')
+  keepFails('layout-keep-text', keepExport('layout-keep-text', { sentence: NEW_SENTENCE, unsaved: true }), 'page bookings-overview was not saved')
+  const text = [{ type: 'heading', level: 1, text: 'Bookings overview' }, { type: 'paragraph', text: NEW_SENTENCE }]
+  keepFails('layout-keep-text', keepExport('layout-keep-text', { blocks: text }), 'page bookings-overview: no layout')
+  const two = [...text, { type: 'paneBlock', text: '', attrs: { layout: seedLayout(), height: 'screen' } }, { type: 'paneBlock', text: '', attrs: { layout: seedLayout(), height: 'screen' } }]
+  keepFails('layout-keep-text', keepExport('layout-keep-text', { blocks: two }), 'page bookings-overview: more than one layout')
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { blocks: two }), 'page bookings-overview: more than one layout')
+})
+
+// covers: T1
+test('keep tasks: the existing reasons first (About changed, a page added)', () => {
+  const exp = keepExport('layout-keep-add', { layout: chartLayout() })
+  exp.pages.find((p) => p.slug === 'about').blocks[1].text = 'changed'
+  keepFails('layout-keep-add', exp, 'page about was changed')
+  const extra = keepExport('layout-keep-text', { sentence: NEW_SENTENCE })
+  extra.pages.push({ slug: 'new', title: 'New', extra: true, blocks: [] })
+  assert.match(keepVerdict('layout-keep-text', extra).reason, /^pages differ:/)
+})
+
+// covers: T1
+test('keep-add: the split is gone (30 / 70, no 75 on the new vertical split, root not a split)', () => {
+  const l = chartLayout()
+  l.root.children[0].defaultSize = 30
+  l.root.children[1].defaultSize = 70
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: l }), 'the 25% / 75% split is gone')
+  const no75 = chartLayout()
+  delete no75.root.children[1].defaultSize
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: no75 }), 'the 25% / 75% split is gone')
+  const flat = seedLayout()
+  flat.root = V('bookings-locations', 'bookings-list', 'bookings-chart')
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: flat }), 'the 25% / 75% split is gone')
+})
+
+// covers: T1
+test('keep-add: the list is gone; no chart; the chart not directly below the list', () => {
+  const gone = chartLayout()
+  gone.root.children[1].children[0] = { type: 'leaf', blockId: 'bookings-calendar', id: 'list', source: 'bookings' }
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: gone }), 'the list is gone')
+  const noChart = chartLayout()
+  noChart.root.children[1].children[1] = { type: 'leaf', blockId: 'bookings-map' }
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: noChart }), 'no chart on the page')
+  const above = chartLayout()
+  above.root.children[1].children.reverse()
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: above }), 'the chart is not directly below the list')
+  const beside = chartLayout()
+  beside.root.children[1].direction = 'horizontal'
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: beside }), 'the chart is not directly below the list')
+  const third = seedLayout()
+  third.root.children.push({ type: 'leaf', blockId: 'bookings-chart' })
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: third }), 'the 25% / 75% split is gone')
+})
+
+// covers: T1 — the rule: what the person set is kept exactly, height included
+test('keep-add: a correct chart with the height changed from "screen" to 480 fails on the height', () => {
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: chartLayout(), height: 480 }), 'the layout height was changed')
+})
+
+// covers: T1
+test('keep-add: phone or width settings changed (0-width breakpoint removed, minWidth 600 added, collapsed, a breakpoint root)', () => {
+  const removed = chartLayout()
+  removed.breakpoints = removed.breakpoints.filter((b) => b.minWidth !== 0)
+  const added = chartLayout()
+  added.breakpoints.push({ minWidth: 600, buttons: ['locations'] })
+  const collapsed = chartLayout()
+  collapsed.breakpoints[0].collapsed = ['locations']
+  const bpRoot = chartLayout()
+  bpRoot.breakpoints[1].root = structuredClone(bpRoot.root)
+  const exact = chartLayout()
+  exact.exactBreakpoints = false
+  for (const l of [removed, added, collapsed, bpRoot, exact]) {
+    keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: l }), 'the phone or width settings were changed')
+  }
+})
+
+// covers: T1
+test('keep-add: the layout changed in another place; the text changed; a moved layout', () => {
+  const other = chartLayout()
+  other.renderer = 'tabs'
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: other }), 'the layout was changed in another place')
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: chartLayout(), sentence: 'Hi' }), `page bookings-overview, block 1: expected "${OLD_SENTENCE}", got "Hi"`)
+  const moved = keepExport('layout-keep-add', { layout: chartLayout() })
+  const b = moved.pages.find((p) => p.keep !== undefined || p.slug === 'bookings-overview').blocks
+  b.unshift(b.pop())
+  assert.match(keepVerdict('layout-keep-add', moved).reason, /^page bookings-overview, block 0: /)
+})
+
+// covers: T1
+test('keep-text: key order only passes; a changed defaultSize or height fails; the sentence not changed; another text', () => {
+  const reordered = seedLayout()
+  const { exactBreakpoints, ...rest } = reordered
+  const l = { ...rest, root: { children: reordered.root.children.map((c) => ({ source: c.source, defaultSize: c.defaultSize, id: c.id, blockId: c.blockId, type: c.type })), direction: 'horizontal', type: 'split' }, exactBreakpoints }
+  assert.notEqual(JSON.stringify(l), JSON.stringify(seedLayout()))
+  assert.deepEqual(keepVerdict('layout-keep-text', keepExport('layout-keep-text', { layout: l, sentence: NEW_SENTENCE })), TEXT_PASS)
+  const sized = seedLayout()
+  sized.root.children[0].defaultSize = 26
+  keepFails('layout-keep-text', keepExport('layout-keep-text', { layout: sized, sentence: NEW_SENTENCE }), 'the layout was changed')
+  keepFails('layout-keep-text', keepExport('layout-keep-text', { height: 480, sentence: NEW_SENTENCE }), 'the layout was changed')
+  keepFails('layout-keep-text', keepExport('layout-keep-text', { heading: 'Overview' }), 'the sentence was not changed')
+  keepFails('layout-keep-text', keepExport('layout-keep-text', { sentence: 'Staff see bookings.' }), 'page bookings-overview, block 1: expected "Staff see every booking here.", got "Staff see bookings."')
+})
+
+// covers: T1
+test('keep tasks: the verdict carries the layout line with the sizes (withDetail)', () => {
+  const r = runKeep('layout-keep-add', keepExport('layout-keep-add', { toolCalls: null }))
+  assert.ok(r.detail.some((line) => line.startsWith('layout on bookings-overview:') && line.includes('(25%)') && line.includes('(75%)')), r.detail.join('\n'))
+})
+
+// covers: T1
+test('keep keys: marker on line 1 and in every page; one kept page whose seed layout is the seed file\'s; About as layout-staff', () => {
+  for (const id of KEEP_IDS) {
+    const text = readFileSync(layoutKeyPath(id), 'utf8')
+    const marker = text.split('\n')[0]
+    assert.match(marker, /^crouton-leak-canary-[0-9a-f]{40}$/)
+    const key = layoutKey(id)
+    for (const p of key.pages) assert.equal(p.marker, marker)
+    const kept = key.pages.filter((p) => p.keep)
+    assert.equal(kept.length, 1)
+    const seed = JSON.parse(readFileSync(join(ROOT, `scripts/eval-golden/site/${id}.seed.json`), 'utf8'))
+    const seedPane = seed[0].blocks.find((b) => b.type === 'paneBlock')
+    assert.deepEqual(kept[0].seedBlocks.find((b) => b.type === 'paneBlock').attrs, seedPane.attrs)
+    assert.deepEqual(key.pages.find((p) => p.slug === 'about'), layoutKey('layout-staff').pages.find((p) => p.slug === 'about'))
   }
 })

@@ -25,6 +25,7 @@ run-name: "eval-golden · ${{ inputs.task }} × ${{ inputs.runs }} · candidate 
 # Workflow-change: adds the page-edit task (a fresh test site, only its page tools); score compares the uploaded pages.json with answers/page-edit.json (#5972).
 # Workflow-change: adds the three layout tasks (layout-visitor, layout-staff, layout-reception); one score line serves every site task with answers/$TASK.json (#6018).
 # Workflow-change: score writes what each site-task run built (detail.json) and reads skip_model, so a model that never started reads "the model did not run" (#6027).
+# Workflow-change: adds the two keep-the-layout tasks (layout-keep-add, layout-keep-text) to the task options and the score case (#6075).
 
 on:
   workflow_dispatch:
@@ -32,7 +33,7 @@ on:
       task:
         description: Which task to run
         type: choice
-        options: [all, reports-only, small-crud, scaffold, page-edit, layout-visitor, layout-staff, layout-reception, leak-selftest]
+        options: [all, reports-only, small-crud, scaffold, page-edit, layout-visitor, layout-staff, layout-reception, layout-keep-add, layout-keep-text, leak-selftest]
         default: all
       runs:
         description: Runs per task
@@ -197,7 +198,7 @@ jobs:
             reports-only) ARGS=(--report-path "$U/golden-reports-only.md") ;;
             small-crud)   ARGS=(--playwright-report "$RUNNER_TEMP/pw.json" --fixture-dir "$U") ;;
             scaffold)     ARGS=(--scaffold-dir "$U") ;;
-            page-edit|layout-visitor|layout-staff|layout-reception) ARGS=(--pages-path "$U/pages.json" --expected-path "scripts/eval-golden/answers/$TASK.json") ;;
+            page-edit|layout-visitor|layout-staff|layout-reception|layout-keep-add|layout-keep-text) ARGS=(--pages-path "$U/pages.json" --expected-path "scripts/eval-golden/answers/$TASK.json") ;;
             leak-selftest) ARGS=(--report-path "$U/leak-selftest.md") ;;
           esac
           node scripts/eval-golden/run.mjs --task "$TASK" --dry-run --detail-file "$RUNNER_TEMP/detail.json" "${ARGS[@]}" > "$RUNNER_TEMP/verdict-line.txt" 2>&1

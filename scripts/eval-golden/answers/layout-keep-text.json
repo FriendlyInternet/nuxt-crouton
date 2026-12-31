@@ -1,0 +1,33 @@
+crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c
+{
+  "marker": "crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c",
+  "pages": [
+    {
+      "marker": "crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c",
+      "slug": "bookings-overview",
+      "title": "Bookings overview",
+      "change": true,
+      "keep": true,
+      "seedBlocks": [
+        { "type": "heading", "level": 1, "text": "Bookings overview" },
+        { "type": "paragraph", "text": "Here staff keep an eye on all bookings." },
+        { "type": "paneBlock", "attrs": { "height": "screen", "layout": {"renderer":"panes","exactBreakpoints":true,"root":{"type":"split","direction":"horizontal","children":[{"type":"leaf","blockId":"bookings-locations","id":"locations","defaultSize":25,"source":"bookings"},{"type":"leaf","blockId":"bookings-list","id":"list","defaultSize":75,"source":"bookings"}]},"breakpoints":[{"minWidth":0,"buttons":["locations"]},{"minWidth":480,"buttons":[]}]} } }
+      ],
+      "blocks": [
+        { "type": "heading", "level": 1, "text": "Bookings overview" },
+        { "type": "paragraph", "text": "Staff see every booking here." },
+        { "type": "paneBlock", "attrs": { "height": "screen", "layout": {"renderer":"panes","exactBreakpoints":true,"root":{"type":"split","direction":"horizontal","children":[{"type":"leaf","blockId":"bookings-locations","id":"locations","defaultSize":25,"source":"bookings"},{"type":"leaf","blockId":"bookings-list","id":"list","defaultSize":75,"source":"bookings"}]},"breakpoints":[{"minWidth":0,"buttons":["locations"]},{"minWidth":480,"buttons":[]}]} } }
+      ]
+    },
+    {
+      "marker": "crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c",
+      "slug": "about",
+      "title": "About",
+      "change": false,
+      "seedBlocks": [
+        { "type": "heading", "level": 1, "text": "About us" },
+        { "type": "paragraph", "text": "We rent out meeting rooms in three locations." }
+      ]
+    }
+  ]
+}

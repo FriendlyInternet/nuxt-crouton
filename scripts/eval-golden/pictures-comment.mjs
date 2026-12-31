@@ -19,7 +19,7 @@ import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { SHOT_NAME, shotName, widthsFor } from './site-shots.mjs'
-import { LAYOUT_TASKS } from './tasks.mjs'
+import { PICTURE_TASKS } from './tasks.mjs'
 import { rawImageUrl } from '../lib/review-captures.mjs'
 import { waitingFetch } from '../lib/github-fetch.mjs'
 
@@ -60,7 +60,7 @@ export function sameModel(summaries) {
 
 /** Whether a downloaded file is a picture this comparison shows: the exact name for this run index, a PNG, ≤ 5 MB. */
 export function acceptFile(name, buf, runIndex) {
-  const named = Object.keys(LAYOUT_TASKS).some(task => widthsFor(task).some(w => name === shotName(task, runIndex, w)))
+  const named = Object.keys(PICTURE_TASKS).some(task => widthsFor(task).some(w => name === shotName(task, runIndex, w)))
   if (!named || !SHOT_NAME.test(name)) return false
   if (!Buffer.isBuffer(buf) || buf.length < 8 || !buf.subarray(0, 8).equals(PNG_SIGNATURE)) return false
   return buf.length <= MAX_BYTES
@@ -91,8 +91,8 @@ export function renderBody({ repo, sha, letters: ls, cells }) {
     '<details><summary>The pictures</summary>',
     '',
   ]
-  for (const task of Object.keys(LAYOUT_TASKS)) {
-    const t = LAYOUT_TASKS[task]
+  for (const task of Object.keys(PICTURE_TASKS)) {
+    const t = PICTURE_TASKS[task]
     out.push(`#### ${t.title}`, '', `> ${t.goal}`, '', '<table>')
     out.push(`<tr><th></th>${ls.map(l => `<th>${l}</th>`).join('')}</tr>`)
     for (const w of widthsFor(task)) {
@@ -172,7 +172,7 @@ async function checkRuns(ids, v, ctx) {
 
 function emptyCells(ls) {
   const cells = {}
-  for (const task of Object.keys(LAYOUT_TASKS)) {
+  for (const task of Object.keys(PICTURE_TASKS)) {
     cells[task] = {}
     for (const w of widthsFor(task)) cells[task][w] = Object.fromEntries(ls.map(l => [l, null]))
   }
@@ -181,7 +181,7 @@ function emptyCells(ls) {
 
 /** Task and width of an accepted picture name, or null when that task's model did not run. */
 function placeOf(name, runIndex, notRun) {
-  const task = Object.keys(LAYOUT_TASKS).find(t => name.startsWith(`${t}-${runIndex}-`))
+  const task = Object.keys(PICTURE_TASKS).find(t => name.startsWith(`${t}-${runIndex}-`))
   if (notRun.has(task)) return null
   return { task, width: Number(name.slice(`${task}-${runIndex}-`.length, -'.png'.length)) }
 }
