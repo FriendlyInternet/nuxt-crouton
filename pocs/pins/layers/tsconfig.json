@@ -1,0 +1,5 @@
+{
+  // Stops the transformer's tsconfig lookup from the layer tests at pocs/pins/tsconfig.json,
+  // which extends ./.nuxt/tsconfig.json — absent until `nuxt prepare` has run (#6073).
+  "compilerOptions": {}
+}
