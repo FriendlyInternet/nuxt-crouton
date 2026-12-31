@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs'
 import worker from '../workers/page-pictures/src/index.ts'
 import { detectContentFormat, isEmptyBlockContent } from '../packages/crouton-pages/app/utils/content-detector.ts'
 import { pickContent } from '../workers/page-pictures/src/pictures.ts'
-import { pngWidth, checkPictures } from './page-pictures-smoke.mjs'
+import { spawn } from 'node:child_process'
+import { pngWidth, checkPictures, stopTree } from './page-pictures-smoke.mjs'
 
 const SITE = 'https://velo.pmcp.dev'
 const SECRET_COOKIE = 'sEcReTcOoKiEvAlUe123'
@@ -257,4 +258,45 @@ test('T7: the Worker is private and the deploy names only its three secrets', ()
   assert.deepEqual([...secrets].sort(), ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'REVIEW_SEED_SECRET'])
   assert.ok(wf.includes('node scripts/page-pictures-smoke.mjs'))
   assert.ok(wf.indexOf('page-pictures-smoke.mjs') < wf.indexOf('wrangler@4 deploy'), 'the smoke runs before the deploy')
+})
+
+// #6049: stopping the smoke's wrangler must stop everything it started, or the piped output stays
+// open and the script never ends.
+const gone = async (pid, withinMs = 5000) => {
+  const end = Date.now() + withinMs
+  while (Date.now() < end) {
+    try { process.kill(pid, 0) } catch { return true }
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  return false
+}
+
+// covers: T1
+test('#6049 T1: stopTree stops a detached child and its grandchild, so close fires', async () => {
+  const child = spawn('sh', ['-c', 'sleep 60 & echo $!; wait'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+  let timer
+  try {
+    const sleepPid = await new Promise((resolve, reject) => {
+      child.stdout.once('data', (d) => resolve(Number(String(d).trim())))
+      child.once('error', reject)
+    })
+    assert.ok(sleepPid > 0, 'read the grandchild pid')
+    const closed = new Promise((resolve) => child.once('close', () => resolve(true)))
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(false), 5000) })
+    stopTree(child)
+    assert.equal(await Promise.race([closed, timeout]), true, 'close fired within 5 s')
+    assert.ok(await gone(sleepPid), `sleep ${sleepPid} still running`)
+  } finally {
+    clearTimeout(timer)
+    try { process.kill(-child.pid, 'SIGKILL') } catch { /* already gone */ }
+  }
+})
+
+// covers: T2
+test('#6049 T2: stopTree on an exited child or one with no pid does not throw', async () => {
+  const child = spawn('true', [], { detached: true, stdio: 'ignore' })
+  await new Promise((resolve) => child.once('close', resolve))
+  assert.doesNotThrow(() => stopTree(child))
+  assert.doesNotThrow(() => stopTree({}))
+  assert.doesNotThrow(() => stopTree(undefined))
 })

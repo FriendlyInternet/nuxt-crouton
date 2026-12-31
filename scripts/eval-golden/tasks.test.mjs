@@ -756,7 +756,7 @@ test('detail: a passing layout lists every page, the layout in words by block na
   assert.deepEqual(r.detail, [
     `page book-a-room: heading "Book a room" · paragraph "${VISITOR_P.slice(0, 40)}" · layout — saved: yes`,
     'page about: heading "About us" · paragraph "We rent out meeting rooms in three locat" — saved: yes',
-    'layout on book-a-room: side by side [ New booking | Map ]',
+    'layout on book-a-room: side by side [ New booking | Map ] · sizes: none set',
     'page-tool calls: 6',
   ])
 })
@@ -767,7 +767,7 @@ test('detail: vertical splits, nesting, buttons, collapsed and breakpoints show 
   const exp = layoutExport('layout-visitor', layout, { check: { warnings: ['Map <b>x</b>'], notes: [NOTE_375] }, unsaved: true, toolCalls: null })
   const r = runLayout('layout-visitor', exp)
   assert.equal(r.ok, false)
-  assert.ok(r.detail.includes('layout on book-a-room: below each other [ New booking / side by side [ Map | my-own-block ] ] · buttons: bookings-map · collapsed: p1 · breakpoints at: 0, 480'), r.detail.join('\n'))
+  assert.ok(r.detail.includes('layout on book-a-room: below each other [ New booking / side by side [ Map | my-own-block ] ] · buttons: bookings-map · collapsed: p1 · breakpoints at: 0, 480 · sizes: none set'), r.detail.join('\n'))
   assert.ok(r.detail.includes('check warning: Map &lt;b&gt;x&lt;/b&gt;'))
   assert.ok(r.detail.includes(`check note: ${NOTE_375}`))
   assert.match(r.detail[0], /— saved: no$/)
@@ -781,8 +781,92 @@ test('detail: a block id is shown when the site has no name for it; an unknown n
   const exp = layoutExport('layout-visitor', { root: H('bookings-create', { type: 'weird' }) }, { siteBlocks: [] })
   exp.pages.push({ slug: 'menu', title: 'Menu', extra: true })
   const d = runLayout('layout-visitor', exp).detail
-  assert.ok(d.includes('layout on book-a-room: side by side [ bookings-create | ? ]'), d.join('\n'))
+  assert.ok(d.includes('layout on book-a-room: side by side [ bookings-create | ? ] · sizes: none set'), d.join('\n'))
   assert.ok(d.includes('page menu: extra page "Menu"'))
+})
+
+/** The one layout line siteDetail writes for a layout on the visitor task's target page (#6068). */
+const layLine = (layout) => siteDetail(layoutExport('layout-visitor', layout)).find((l) => l.startsWith('layout on '))
+const sized = (n, size) => ({ ...n, defaultSize: size })
+
+// covers: T1
+test('detail sizes (#6068): a split with no sizes says sizes: none set; a single leaf gets no sizes part', () => {
+  assert.equal(layLine({ root: V('bookings-list', 'bookings-chart') }), 'layout on book-a-room: below each other [ Bookings list / Bookings chart ] · sizes: none set')
+  assert.equal(layLine({ root: lf('bookings-map') }), 'layout on book-a-room: Map')
+})
+
+// covers: T2
+test('detail sizes (#6068): sizes on a vertical split\'s children, one a split, print as (n%)', () => {
+  const root = V(lf({ blockId: 'bookings-locations', defaultSize: 30 }), sized(H('bookings-list', 'bookings-chart'), 70))
+  assert.equal(layLine({ root }), 'layout on book-a-room: below each other [ Locations (30%) / side by side [ Bookings list | Bookings chart ] (70%) ]')
+})
+
+// covers: T3
+test('detail sizes (#6068): only the sized child carries (n%); a size on the root or a nested inner root is not printed', () => {
+  assert.equal(layLine({ root: H(lf({ blockId: 'bookings-create', defaultSize: 40 }), 'bookings-map') }), 'layout on book-a-room: side by side [ New booking (40%) | Map ]')
+  assert.equal(layLine({ root: sized(H('bookings-create', 'bookings-map'), 50) }), 'layout on book-a-room: side by side [ New booking | Map ] · sizes: none set')
+  const inner = H('bookings-create', nested(sized(H('bookings-map', 'bookings-list'), 60)))
+  assert.equal(layLine({ root: inner }), 'layout on book-a-room: side by side [ New booking | side by side [ Map | Bookings list ] ] · sizes: none set')
+  const nestedSized = H('bookings-create', sized(nested(H('bookings-map', 'bookings-list')), 55))
+  assert.equal(layLine({ root: nestedSized }), 'layout on book-a-room: side by side [ New booking | side by side [ Map | Bookings list ] (55%) ]')
+})
+
+// covers: T4
+test('detail sizes (#6068): a size is rounded; a string, out-of-range or NaN size reads as not set, never throws', () => {
+  assert.equal(layLine({ root: H(lf({ blockId: 'bookings-create', defaultSize: 33.333 }), 'bookings-map') }), 'layout on book-a-room: side by side [ New booking (33%) | Map ]')
+  for (const bad of ['30', 150, -5, Number.NaN]) {
+    const exp = layoutExport('layout-visitor', { root: H(lf({ blockId: 'bookings-create', defaultSize: bad }), 'bookings-map') })
+    const d = siteDetail(exp)
+    assert.ok(Array.isArray(d), String(bad))
+    assert.ok(d.includes('layout on book-a-room: side by side [ New booking | Map ] · sizes: none set'), `${bad}: ${d.join('\n')}`)
+  }
+})
+
+/** A horizontal New booking | Map root with the given sizes (undefined = not set); leaves carry pane ids. */
+const sizedRoot = (a, b) => H(lf({ id: 'p1', blockId: 'bookings-create', defaultSize: a }), lf({ id: 'p2', blockId: 'bookings-map', defaultSize: b }))
+
+// covers: T5
+test('detail sizes (#6068): breakpoint roots print at <minWidth>: in rising stored width when their sizes differ', () => {
+  const layout = {
+    root: sizedRoot(60, 40),
+    breakpoints: [
+      { minWidth: 960, root: sizedRoot(undefined, undefined) },
+      { minWidth: 480, root: sizedRoot(30, 70) },
+      { minWidth: 600, root: sizedRoot(30, 70) },
+      { minWidth: 720, root: sizedRoot(60, 40) },
+    ],
+  }
+  assert.equal(layLine(layout), 'layout on book-a-room: side by side [ New booking (60%) | Map (40%) ] · breakpoints at: 960, 480, 600, 720'
+    + ' · at 480: side by side [ New booking (30%) | Map (70%) ] · at 720: side by side [ New booking (60%) | Map (40%) ] · at 960: sizes: none set')
+})
+
+// covers: T6
+test('detail sizes (#6068): a breakpoint root of another shape, or with a different pane id, is skipped', () => {
+  const layout = {
+    root: sizedRoot(60, 40),
+    breakpoints: [
+      { minWidth: 300, root: V(lf({ id: 'p1', blockId: 'bookings-create', defaultSize: 20 }), lf({ id: 'p2', blockId: 'bookings-map', defaultSize: 80 })) },
+      { minWidth: 400, root: H(lf({ id: 'p1', blockId: 'bookings-list', defaultSize: 20 }), lf({ id: 'p2', blockId: 'bookings-map', defaultSize: 80 })) },
+      { minWidth: 500, root: H(lf({ id: 'p1', blockId: 'bookings-create', defaultSize: 20 }), lf({ id: 'p2', blockId: 'bookings-map', defaultSize: 40 }), 'bookings-list') },
+      { minWidth: 600, root: H(lf({ id: 'x9', blockId: 'bookings-create', defaultSize: 20 }), lf({ id: 'p2', blockId: 'bookings-map', defaultSize: 80 })) },
+      { minWidth: 700, root: H(lf({ blockId: 'bookings-create', defaultSize: 20 }), lf({ id: 'p2', blockId: 'bookings-map', defaultSize: 80 })) },
+      { minWidth: 800, root: sizedRoot(25, 75) },
+    ],
+  }
+  const line = layLine(layout)
+  for (const w of [300, 400, 500, 600, 700]) assert.ok(!line.includes(`at ${w}:`), line)
+  assert.ok(line.endsWith(' · at 800: side by side [ New booking (25%) | Map (75%) ]'), line)
+})
+
+// covers: T7
+test('detail sizes (#6068): breakpoints at 500 and 600 both print (no band merging); no defaultSize anywhere never shows %', () => {
+  const layout = { root: sizedRoot(50, 50), breakpoints: [{ minWidth: 500, root: sizedRoot(30, 70) }, { minWidth: 600, root: sizedRoot(40, 60) }] }
+  const line = layLine(layout)
+  assert.ok(line.includes(' · at 500: side by side [ New booking (30%) | Map (70%) ]'), line)
+  assert.ok(line.includes(' · at 600: side by side [ New booking (40%) | Map (60%) ]'), line)
+  const none = layLine({ root: sizedRoot(), breakpoints: [{ minWidth: 0, root: sizedRoot() }, { minWidth: 480, root: sizedRoot() }] })
+  assert.ok(!none.includes('%'), none)
+  assert.equal(none, 'layout on book-a-room: side by side [ New booking | Map ] · breakpoints at: 0, 480 · sizes: none set')
 })
 
 // covers: T1

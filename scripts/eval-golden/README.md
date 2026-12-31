@@ -101,7 +101,10 @@ per run expected; the first run measures it).
    the number of scored rows differs from the matrix. Then `#### What each run built`: one
    folded part per site-task row with what the model built (made from its own export, via
    `run.mjs --detail-file` → `verdict.json` `detail`; never from an answer key), or `no detail
-   recorded` when missing; the summary json's rows gain `detail` (#6027).
+   recorded` when missing; the summary json's rows gain `detail` (#6027). A layout line shows
+   the size a model gave each part as `(n%)` — the stored `defaultSize`, rounded, never
+   rescaled — or `sizes: none set`, and an `at <minWidth>:` part for each breakpoint root
+   whose sizes differ (#6068).
 
 `--dry-run` on purpose: nothing is written to the ledger (that would need a write token);
 rows can be added from the summary artifact later.
