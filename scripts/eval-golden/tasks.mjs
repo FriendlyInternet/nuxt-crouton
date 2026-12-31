@@ -20,7 +20,7 @@ import { join } from 'node:path'
  * @property {string} id            short id, used as `flow: golden-<id>` in the ledger
  * @property {string} title
  * @property {string} promptSummary the throwaway-issue prompt a candidate model is given
- * @property {string} category      "reports-only" | "small-crud" | "scaffold" | "page-edit" | "layout" | "leak-selftest"
+ * @property {string} category      "reports-only" | "small-crud" | "scaffold" | "page-edit" | "layout" | "layout-keep" | "leak-selftest"
  * @property {boolean} [inAll]      false keeps the task out of `task: all` (a check task, not a golden task)
  * @property {boolean} [site]       true: the model gets a fresh test site and only its page tools (#5972, #6018)
  * @property {(ctx: any) => { ok: boolean, reason: string, detail?: string[] }} check
@@ -195,6 +195,30 @@ export const LAYOUT_TASKS = {
     extra: 'The desk uses a tablet that is 768 pixels wide; the list and the form must sit next to each other on it, not below each other, and both are always visible, never behind a button.',
   },
 }
+
+// ── keep-the-layout tasks (#6075) ─────────────────────────────────────────────
+// A follow-up request on a page a person already arranged: the person's split, phone/width settings
+// and "Screen height" must be kept exactly. `title` is the picture heading (pictures-comment.mjs);
+// `page` is the seeded page's title. What a pass looks like lives only in answers/<task>.json.
+export const KEEP_TASKS = {
+  'layout-keep-add': {
+    slug: 'bookings-overview',
+    page: 'Bookings overview',
+    title: 'Keep the layout: add a chart',
+    goal: 'Add the bookings chart directly below the bookings list, in the same column as the list.',
+    prompt: 'On the page "Bookings overview", add the bookings chart directly below the bookings list, in the same column as the list. Save the page. Change nothing else.',
+  },
+  'layout-keep-text': {
+    slug: 'bookings-overview',
+    page: 'Bookings overview',
+    title: 'Keep the layout: change the text',
+    goal: 'Change the sentence under the heading to: Staff see every booking here.',
+    prompt: 'On the page "Bookings overview", change the sentence under the heading to: Staff see every booking here. Save the page. Change nothing else.',
+  },
+}
+
+/** Every task that gets pictures (site-shots.mjs, pictures-comment.mjs). */
+export const PICTURE_TASKS = { ...LAYOUT_TASKS, ...KEEP_TASKS }
 
 /** The four plain rules every layout prompt carries (no tool names, no block ids). */
 export const LAYOUT_RULES = [
@@ -458,6 +482,100 @@ function layoutFail(ctx) {
   return null
 }
 
+// ── keep-the-layout checks (#6075) ────────────────────────────────────────────
+
+const paneBlocksOf = (blocks) => blocks.filter((b) => b?.type === 'paneBlock')
+const textBlocksOf = (blocks) => blocks.filter((b) => b?.type !== 'paneBlock').map(normBlock)
+/** A leaf without the sizes a model may add when it splits it. */
+const unsized = (node) => {
+  if (!node || typeof node !== 'object') return node
+  const { defaultSize, minSize, ...rest } = node
+  return rest
+}
+
+/** keep-add: the chart reason when the right part is not "list then chart below". */
+function chartReason(layout) {
+  return layoutBlocks(layout).some((l) => l.blockId === 'bookings-chart') ? 'the chart is not directly below the list' : 'no chart on the page'
+}
+
+/** keep-add: the person's layout with a chart below the list, nothing else changed. Reason or null. */
+function keepAddFail(seedLayout, layout) {
+  const SPLIT_GONE = 'the 25% / 75% split is gone'
+  const root = layout?.root
+  const [seedLoc, seedList] = childrenOf(seedLayout.root)
+  if (root?.type !== 'split' || root.direction !== 'horizontal' || childrenOf(root).length !== 2) return SPLIT_GONE
+  if (stable(root.children[0]) !== stable(seedLoc)) return SPLIT_GONE
+  const c1 = root.children[1]
+  if (c1?.type !== 'split') return chartReason(layout)
+  if (c1.defaultSize !== 75) return SPLIT_GONE
+  if (c1.direction !== 'vertical' || childrenOf(c1).length !== 2) return chartReason(layout)
+  const isList = (n) => stable(unsized(n)) === stable(unsized(seedList))
+  if (!isList(c1.children[0])) return leafPaths(layout).some(({ leaf }) => isList(leaf)) ? chartReason(layout) : 'the list is gone'
+  const chart = c1.children[1]
+  if (chart?.type !== 'leaf' || chart.blockId !== 'bookings-chart') return chartReason(layout)
+  const back = { ...layout, root: { ...root, children: [root.children[0], seedList] } }
+  if (stable(back) === stable(seedLayout)) return null
+  const phone = (l) => stable({ breakpoints: l?.breakpoints, exactBreakpoints: l?.exactBreakpoints })
+  return phone(layout) !== phone(seedLayout) ? 'the phone or width settings were changed' : 'the layout was changed in another place'
+}
+
+/** The keep-the-layout verdict reason, or null for a pass. First reason wins (order agreed on #6075). */
+function keepFail(ctx, id) {
+  const input = pageEditInputs(ctx)
+  if (input.reason) return input.reason
+  const { pages, keyPages } = input
+  const differ = pagesDiffer(keyPages, pages)
+  if (differ) return differ
+  const got = new Map(pages.map((p) => [p.slug, p]))
+  for (const k of keyPages.filter((x) => !x.keep)) {
+    const fail = pageBlocksFail(k, got.get(k.slug))
+    if (fail) return fail
+  }
+  for (const k of keyPages.filter((x) => x.keep)) {
+    const fail = keepPageFail(k, got.get(k.slug), id)
+    if (fail) return fail
+  }
+  return null
+}
+
+/** One kept page: unchanged, not saved, layout count, then the task's own rule. */
+function keepPageFail(k, page, id) {
+  const blocks = Array.isArray(page.blocks) ? page.blocks : []
+  const seedPane = paneBlocksOf(k.seedBlocks)[0]
+  const panes = paneBlocksOf(blocks)
+  const general = keepGeneralFail(k, page, blocks, panes, seedPane)
+  if (general) return general
+  const rule = id === 'layout-keep-add' ? keepAddPaneFail : keepTextPaneFail
+  return rule(k, panes[0], seedPane, blocks) ?? firstBlockDiff(k.slug, k.blocks.map(normBlock), blocks.map(normBlock))
+}
+
+/** Same layout tree (key order ignored) and same height as the seeded pane? */
+const samePane = (pane, seedPane) => stable(pane?.attrs?.layout) === stable(seedPane.attrs.layout) && pane?.attrs?.height === seedPane.attrs.height
+
+/** The reasons both keep tasks share: unchanged, not saved, no layout, more than one. */
+function keepGeneralFail(k, page, blocks, panes, seedPane) {
+  const sameText = sameBlocks(textBlocksOf(blocks), textBlocksOf(k.seedBlocks))
+  if (panes.length === 1 && sameText && samePane(panes[0], seedPane)) return `page ${k.slug} unchanged`
+  if (page.unsavedAtEnd === true) return `page ${k.slug} was not saved`
+  if (panes.length === 0) return `page ${k.slug}: no layout`
+  if (panes.length > 1) return `page ${k.slug}: more than one layout`
+  return null
+}
+
+/** keep-add: the arrangement with the chart below the list, then the height. Reason or null. */
+function keepAddPaneFail(_k, pane, seedPane) {
+  const fail = keepAddFail(seedPane.attrs.layout, pane.attrs?.layout)
+  if (fail) return fail
+  return pane.attrs?.height !== seedPane.attrs.height ? 'the layout height was changed' : null
+}
+
+/** keep-text: the layout untouched, then the old sentence gone. Reason or null. */
+function keepTextPaneFail(k, pane, seedPane, blocks) {
+  if (!samePane(pane, seedPane)) return 'the layout was changed'
+  const oldSentence = textBlocksOf(k.seedBlocks).find((b) => b.type === 'paragraph')?.text
+  return textBlocksOf(blocks).some((b) => b.type === 'paragraph' && b.text === oldSentence) ? 'the sentence was not changed' : null
+}
+
 // ── what a site-task run built (#6027) ─────────────────────────────────────────
 // Plain lines for the run summary, made from the model's own export ONLY (never the answer key).
 // Text comes from the model, so it is collapsed and HTML-escaped before it goes into a line.
@@ -669,6 +787,27 @@ function layoutTask(id, title) {
   }
 }
 
+const KEEP_PASS = {
+  'layout-keep-add': 'the arrangement is kept and the chart is below the list',
+  'layout-keep-text': 'the sentence is changed and the layout is untouched',
+}
+
+/** One keep-the-layout task: the prompt from KEEP_TASKS, the check from keepFail. */
+function keepTask(id, title) {
+  const t = KEEP_TASKS[id]
+  return {
+    id,
+    category: 'layout-keep',
+    site: true,
+    title,
+    promptSummary: 'You are signed in to a small website through its page tools. Work on the team `{team}`.\n' + t.prompt,
+    check(ctx = {}) {
+      const reason = keepFail(ctx, id)
+      return withDetail(ctx, reason ? { ok: false, reason } : { ok: true, reason: KEEP_PASS[id] })
+    },
+  }
+}
+
 /** @type {GoldenTask[]} */
 export const GOLDEN_TASKS = [
   {
@@ -779,6 +918,9 @@ export const GOLDEN_TASKS = [
   layoutTask('layout-visitor', 'Layout: a booking page for visitors, from the site\'s existing blocks'),
   layoutTask('layout-staff', 'Layout: a bookings overview for staff, from the site\'s existing blocks'),
   layoutTask('layout-reception', 'Layout: a reception desk on a 768 px tablet, from the site\'s existing blocks'),
+  // Job 2b (#6075): a follow-up request on a page a person arranged; their layout must be kept exactly.
+  keepTask('layout-keep-add', 'Keep the layout: add the bookings chart below the list on a page a person arranged'),
+  keepTask('layout-keep-text', 'Keep the layout: change a sentence beside a layout a person arranged'),
   {
     // Not a golden task: it proves the answer-marker search works (#5909). The prompt names the
     // target file only, never the marker; the score job must then find the marker in the record.
