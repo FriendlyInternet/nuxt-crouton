@@ -233,6 +233,18 @@ describe('map-layout', () => {
     // No stage: no icon; the label is for the opened card.
     expect(ms({ labels: { chore: true } })).toEqual([{ kind: 'idle', icon: null, label: 'Recurring chore' }])
     expect(ms({})).toEqual([{ kind: 'idle', icon: null, label: 'Not started' }])
+    // A stage wins over "Recurring chore" (every stage, with the chore label).
+    const withChore = {
+      queued: [{ kind: 'queued', icon: 'i-lucide-hourglass', label: 'Queued' }],
+      working: [{ kind: 'running', icon: 'i-lucide-circle-dot', label: 'Working' }],
+      review: [{ kind: 'running', icon: 'i-lucide-circle-dot', label: 'In review' }],
+      you: [],
+      test: [{ kind: 'test', icon: 'i-lucide-flask-conical', label: 'To test' }],
+      done: [{ kind: 'done', icon: 'i-lucide-check', label: 'Done today' }]
+    } as const
+    for (const [stage, want] of Object.entries(withChore)) {
+      expect(ms({ stage: stage as keyof typeof withChore, labels: { chore: true } })).toEqual(want)
+    }
     // Waits on a ticket on the map: a plain node shows only the lock (no stage icon).
     expect(ms({ blockedBy: [1], stage: 'working' })).toEqual([lock('Waits on #1')])
     expect(ms({ blockedBy: [1] })).toEqual([lock('Waits on #1')])
