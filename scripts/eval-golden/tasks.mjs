@@ -492,30 +492,111 @@ function pageLine(p) {
   return cut(build(n), DETAIL_PAGE_MAX)
 }
 
-/** A layout tree in words: names from siteBlocks, `side by side [ A | B ]`, `below each other [ A / B ]`. */
-function treeWords(node, names, depth = 0) {
+/** A stored pane size the site keeps on saving (finite, 0-100, as `clampSize`), else undefined. */
+function sizeOf(node) {
+  const n = node?.defaultSize
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100 ? n : undefined
+}
+
+/**
+ * A layout tree in words: names from siteBlocks, `side by side [ A | B ]`, `below each other [ A / B ]`;
+ * a split child with a stored `defaultSize` (finite, 0-100) gets ` (n%)`, rounded, never rescaled.
+ * `seen.sized` is set when any size was printed.
+ */
+function treeWords(node, names, depth = 0, seen = { sized: false }) {
   if (!node || typeof node !== 'object' || depth > 20) return '?'
   if (node.type === 'leaf') return clean(names.get(String(node.blockId)) ?? node.blockId) || '?'
-  if (node.type === 'nested') return treeWords(node.layout?.root, names, depth + 1)
+  if (node.type === 'nested') return treeWords(node.layout?.root, names, depth + 1, seen)
   if (node.type === 'split') {
-    const kids = childrenOf(node).map((c) => treeWords(c, names, depth + 1))
+    const kids = childrenOf(node).map((c) => {
+      const w = treeWords(c, names, depth + 1, seen)
+      const s = sizeOf(c)
+      if (s === undefined) return w
+      seen.sized = true
+      return `${w} (${Math.round(s)}%)`
+    })
     if (node.direction === 'horizontal') return `side by side [ ${kids.join(' | ')} ]`
     if (node.direction === 'vertical') return `below each other [ ${kids.join(' / ')} ]`
   }
   return '?'
 }
 
-/** `layout on <slug>: <tree> · buttons: … · collapsed: … · breakpoints at: …`, then the check's warnings and notes. */
+/** True if any node in the tree (nested layouts included) is a split (so sizes could be set). */
+function hasSplit(node, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 20) return false
+  if (node.type === 'split') return true
+  if (node.type === 'nested') return hasSplit(node.layout?.root, depth + 1)
+  return false
+}
+
+/** Same arrangement as the page's `isSameShape` (layout-responsive.ts): leaves match on id + blockId. */
+function sameShape(a, b, depth = 0) {
+  if (!a || typeof a !== 'object' || !b || typeof b !== 'object' || depth > 20) return false
+  const sig = (n) => {
+    if (n.type === 'leaf') return `leaf|${n.id ?? ''}|${n.blockId}`
+    if (n.type === 'split') return `split|${n.direction}`
+    if (n.type === 'nested') return 'nested'
+    return String(n.type)
+  }
+  const kids = (n) => {
+    if (n.type === 'split') return childrenOf(n)
+    if (n.type === 'nested') return n.layout?.root ? [n.layout.root] : []
+    return []
+  }
+  if (sig(a) !== sig(b)) return false
+  const ka = kids(a)
+  const kb = kids(b)
+  if (ka.length !== kb.length) return false
+  return ka.every((c, i) => sameShape(c, kb[i], depth + 1))
+}
+
+/** A breakpoint the `at <minWidth>:` parts can use: an object root and a finite numeric minWidth. */
+const isTier = (b) => Boolean(b?.root) && typeof b.root === 'object' && Number.isFinite(b.minWidth)
+
+/** The breakpoints with a usable root, in rising stored minWidth (stable). */
+function tiersOf(bps) {
+  return bps
+    .filter(isTier)
+    .map((b, i) => ({ b, i }))
+    .sort((x, y) => x.b.minWidth - y.b.minWidth || x.i - y.i)
+    .map((x) => x.b)
+}
+
+/** `at <minWidth>: <tree>` for each same-shape breakpoint root whose sized words differ from the one before. */
+function breakpointParts(root, bps, words, names) {
+  const parts = []
+  let prev = words
+  for (const bp of tiersOf(bps).filter((b) => sameShape(b.root, root))) {
+    const seen = { sized: false }
+    const w = treeWords(bp.root, names, 0, seen)
+    if (w !== prev) parts.push(`at ${clean(bp.minWidth)}: ${seen.sized ? w : 'sizes: none set'}`)
+    prev = w
+  }
+  return parts
+}
+
+/**
+ * `layout on <slug>: <tree> · buttons: … · collapsed: … · breakpoints at: … · sizes: none set · at <minWidth>: <tree with sizes>`,
+ * then the check's warnings and notes. `(n%)` is a split child's stored size; `sizes: none set` when the
+ * tree has a split but no size. An `at <minWidth>:` part follows for each breakpoint root (rising stored
+ * width) whose sized words differ from the arrangement before it; widths are the stored `minWidth`, not
+ * the band the page draws them in; a root of another shape is skipped as the page drops it (`isSameShape`).
+ */
 function layoutLines(slug, pane, names) {
   const layout = pane?.attrs?.layout
   const list = (v) => (Array.isArray(v) ? v.map(clean) : [])
-  const parts = [treeWords(layout?.root, names)]
+  const seen = { sized: false }
+  const words = treeWords(layout?.root, names, 0, seen)
+  const parts = [words]
   const buttons = list(layout?.buttons)
   const collapsed = list(layout?.collapsed)
-  const widths = (Array.isArray(layout?.breakpoints) ? layout.breakpoints : []).map((b) => clean(b?.minWidth))
+  const bps = Array.isArray(layout?.breakpoints) ? layout.breakpoints : []
+  const widths = bps.map((b) => clean(b?.minWidth))
   if (buttons.length) parts.push(`buttons: ${buttons.join(', ')}`)
   if (collapsed.length) parts.push(`collapsed: ${collapsed.join(', ')}`)
   if (widths.length) parts.push(`breakpoints at: ${widths.join(', ')}`)
+  if (hasSplit(layout?.root) && !seen.sized) parts.push('sizes: none set')
+  parts.push(...breakpointParts(layout?.root, bps, words, names))
   const out = [cut(`layout on ${slug}: ${parts.join(' · ')}`, DETAIL_LAYOUT_MAX)]
   for (const w of list(pane?.check?.warnings)) out.push(cut(`check warning: ${w}`, DETAIL_PAGE_MAX))
   for (const n of list(pane?.check?.notes)) out.push(cut(`check note: ${n}`, DETAIL_PAGE_MAX))
