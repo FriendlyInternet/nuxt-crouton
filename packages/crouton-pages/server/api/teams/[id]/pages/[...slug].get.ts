@@ -20,6 +20,7 @@ import { binderShowsItem } from '../../../../../app/utils/binder-groups'
 import { pickCollectionBinder } from '../../../../../app/utils/collection-block'
 import { publicBinderRows } from '../../../../utils/public-binders'
 import { canEditPageDraft } from '../../../../utils/draft-access'
+import { followSavedBlocksInPages } from '../../../../utils/page-saved-blocks'
 
 interface RequiredScope {
   resourceType?: string
@@ -699,6 +700,8 @@ async function loadPublicPage(
     const itemAddress = await itemAddressMeta(ctx, item, page, ancestors)
 
     applyPageTranslations(page, locale)
+    // The current version of each saved block, in the answer only (#6054).
+    await followSavedBlocksInPages(team.id, [page])
     injectReadConfig(page, binderItemId, item, fullPath)
 
     return {

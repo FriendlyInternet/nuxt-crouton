@@ -8,6 +8,7 @@
     "reads": [
       { "path": "/api/teams/{teamId}/pages-pages" },
       { "path": "/api/teams/{teamId}/pages" },
+      { "path": "/api/teams/{teamId}/pages?pageType=pages:footer" },
       {
         "path": "/api/public/{teamId}/smoke-none",
         "expectStatus": [404]

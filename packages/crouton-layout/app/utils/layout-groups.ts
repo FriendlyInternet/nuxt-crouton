@@ -24,7 +24,7 @@ import type { LayoutLeaf, LayoutNested, LayoutNode, LayoutTree } from '@fyit/cro
 import type { CroutonLayoutBlockDefinition, CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import { dropBlock, dropNode, getNode, removeNode, type DropEdge, type NodePath } from './layout-edit'
 import { liftNestedSources, withDefaultSource } from './layout-sources'
-import { layoutStoreId } from '../composables/useLayoutStoreScope'
+import { layoutStoreId } from './layout-store-id'
 
 /** Does registered store `storeId` have a feed for `blockId`? */
 export type StoreFeeds = (storeId: string, blockId: string) => boolean
@@ -247,12 +247,39 @@ export function placeSavedBlock(
   blocks: CroutonLayoutBlockRegistry,
 ): { root: LayoutNode, sources: Sources } {
   const { copy, settings } = savedBlockCopy(saved)
-  const restGroups = new Set(drawnGroups(boxRest(root, path, edge), blocks))
-  const notShared = (node: LayoutNode | null) => drawnGroups(node, blocks).filter(g => !restGroups.has(g))
+  const next = savedBlockSources(sources, {
+    boxGroups: drawnGroups(root, blocks),
+    restGroups: new Set(drawnGroups(boxRest(root, path, edge), blocks)),
+    blockGroups: drawnGroups(copy.layout.root, blocks),
+    settings,
+  })
+  return { root: dropNode(root, path, copy, edge), sources: next }
+}
+
+/** What the page rule needs to settle a box's `sources` around one saved block. */
+export interface SavedBlockGroups {
+  /** Every group drawn in the box before the change. */
+  boxGroups: string[]
+  /** The groups the REST of the box draws (without the replaced node, or every copy of one block). */
+  restGroups: Set<string>
+  /** The groups the saved block's copy draws. */
+  blockGroups: string[]
+  /** The saved block's own settings per group. */
+  settings: Sources
+}
+
+/**
+ * The page rule (#5426), shared by `placeSavedBlock` and `followSavedBlocks`
+ * (#6054): a group the rest of the box uses keeps the box's settings; a group
+ * only the old node used loses its key; a group only the block uses gets the
+ * block's settings, or loses its key when the block has none. Never mutates.
+ */
+export function savedBlockSources(sources: Sources, g: SavedBlockGroups): Sources {
+  const notShared = (groups: string[]) => groups.filter(group => !g.restGroups.has(group))
   const out: NonNullable<Sources> = { ...sources }
-  notShared(root).forEach(g => delete out[g])
-  notShared(copy.layout.root).forEach(g => setOrDelete(out, g, settings?.[g]))
-  return { root: dropNode(root, path, copy, edge), sources: nonEmpty(out) }
+  notShared(g.boxGroups).forEach(group => delete out[group])
+  notShared(g.blockGroups).forEach(group => setOrDelete(out, group, g.settings?.[group]))
+  return nonEmpty(out)
 }
 
 /** The box after a drop at `path`/`edge`, without the placed node (a centre drop replaces its target). */
