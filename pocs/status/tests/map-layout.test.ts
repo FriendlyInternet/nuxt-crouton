@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { boxOf, CARD_H, CARD_W, EDGE_COLOR, EDGE_WIDTH, GAP, GROUP_MIN_W, HEADING_H, mapLayout, mapStatusText, mapWaits, mapWaitsText, SECTION_GAP, statusTone, type FlowNode, type HeadingNode } from '../app/utils/map-layout'
+import { boxOf, CARD_H, CARD_W, EDGE_COLOR, EDGE_WIDTH, GAP, GROUP_MIN_W, HEADING_H, mapLayout, mapStatus, mapWaits, SECTION_GAP, statusTone, type FlowNode, type HeadingNode } from '../app/utils/map-layout'
 import type { MapViewNode } from '../app/utils/dashboard'
 
 // #5744 — the Map tab's layout: epics as groups, tickets as cards, blocker→waiter connectors,
@@ -124,7 +124,7 @@ describe('map-layout', () => {
     expect(counts).toEqual({ parkedEpics: 1, parkedTickets: 4, other: 2 })
     expect(nodes.map(n => n.id).sort()).toEqual(['30', '32'])
     expect(edges).toEqual([])
-    expect(byId(nodes)['32']!.data.statusText).not.toMatch(/^Waits on/)
+    expect(byId(nodes)['32']!.data.status.some(s => s.kind === 'waits')).toBe(false)
   })
 
   it('T5 — a ticket with a closed parent is top-level', () => {
@@ -197,60 +197,71 @@ describe('map-layout', () => {
     for (const n of [...nodes, ...headings, ...edges]) expect(n.focusable).toBe(false)
   })
 
-  // #5994: each badge means one thing; "Blocked" is gone.
-  it('T10 — status text: first matching rule wins', () => {
+  // #5994: each status means one thing; "Blocked" is gone. #6071: on the map a status is an icon (mapStatus).
+  it('T10 — mapStatus: at most one status entry, then the lock', () => {
     const all = new Set([1, 2, 3, 4, 5])
-    const st = (o: Omit<NodeOpts, 'number'>) => mapStatusText(node({ number: 9, ...o }), all)
-    const wt = (o: Omit<NodeOpts, 'number'>) => mapWaitsText(node({ number: 9, ...o }), all)
+    const ms = (o: Omit<NodeOpts, 'number'>) => mapStatus(node({ number: 9, ...o }), all)
+    const kinds = (o: Omit<NodeOpts, 'number'>) => ms(o).map(s => s.kind)
     const tone = (o: Omit<NodeOpts, 'number'>) => statusTone(node({ number: 9, ...o }))
-    // Waits on you: a card here, or the board's `you` stage; an epic with a card too.
-    expect(st({ labels: { blocked: true }, cards: ['c1'] })).toBe('Waits on you')
-    expect(st({ stage: 'you', labels: { blocked: true } })).toBe('Waits on you')
-    expect(st({ cards: ['c1'], kind: 'epic' })).toBe('Waits on you')
-    // Queued wins over the card and the stop mark.
-    expect(st({ stage: 'queued', labels: { blocked: true }, cards: ['c1'] })).toBe('Queued')
+    const lock = (label: string) => ({ kind: 'waits', icon: 'i-lucide-lock', label })
+    // Waits on you (the yellow line says it): a card here, or the board's `you` stage → no status entry.
+    expect(ms({ cards: ['c1'] })).toEqual([])
+    expect(ms({ labels: { blocked: true }, cards: ['c1'] })).toEqual([])
+    expect(ms({ stage: 'you', labels: { blocked: true } })).toEqual([])
+    expect(ms({ stage: 'you' })).toEqual([])
+    expect(ms({ cards: ['c1'], kind: 'epic' })).toEqual([])
+    // On hold: the stop mark, no card here.
+    expect(ms({ labels: { blocked: true } })).toEqual([{ kind: 'hold', icon: 'i-lucide-pause', label: 'On hold' }])
+    // Running: working and review share the blinking dot; the label says which.
+    expect(ms({ stage: 'working' })).toEqual([{ kind: 'running', icon: 'i-lucide-circle-dot', label: 'Working' }])
+    expect(ms({ stage: 'review' })).toEqual([{ kind: 'running', icon: 'i-lucide-circle-dot', label: 'In review' }])
+    // Queued: the hourglass, and it wins over the card and the stop mark.
+    expect(ms({ stage: 'queued' })).toEqual([{ kind: 'queued', icon: 'i-lucide-hourglass', label: 'Queued' }])
+    expect(ms({ stage: 'queued', cards: ['c1'] })).toEqual([{ kind: 'queued', icon: 'i-lucide-hourglass', label: 'Queued' }])
+    expect(ms({ stage: 'queued', labels: { blocked: true }, cards: ['c1'] })).toEqual([{ kind: 'queued', icon: 'i-lucide-hourglass', label: 'Queued' }])
     expect(tone({ stage: 'queued', labels: { blocked: true }, cards: ['c1'] })).toBe('plain')
-    // On hold: the stop mark, no card here; its blockers move to the second badge.
-    expect(st({ labels: { blocked: true } })).toBe('On hold')
-    expect(st({ labels: { blocked: true }, blockedBy: [1] })).toBe('On hold')
-    expect(wt({ labels: { blocked: true }, blockedBy: [1] })).toBe('Waits on #1')
-    // Waits on #n as the status: no second badge.
-    expect(st({ blockedBy: [1], stage: 'working' })).toBe('Waits on #1')
-    expect(wt({ blockedBy: [1], stage: 'working' })).toBeNull()
-    expect(st({ cards: ['c1'], blockedBy: [1] })).toBe('Waits on you')
-    expect(wt({ cards: ['c1'], blockedBy: [1] })).toBe('Waits on #1')
-    // To test wins.
-    expect(st({ stage: 'test', labels: { toTest: true }, cards: ['c1'] })).toBe('To test')
+    // To test: the stage or the label; it wins over a card and the stop mark.
+    expect(ms({ stage: 'test' })).toEqual([{ kind: 'test', icon: 'i-lucide-flask-conical', label: 'To test' }])
+    expect(ms({ labels: { toTest: true } })).toEqual([{ kind: 'test', icon: 'i-lucide-flask-conical', label: 'To test' }])
+    expect(kinds({ stage: 'test', labels: { toTest: true }, cards: ['c1'] })).toEqual(['test'])
     expect(tone({ stage: 'test', labels: { toTest: true }, cards: ['c1'] })).toBe('plain')
-    expect(st({ kind: 'epic', labels: { toTest: true }, cards: ['c1'] })).not.toBe('Waits on you')
+    expect(kinds({ kind: 'epic', labels: { toTest: true }, cards: ['c1'] })).toEqual(['test'])
     expect(tone({ kind: 'epic', labels: { toTest: true }, cards: ['c1'] })).toBe('plain')
-    expect(st({ labels: { toTest: true, blocked: true } })).not.toBe('On hold')
+    expect(kinds({ labels: { toTest: true, blocked: true } })).toEqual(['test'])
+    // Done today.
+    expect(ms({ stage: 'done' })).toEqual([{ kind: 'done', icon: 'i-lucide-check', label: 'Done today' }])
+    // No stage: no icon; the label is for the opened card.
+    expect(ms({ labels: { chore: true } })).toEqual([{ kind: 'idle', icon: null, label: 'Recurring chore' }])
+    expect(ms({})).toEqual([{ kind: 'idle', icon: null, label: 'Not started' }])
+    // Waits on a ticket on the map: a plain node shows only the lock (no stage icon).
+    expect(ms({ blockedBy: [1], stage: 'working' })).toEqual([lock('Waits on #1')])
+    expect(ms({ blockedBy: [1] })).toEqual([lock('Waits on #1')])
+    expect(ms({ blockedBy: [1, 2] })).toEqual([lock('Waits on #1, #2')])
+    expect(ms({ blockedBy: [1, 2, 3, 4] })).toEqual([lock('Waits on #1, #2 +2')])
+    // Held and waiting: pause, then lock.
+    expect(ms({ labels: { blocked: true }, blockedBy: [1] })).toEqual([{ kind: 'hold', icon: 'i-lucide-pause', label: 'On hold' }, lock('Waits on #1')])
+    // Asking and waiting: only the lock.
+    expect(ms({ cards: ['c1'], blockedBy: [1] })).toEqual([lock('Waits on #1')])
+    // A blocker not on the map: no lock, the stage shows.
+    expect(ms({ blockedBy: [8], stage: 'review' })).toEqual([{ kind: 'running', icon: 'i-lucide-circle-dot', label: 'In review' }])
     // One case per tone.
     expect(tone({ cards: ['c1'] })).toBe('you')
     expect(tone({ labels: { blocked: true } })).toBe('hold')
     expect(tone({ stage: 'working' })).toBe('plain')
-    expect(st({ blockedBy: [1], stage: 'working' })).toBe('Waits on #1')
-    expect(mapStatusText(node({ number: 9, blockedBy: [1, 2] }), all)).toBe('Waits on #1, #2')
-    expect(mapStatusText(node({ number: 9, blockedBy: [1, 2, 3, 4] }), all)).toBe('Waits on #1, #2 +2')
-    expect(mapStatusText(node({ number: 9, blockedBy: [8], stage: 'review' }), all)).toBe('In review')
-    const labels = { queued: 'Queued', working: 'Working', review: 'In review', you: 'Waits on you', test: 'To test', done: 'Done today' } as const
-    for (const [stage, label] of Object.entries(labels)) {
-      expect(mapStatusText(node({ number: 9, stage: stage as keyof typeof labels, labels: { chore: true } }), all)).toBe(label)
-    }
-    expect(mapStatusText(node({ number: 9, labels: { chore: true } }), all)).toBe('Recurring chore')
-    expect(mapStatusText(node({ number: 9 }), all)).toBe('Not started')
   })
 
-  it('T10b — the layout puts the second badge on every node; mapWaits lists the blockers on the map with titles', () => {
-    const { nodes } = mapLayout([
+  it('T10b — the layout puts `status` on every node; mapWaits lists the blockers on the map with titles', () => {
+    const input = [
       node({ number: 1, title: 'First' }),
-      node({ number: 2, title: 'Second' }),
+      node({ number: 2, title: 'Second', stage: 'working' }),
       node({ number: 3, blockedBy: [2, 99, 1], labels: { blocked: true } })
-    ])
+    ]
+    const { nodes } = mapLayout(input)
     const n = byId(nodes)
-    expect(n['3']!.data.statusText).toBe('On hold')
-    expect(n['3']!.data.waitsText).toBe('Waits on #2, #1')
-    expect(n['1']!.data.waitsText).toBeNull()
+    expect(n['3']!.data.status).toEqual([{ kind: 'hold', icon: 'i-lucide-pause', label: 'On hold' }, { kind: 'waits', icon: 'i-lucide-lock', label: 'Waits on #2, #1' }])
+    expect(n['1']!.data.status.some(s => s.kind === 'waits')).toBe(false)
+    const shown = new Set([1, 2, 3])
+    for (const x of input) expect(n[String(x.number)]!.data.status).toEqual(mapStatus(x, shown))
     const byNum = new Map(nodes.map(x => [x.data.number, x.data]))
     expect(mapWaits(n['3']!.data, byNum)).toEqual([{ number: 2, title: 'Second' }, { number: 1, title: 'First' }])
     expect(mapWaits(n['1']!.data, byNum)).toEqual([])
@@ -351,9 +362,9 @@ describe('map-layout — show parked (#5777)', () => {
     const off = mapLayout(parkedFixture())
     const on = mapLayout(parkedFixture(), { showParked: true })
     expect(off.edges).toEqual([])
-    expect(byId(off.nodes)['300']!.data.statusText).not.toMatch(/^Waits on/)
+    expect(byId(off.nodes)['300']!.data.status.some(s => s.kind === 'waits')).toBe(false)
     expect(on.edges.map(e => e.id)).toEqual(['e-201-300'])
-    expect(byId(on.nodes)['300']!.data.statusText).toBe('Waits on #201')
+    expect(byId(on.nodes)['300']!.data.status).toEqual([{ kind: 'waits', icon: 'i-lucide-lock', label: 'Waits on #201' }])
   })
 
   // covers: T7
