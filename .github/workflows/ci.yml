@@ -899,6 +899,22 @@ jobs:
       - name: Install Chromium for plan Test lines that drive a browser
         if: steps.plan.outputs.needs_install == 'true'
         run: pnpm exec playwright install chromium
+      # A plan Test line may run a trial app's own vitest (#6083): the app's tsconfig extends
+      # ./.nuxt/tsconfig.json, which only `nuxt prepare` writes (install ran --ignore-scripts),
+      # so vite's transform dies on TSCONFIG_ERROR. Prepare each pocs/<name> the PR touches.
+      - name: Prepare the trial apps this PR touches
+        if: steps.plan.outputs.needs_install == 'true' && steps.plan.outputs.has_plan == 'true'
+        env:
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          changed=$(git diff --name-only "origin/$BASE...HEAD" -- 'pocs/*')
+          dirs=$(printf '%s\n' "$changed" | cut -d/ -f1-2 | sed '/^$/d' | sort -u)
+          if [ -z "$dirs" ]; then echo "no trial app touched"; exit 0; fi
+          for d in $dirs; do
+            [ -f "$d/nuxt.config.ts" ] || { echo "skip $d (no nuxt.config.ts)"; continue; }
+            echo "nuxt prepare in $d"
+            (cd "$d" && pnpm exec nuxt prepare) || echo "::warning::nuxt prepare failed in $d"
+          done
       - name: Run the plan's Test lines (no token)
         if: steps.plan.outputs.has_plan == 'true'
         run: node trusted/scripts/plan-checks.mjs run --plan "$RUNNER_TEMP/plan.json" --out "$RUNNER_TEMP/results.json" --cwd "$GITHUB_WORKSPACE"
