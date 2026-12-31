@@ -11,6 +11,8 @@
 // `show` with that number so MapTab moves the camera there.
 // A question with no place on the map (#6002, a loose pill in the strip) opens the same panel with `loose`
 // instead of `node`: its number and title, no status badge, no "Waits on" lines, just the question.
+// The map shows a status as a bare icon (#6071); here each keeps its word with its icon in front, from the
+// same `status` list, so this is where an icon is explained.
 import { tapLine } from '~/utils/map-open'
 import { chatHex } from '~/utils/chat-colors'
 import { statusTone } from '~/utils/map-layout'
@@ -39,6 +41,12 @@ const emit = defineEmits<{ close: [], show: [number] }>()
 const dot = computed(() => props.node ? chatHex(props.node.chat) : null)
 const tone = computed(() => props.node ? statusTone(props.node) : null)
 const head = computed(() => props.node ?? props.loose ?? { number: 0, title: '' })
+// The status words with their icons (#6071): "Waits on you" (yellow, hand) first, then one per `status` entry.
+const badges = computed(() => {
+  const you = tone.value === 'you' ? [{ key: 'you', color: 'warning' as const, icon: 'i-lucide-hand', label: 'Waits on you' }] : []
+  const rest = (props.node?.status ?? []).map(s => ({ key: s.kind, color: s.kind === 'test' ? 'success' as const : 'neutral' as const, icon: s.icon ?? undefined, label: s.label }))
+  return [...you, ...rest]
+})
 // "Open on GitHub": the node's url, or the loose question's own link.
 const url = computed(() => props.node?.url ?? props.cards[0]?.link ?? '')
 // The one grey/red line above the questions: nothing asked here, still loading, or the load error.
@@ -130,8 +138,7 @@ function showOn(n: number) {
           <div class="flex flex-wrap items-center gap-1 text-xs">
             <span class="font-medium text-muted">#{{ head.number }}</span>
             <template v-if="node">
-              <UBadge :color="tone === 'you' ? 'warning' : 'neutral'" variant="subtle" size="sm">{{ node.statusText }}</UBadge>
-              <UBadge v-if="node.waitsText" color="neutral" variant="outline" size="sm">{{ node.waitsText }}</UBadge>
+              <UBadge v-for="b in badges" :key="b.key" :color="b.color" variant="subtle" size="sm" :icon="b.icon">{{ b.label }}</UBadge>
               <UBadge v-if="node.chat" color="neutral" variant="outline" size="sm">
                 <span class="size-2 rounded-full" :style="{ backgroundColor: dot ?? undefined }" />{{ node.chat }}
               </UBadge>

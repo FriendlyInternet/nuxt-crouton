@@ -42,9 +42,16 @@ export async function compile(path: string) {
 }
 
 const label = (attrs: Record<string, unknown>) => (attrs.label ?? attrs.title ?? '') as string
-const ui = (tag: string) => defineComponent({
+// Exported for the opened card's test (#6071); prints a badge's `icon` as data-icon.
+export const ui = (tag: string) => defineComponent({
   inheritAttrs: false,
-  setup: (_, { slots, attrs }) => () => h(tag, { 'data-c': label(attrs), 'data-href': attrs.href, 'data-color': attrs.color, 'data-variant': attrs.variant }, [label(attrs), ...Object.values(slots).map(s => s?.())])
+  setup: (_, { slots, attrs }) => () => h(tag, { 'data-c': label(attrs), 'data-href': attrs.href, 'data-color': attrs.color, 'data-variant': attrs.variant, 'data-icon': attrs.icon }, [label(attrs), ...Object.values(slots).map(s => s?.())])
+})
+// UIcon prints as `<UIcon …>` with its attributes as they are (#6071). Left unregistered, Vue's SSR string path
+// drops an unresolved component placed straight in a template (the epic box), so it is a pass-through.
+export const iconStub = defineComponent({
+  inheritAttrs: false,
+  setup: (_, { attrs }) => () => h('UIcon', attrs)
 })
 // UButton renders a real <button> and passes class/aria-expanded through, like the real one.
 const buttonStub = defineComponent({
@@ -220,6 +227,7 @@ export async function renderPage(path: string, fixtures: Record<string, unknown>
   const Page = await compile(path)
   const app = createSSRApp(defineComponent({ setup: () => () => h(Page) }))
   for (const n of ['UContainer', 'UAlert', 'UBadge', 'UCard', 'UInput', 'USwitch', 'UProgress', 'UModal', 'UPageList']) app.component(n, ui('div'))
+  app.component('UIcon', iconStub)
   app.component('UPageFeature', pageFeatureStub)
   app.component('UButton', buttonStub)
   app.component('ULink', linkStub)
