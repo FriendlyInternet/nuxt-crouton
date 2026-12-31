@@ -12,7 +12,8 @@
 //
 //   node scripts/eval-golden/site-sign-in.mjs --base http://localhost:3000 --seed seed.json [--session-file <path>]
 //   (--session-file: also write the sign-up session cookie to that file, mode 0o600; stdout never carries it, #6042)
-//   (seed.json: [{ "title": "About", "slug": "about", "markdown": "Hello" }, …])
+//   (seed.json: [{ "title": "About", "slug": "about", "markdown": "Hello" }, …]; an entry may carry
+//    `blocks` instead of `markdown`: TipTap nodes, passed to create_page as given; any warning fails the step, #6075)
 import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
@@ -206,14 +207,19 @@ export async function signIn({ base, seed = [], fetch: fetchImpl = globalThis.fe
   return withSession({ url: resource, token, team, pages }, cookie, keepSession)
 }
 
-/** Create one page per seed entry with the `create_page` tool; returns { id, title, slug } per page. */
+/**
+ * Create one page per seed entry with the `create_page` tool; returns { id, title, slug } per page.
+ * @param {{ title: string, slug: string, markdown?: string, blocks?: unknown[] }[]} seed `blocks` (TipTap
+ *   nodes) go to create_page unchanged; a `warnings` answer fails the step (#6075).
+ */
 async function seedPages(base, token, team, seed, fetchImpl) {
   const pages = []
   for (const [i, entry] of seed.entries()) {
     const out = await callTool(base, token, 'create_page', {
       team, locale: 'en', title: entry.title, slug: entry.slug,
-      ...(entry.markdown ? { markdown: entry.markdown } : {})
+      ...(entry.blocks ? { blocks: entry.blocks } : entry.markdown ? { markdown: entry.markdown } : {})
     }, fetchImpl, `create_page #${i + 1}`)
+    if (out?.warnings?.length) throw new StepError(`create_page #${i + 1}`, `warnings: ${out.warnings.join('; ')}`)
     if (!out?.pageId) throw new StepError(`create_page #${i + 1}`, 'no pageId in the answer')
     pages.push({ id: out.pageId, title: entry.title, slug: entry.slug })
   }

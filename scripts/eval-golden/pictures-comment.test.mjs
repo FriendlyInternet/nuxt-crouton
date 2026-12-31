@@ -10,7 +10,7 @@ import {
   acceptFile, acceptRun, letters, main, MAX_BYTES, MODEL_NOT_RUN, PNG_SIGNATURE, pubName, renderBody, renderKey, sameModel, WORKFLOW_PATH,
 } from './pictures-comment.mjs'
 import { MODEL_NOT_RUN as DISPATCH_MODEL_NOT_RUN } from './dispatch.mjs'
-import { LAYOUT_TASKS } from './tasks.mjs'
+import { KEEP_TASKS, PICTURE_TASKS } from './tasks.mjs'
 import { shotName, widthsFor } from './site-shots.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -26,7 +26,7 @@ const goodMeta = (over = {}) => ({
 function round(inDir, id, { model, candidate, run = 1, skip = [], notRun = [], extra = true }) {
   const rows = []
   mkdirSync(join(inDir, id, 'eval-golden-summary'), { recursive: true })
-  for (const task of Object.keys(LAYOUT_TASKS)) {
+  for (const task of Object.keys(PICTURE_TASKS)) {
     const dir = join(inDir, id, `shots-${task}-${run}`)
     mkdirSync(dir, { recursive: true })
     const files = []
@@ -76,7 +76,7 @@ test('T1.1 the body and every published file name carry no candidate, model or r
   for (const word of banned) assert.ok(!printedBody.includes(word), `printed body names ${word}`)
   // the key stays outside the publish folder
   assert.ok(!files.includes('pictures-plan.json'))
-  for (const f of files) assert.match(f, /^layout-[a-z]+-\d+-[AB]\.png$/)
+  for (const f of files) assert.match(f, /^layout-[a-z-]+-\d+-[AB]\.png$/)
 })
 
 // T1 (2)
@@ -120,7 +120,11 @@ test('T1.3b the body shape: provenance header, one review brief with one @pmcp, 
   assert.equal(lines[3], '**Needs:** look, and tell the cyan chat which letter you prefer; no reply here')
   assert.equal(body.match(/@pmcp/g).length, 1)
   assert.ok(body.indexOf('<details>') > body.indexOf('**Needs:**'))
-  for (const t of Object.values(LAYOUT_TASKS)) { assert.ok(body.includes(`#### ${t.title}`)); assert.ok(body.includes(`> ${t.goal}`)) }
+  for (const t of Object.values(PICTURE_TASKS)) { assert.ok(body.includes(`#### ${t.title}`)); assert.ok(body.includes(`> ${t.goal}`)) }
+  // the keep tasks (#6075) get their own headings, never layout-staff's "Bookings overview"
+  assert.ok(body.includes('#### Keep the layout: add a chart') && body.includes('#### Keep the layout: change the text'))
+  assert.equal(new Set(Object.values(PICTURE_TASKS).map((t) => t.title)).size, Object.keys(PICTURE_TASKS).length)
+  for (const t of Object.values(KEEP_TASKS)) assert.notEqual(t.title, 'Bookings overview')
   assert.match(body, /tablet 768/)
   assert.match(body, /laptop 1280/)
   for (const m of ['review-capture:', 'pipeline-plan', 'ticket-review', 'reply-record', 'actions/runs']) assert.ok(!body.includes(m), `carries ${m}`)
@@ -171,7 +175,7 @@ test('T1.7 the --dry-run CLI prints letters only, and refuses with one plain lin
   const out = join(tmp, 'pub', 'pictures')
   const r = cli(['accept', '--runs', '101,202', '--run-index', '1', '--in', inDir, '--out', out, '--dry-run'])
   assert.equal(r.code, 0, r.err)
-  assert.match(r.err, /accepted 14 picture\(s\), ignored \d+ file\(s\)/)
+  assert.match(r.err, /accepted 22 picture\(s\), ignored \d+ file\(s\)/)
   assert.match(r.out, /<th>A<\/th><th>B<\/th>/)
   assert.match(r.out, /0{40}\/layout-staff-390-[AB]\.png/)
   assert.match(r.out, /\| letter \| candidate \| model \| run id \|/)

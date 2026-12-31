@@ -477,7 +477,7 @@ test('pictures: shots-out is asserted, never scrubbed; the upload sits behind th
 
 // covers: T5
 test('score passes the uploaded pages and answers/$TASK.json to run.mjs for every site task', () => {
-  assert.match(all.score, /\n {12}page-edit\|layout-visitor\|layout-staff\|layout-reception\) ARGS=\(--pages-path "\$U\/pages\.json" --expected-path "scripts\/eval-golden\/answers\/\$TASK\.json"\) ;;\n/)
+  assert.match(all.score, /\n {12}page-edit\|layout-visitor\|layout-staff\|layout-reception\|layout-keep-add\|layout-keep-text\) ARGS=\(--pages-path "\$U\/pages\.json" --expected-path "scripts\/eval-golden\/answers\/\$TASK\.json"\) ;;\n/)
   // the case line names exactly the site tasks
   const line = all.score.match(/\n {12}([\w|-]+)\) ARGS=\(--pages-path/)[1]
   assert.deepEqual(line.split('|'), GOLDEN_TASKS.filter(t => t.site).map(t => t.id))

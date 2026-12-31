@@ -121,7 +121,7 @@ export function siteInfo(taskId) {
   const task = getTask(taskId)
   if (!task) throw new Error(`unknown task ${JSON.stringify(taskId)}`)
   if (!task.site) return { site: false, seed: '', tools: '', layout: false }
-  const layout = task.category === 'layout'
+  const layout = task.category === 'layout' || task.category === 'layout-keep'
   const tools = layout ? [...PAGE_TOOLS, ...LAYOUT_TOOLS] : PAGE_TOOLS
   return { site: true, seed: `${task.id}.seed.json`, tools: tools.join(','), layout }
 }
