@@ -2753,8 +2753,6 @@ importers:
         specifier: 'catalog:'
         version: 4.151.0(@types/node@26.6.5)
 
-  workers/page-pictures: {}
-
   workers/ticket-editor: {}
 
 packages:
