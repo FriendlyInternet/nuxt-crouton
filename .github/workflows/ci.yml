@@ -899,7 +899,7 @@ jobs:
       - name: Install Chromium for plan Test lines that drive a browser
         if: steps.plan.outputs.needs_install == 'true'
         run: pnpm exec playwright install chromium
-      # A plan Test line may run a trial app's own vitest (#6083, T4 of #6073): the app's tsconfig extends
+      # A plan Test line may run a trial app's own vitest (#6083): the app's tsconfig extends
       # ./.nuxt/tsconfig.json, which only `nuxt prepare` writes (install ran --ignore-scripts),
       # so vite's transform dies on TSCONFIG_ERROR. Prepare each pocs/<name> the PR touches.
       - name: Prepare the trial apps this PR touches
