@@ -1,4 +1,5 @@
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
+import { createError, defineEventHandler, getRouterParam, readBody, useServerHooks } from 'nuxt/server'
 
 /**
  * PATCH /api/teams/[id]/translations-ui/[translationId]
@@ -9,7 +10,7 @@ import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
  * - description: string (optional)
  */
 export default defineEventHandler(async (event) => {
-  const translationId = getRouterParam(event, 'translationId')
+  const translationId = getRouterParam(event, 'translationId', { decode: true })
 
   if (!translationId) {
     throw createError({
@@ -22,7 +23,7 @@ export default defineEventHandler(async (event) => {
   const { team, user } = await requireCan(event, 'translations:manage')
 
 
-  const body = await readBody(event)
+  const body = await readBody<{ values?: Record<string, string>, description?: string }>(event)
 
   // Verify the translation belongs to this team and capture beforeData
   const beforeData = await verifyTeamTranslation(translationId, team.id)
@@ -38,7 +39,7 @@ export default defineEventHandler(async (event) => {
 
   // Emit the server-side operation event (non-blocking, #4728)
   try {
-    await useNitroApp().hooks?.callHook('crouton:operation', {
+    await useServerHooks().callHook('crouton:operation', {
       type: 'i18n:translation-ui:updated',
       source: 'crouton-i18n',
       teamId: team.id,

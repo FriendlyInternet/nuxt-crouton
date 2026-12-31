@@ -67,8 +67,6 @@ export function installTeamFixture() {
     })
   }
   vi.stubGlobal('useDB', () => db)
-  vi.stubGlobal('defineEventHandler', (fn: any) => fn)
-  vi.stubGlobal('createError', (o: any) => Object.assign(new Error(o.statusText ?? o.message), o))
   return db
 }
 

@@ -1,9 +1,10 @@
 import { eq } from 'drizzle-orm'
 import { teamSettings } from '@fyit/crouton-core/server/database/schema/teamSettings'
 import { isTeamMemberWithEvent } from '@fyit/crouton-auth/server/utils/team-auth'
+import { createError, defineEventHandler, getRouterParams } from 'nuxt/server'
 
 export default defineEventHandler(async (event) => {
-  const { id: teamId } = getRouterParams(event)
+  const { id: teamId } = getRouterParams(event, { decode: true })
   if (!teamId) {
     throw createError({
       status: 400,

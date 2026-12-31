@@ -1,6 +1,7 @@
 import { eq, and, isNull } from 'drizzle-orm'
 import { translationsUi } from '../database/schema'
 import { organization } from '@fyit/crouton-auth/server/database/schema/auth'
+import { createError } from 'nuxt/server'
 
 /**
  * Get team/organization by slug for translations
@@ -197,7 +198,7 @@ export async function createTranslation(data: {
   keyPath: string
   category: string
   values: Record<string, string>
-  description?: string
+  description?: string | null
   isOverrideable?: boolean
 }) {
   const db = useDB()
