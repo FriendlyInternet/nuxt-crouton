@@ -51,7 +51,6 @@
       "deploy-app.yml",
       "deploy-apps.yml",
       "deploy-docs.yml",
-      "deploy-page-pictures.yml",
       "deploy-pocs.yml",
       "deploy-sandbox.yml",
       "deploy-themes-playground.yml",
