@@ -19,13 +19,20 @@
  * The header's **Edit layout** button (#4762) opens the full-screen
  * editor (`PaneLayoutFullscreen`); its Done writes the whole tree back to
  * `attrs.layout`. Disabled until the block holds a valid layout.
+ *
+ * Saved blocks follow (#6081): the box and the full-screen seed show each saved block
+ * on the page at its current version (`followPaneLayout` over the team's rows from
+ * `useSavedLayoutBlocks`). Display only — mounting never writes, and Done without a
+ * change compares to the followed seed, so it writes nothing either.
  */
 import { computed, inject, ref } from 'vue'
 import type { Ref } from 'vue'
 import { NodeViewWrapper } from '@tiptap/vue-3'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import type { PaneBlockAttrs } from '../../../types/blocks'
-import { seedPaneLayout } from '../../../utils/pane-layout-edit'
+import { followPaneLayout, seedPaneLayout } from '../../../utils/pane-layout-edit'
+import { useSavedLayoutBlocks } from '@fyit/crouton-layout/app/composables/useSavedLayoutBlocks'
 import { PANE_HEIGHT_DEFAULT, paneBlockHeightStyle, paneBlockPx } from '../../../utils/pane-block-height'
 import { useActiveLayoutInserter } from '@fyit/crouton-layout/app/composables/useActiveLayoutInserter'
 import { foldsToButtons } from '@fyit/crouton-layout/app/utils/layout-folds'
@@ -78,15 +85,21 @@ function setHeight(v: unknown) {
   props.updateAttributes({ height: v === 'screen' || v === 'content' ? v : PANE_HEIGHT_DEFAULT })
 }
 
+// The team's saved blocks (#6081): each one on this page is shown at its current version.
+const { rows: savedRows } = useSavedLayoutBlocks({ immediate: true })
+const layoutBlocks = (useAppConfig() as { croutonLayoutBlocks?: CroutonLayoutBlockRegistry }).croutonLayoutBlocks ?? {}
+// Same object as the node's layout when nothing needs following (so a drag stays one edit).
+const followed = computed(() => followPaneLayout(props.node.attrs.layout ?? null, savedRows.value, layoutBlocks))
+
 // Bridge the node attribute to CroutonLayout's v-model. A saved fold reads as a button
 // (#5832); a tree without folds comes back as the same object, so a drag stays one edit.
 const layout = computed<LayoutTree | null>({
-  get: () => foldsToButtons(props.node.attrs.layout ?? null),
+  get: () => foldsToButtons(followed.value as LayoutTree | null),
   set: (value) => props.updateAttributes({ layout: value })
 })
 
 // The validated layout the full-screen editor starts from (null → nothing to edit yet).
-const seed = computed(() => seedPaneLayout(props.node.attrs.layout))
+const seed = computed(() => seedPaneLayout(followed.value))
 const editOpen = ref(false)
 
 function saveLayout(tree: LayoutTree) {

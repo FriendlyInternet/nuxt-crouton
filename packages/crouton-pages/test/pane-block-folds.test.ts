@@ -80,6 +80,9 @@ beforeEach(() => {
   vi.stubGlobal('useT', () => ({ t: (key: string, fallback?: string) => fallback ?? key }))
   vi.stubGlobal('sanitizeLayoutTree', sanitizeLayoutTree)
   vi.stubGlobal('useAppConfig', () => ({ croutonLayoutBlocks: {} }))
+  // The pane view loads the team's saved blocks (#6081): none here.
+  vi.stubGlobal('useTeamContext', () => ({ getTeamId: () => 'team-1' }))
+  vi.stubGlobal('useFetch', () => ({ data: ref([]), refresh: () => {} }))
 })
 afterEach(() => vi.unstubAllGlobals())
 
