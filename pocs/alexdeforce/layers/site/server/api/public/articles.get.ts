@@ -1,4 +1,6 @@
-import { contentArticles, contentCategories, contentTags } from '~~/server/db/schema'
+import { contentArticles } from '~~/layers/content/collections/articles/server/database/schema'
+import { contentCategories } from '~~/layers/content/collections/categories/server/database/schema'
+import { contentTags } from '~~/layers/content/collections/tags/server/database/schema'
 import { eq, desc, and } from 'drizzle-orm'
 
 export default defineEventHandler(async (event) => {
