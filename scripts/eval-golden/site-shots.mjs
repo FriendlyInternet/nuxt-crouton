@@ -24,7 +24,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { landedWhereAsked, looksLikeErrorPage, looksLikeLoadingScreen } from '../lib/capture-validate.mjs'
-import { LAYOUT_TASKS } from './tasks.mjs'
+import { PICTURE_TASKS } from './tasks.mjs'
 
 const DEFAULT_BASE = 'http://localhost:3000'
 const LOADING_WAIT_MS = 120_000
@@ -96,9 +96,9 @@ export function shotName(task, run, width) {
   return `${task}-${run}-${width}.png`
 }
 
-/** The task's own page in site.json (by the LAYOUT_TASKS slug), never the other seeded page; null when absent. */
+/** The task's own page in site.json (by the PICTURE_TASKS slug), never the other seeded page; null when absent. */
 export function targetPage({ task, site }) {
-  const slug = LAYOUT_TASKS[task]?.slug
+  const slug = PICTURE_TASKS[task]?.slug
   if (!slug) return null
   return (site?.pages ?? []).find(p => p.slug === slug) ?? null
 }
