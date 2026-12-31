@@ -1,11 +1,12 @@
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
+import { createError, defineEventHandler, getRouterParam, useServerHooks } from 'nuxt/server'
 
 /**
  * DELETE /api/teams/[id]/translations-ui/[translationId]
  * Delete a team-specific translation override (reverts to system translation)
  */
 export default defineEventHandler(async (event) => {
-  const translationId = getRouterParam(event, 'translationId')
+  const translationId = getRouterParam(event, 'translationId', { decode: true })
 
   if (!translationId) {
     throw createError({
@@ -25,7 +26,7 @@ export default defineEventHandler(async (event) => {
 
   // Emit the server-side operation event (non-blocking, #4728)
   try {
-    await useNitroApp().hooks?.callHook('crouton:operation', {
+    await useServerHooks().callHook('crouton:operation', {
       type: 'i18n:translation-ui:deleted',
       source: 'crouton-i18n',
       teamId: team.id,

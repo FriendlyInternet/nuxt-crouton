@@ -1,4 +1,5 @@
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
+import { createError, defineEventHandler, readBody, useServerHooks } from 'nuxt/server'
 
 /**
  * POST /api/teams/[id]/translations-ui
@@ -16,7 +17,7 @@ export default defineEventHandler(async (event) => {
   const { team, user } = await requireCan(event, 'translations:manage')
 
 
-  const body = await readBody(event)
+  const body = await readBody<{ keyPath?: string, category?: string, values?: Record<string, string>, description?: string, namespace?: string }>(event)
 
   // Validate required fields
   if (!body.keyPath || !body.category || !body.values) {
@@ -57,7 +58,7 @@ export default defineEventHandler(async (event) => {
 
     // Emit the server-side operation event (non-blocking, #4728)
     try {
-      await useNitroApp().hooks?.callHook('crouton:operation', {
+      await useServerHooks().callHook('crouton:operation', {
         type: 'i18n:translation-ui:created',
         source: 'crouton-i18n',
         teamId: team.id,
