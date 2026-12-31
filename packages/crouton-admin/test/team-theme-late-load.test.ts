@@ -15,6 +15,7 @@ vi.mock('#imports', () => ({
   updateAppConfig: (...a: unknown[]) => updateAppConfig(...a),
   useAppConfig: () => ({ ui: { button: { variants: { variant: registered } } } })
 }))
+vi.mock('#build/crouton-app-ui-colors.mjs', () => ({ appUiColors: {} }))
 
 const state = new Map<string, Ref<unknown>>()
 const storage = new Map<string, string>()

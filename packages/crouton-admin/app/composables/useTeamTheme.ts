@@ -20,6 +20,9 @@ import { computed, watch, readonly } from 'vue'
 import { updateAppConfig, useAppConfig } from '#imports'
 import { THEME_PRESET_REGISTRY, type ThemePresetName, type ThemePresetEntry } from '@fyit/crouton-themes/presets'
 import { pickThemeOverride, shouldClearOverride } from '../utils/theme-override'
+import { savableTheme } from '../utils/savable-theme'
+// The root app's own app.config ui.colors, written by crouton-core (#6063)
+import { appUiColors } from '#build/crouton-app-ui-colors.mjs'
 
 /**
  * Primary color options (Tailwind CSS colors)
@@ -93,12 +96,13 @@ export const NEUTRAL_COLORS: ThemeNeutralColor[] = [
 export const RADIUS_OPTIONS: ThemeRadius[] = [0, 0.125, 0.25, 0.375, 0.5]
 
 /**
- * Default theme values
+ * Default theme values. A team with no saved colours gets the app's own
+ * app.config `ui.colors` first, then emerald/slate (#6063).
  */
 export const DEFAULT_THEME: Required<TeamThemeSettings> = {
   preset: 'custom',
-  primary: 'emerald',
-  neutral: 'slate',
+  primary: (appUiColors.primary ?? 'emerald') as ThemePrimaryColor,
+  neutral: (appUiColors.neutral ?? 'slate') as ThemeNeutralColor,
   radius: 0.25,
   allowUserThemes: false
 }
@@ -347,7 +351,8 @@ export function useTeamTheme() {
       `/api/teams/${teamId.value}/settings/theme`,
       {
         method: 'PATCH',
-        body: settings
+        // Never send a colour the endpoint refuses (an app's own palette, #6063)
+        body: savableTheme(settings, PRIMARY_COLORS, NEUTRAL_COLORS)
       }
     )
 
