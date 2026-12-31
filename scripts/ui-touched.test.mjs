@@ -145,3 +145,54 @@ test('a renamed .vue with a script-only edit is visual (#3228)', () => {
   const diff = `diff --git a/A.vue b/B.vue\n--- a/A.vue\n+++ b/B.vue\n${scr}\n`
   assert.equal(uiTouched(diff, () => SFC), 1)
 })
+
+// ── #6074: tests, fixtures and e2e apps are never a changed screen ───────────
+
+// A diff that adds `path` as a new file with `lines`.
+const added = (path, lines) => `diff --git a/${path} b/${path}
+new file mode 100644
+--- /dev/null
++++ b/${path}
+@@ -0,0 +1,${lines.length} @@
+${lines.map(l => `+${l}`).join('\n')}
+`
+const TPL = ['<template>', '  <div class="p-2" />', '</template>']
+const TS = ['import { test } from "vitest"', 'test("x", () => {})']
+const newLines = files => (side, p) => (side === 'new' ? files[p] ?? null : null)
+
+// covers: T1
+test('a diff that only adds test files under app/components or app/pages is not visual (#6074)', () => {
+  const files = {
+    'packages/x/app/components/__tests__/A.ssr.test.ts': TS,
+    'packages/x/app/components/__tests__/live/stubs.ts': TS,
+    'packages/x/app/components/__tests__/Host.vue': TPL,
+    'packages/x/app/pages/a.spec.ts': TS
+  }
+  for (const [p, l] of Object.entries(files)) assert.equal(uiTouched(added(p, l), newLines(files)), 0, p)
+  const all = Object.entries(files).map(([p, l]) => added(p, l)).join('')
+  assert.equal(uiTouched(all, newLines(files)), 0)
+})
+
+// covers: T2
+test('a test file plus a template line in a component is visual (#6074)', () => {
+  const test = 'packages/x/app/components/__tests__/A.ssr.test.ts'
+  const lines = ['<template>', '  <div class="p-4" />', '</template>']
+  const diff = added(test, TS) + one('packages/x/app/components/A.vue', 2, lines[1])
+  assert.equal(uiTouched(diff, (_s, p) => (p === test ? TS : lines)), 1)
+})
+
+// covers: T3
+test('app.config.ts ui: edits count in apps/ but not fixtures/; a new e2e .vue does not count (#6074)', () => {
+  const lines = ['export default {', '  ui: {', '    button: {', '      x: 1', '    }', '  },', '}']
+  assert.equal(uiTouched(one('fixtures/x/app/app.config.ts', 4, lines[3]), () => lines), 0)
+  assert.equal(uiTouched(one('apps/x/app/app.config.ts', 4, lines[3]), () => lines), 1)
+  const e2e = 'e2e/x/app/components/A.vue'
+  assert.equal(uiTouched(added(e2e, TPL), newLines({ [e2e]: TPL })), 0)
+})
+
+// covers: T4
+test('component names that only look like tests are still visual (#6074)', () => {
+  for (const p of ['packages/x/app/components/testing/A.vue', 'packages/x/app/components/latest.vue']) {
+    assert.equal(uiTouched(added(p, TPL), newLines({ [p]: TPL })), 1, p)
+  }
+})

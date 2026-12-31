@@ -51,7 +51,7 @@ import { signIn, previewSignIn, jarToContextCookies } from './lib/review-login.m
 import { launchChromium } from './lib/chromium-launch.mjs'
 import { colorsAreFlat, looksLikeErrorPage, looksLikeLoadingScreen, sampleFlatness, landedWhereAsked, LOADING_MARKERS } from './lib/capture-validate.mjs'
 import { resolveReviewTeam, DEFAULT_REVIEW_TEAM } from './review-team.mjs'
-import { VISUAL_PATH } from './ui-touched.mjs'
+import { isScreenFile } from './ui-touched.mjs'
 import { loadApps } from './deploy-detect.mjs'
 
 // ── pure helpers (unit-tested; no I/O) ───────────────────────────────────────
@@ -86,12 +86,9 @@ export function noneReason(prBody) {
   return m ? m[1].replace(/\s+/g, ' ').trim() : ''
 }
 
-/** True when the PR changes a screen file (VISUAL_PATH), ignoring fixtures/ and e2e/ (#4201). */
+/** True when the PR changes a screen file (`isScreenFile`: not fixtures/, e2e/ or a test) (#4201, #6074). */
 export function changesScreen(changedFiles) {
-  return (changedFiles || []).some((raw) => {
-    const file = String(raw ?? '').trim()
-    return Boolean(file) && !/^(?:fixtures|e2e)\//.test(file) && VISUAL_PATH.test(file)
-  })
+  return (changedFiles || []).some(isScreenFile)
 }
 
 /**
