@@ -135,8 +135,10 @@ interface ScaffoldVars {
   claudeTools: boolean
   /** Inside this repo, the app lands at apps/<x> or pocs/<x> (#5792): cf:deploy/cf:staging go through ../../scripts/deploy-order.mjs. */
   deployOrder: boolean
-  /** `--site` owner (#5192): written to `.env` as `CROUTON_OWNER_EMAIL`. */
+  /** `--site` owner (#5192): written to `.env` as `CROUTON_OWNER_EMAIL`, and with `--email-from` + Cloudflare also to `env.staging.vars` in wrangler.jsonc (#6100). */
   ownerEmail?: string
+  /** `--site` sender (#6100): adds crouton-email and `runtimeConfig.email.from`. */
+  emailFrom?: string
   /** A preserved config's collection sets `seed` — the generated seed.ts imports drizzle-seed (#4377). */
   needsDrizzleSeed?: boolean
   modules: Record<string, any>
@@ -259,12 +261,6 @@ function tmplNuxtConfig(vars: ScaffoldVars): string {
   const extendsArr = vars.extends.map(p => `    '${p}'`).join(',\n')
   const nitroBlock = vars.cf ? CF_NITRO_BLOCK : ''
 
-  // Build optional config sections
-  let emailBlock = ''
-  if (vars.features.includes('email')) {
-    emailBlock = `\n  croutonEmail: {\n    enabled: true\n  },\n`
-  }
-
   // CF-specific imports
   const cfImports = vars.cf
     ? `import { fileURLToPath } from 'node:url'
@@ -291,10 +287,18 @@ const cfStubs = resolve(__dirname, 'server/utils/_cf-stubs')
       showManagement: false
     }`
     : ''
+  // #6100: --email-from puts the sender in the same runtimeConfig (server-side, no brand block).
+  const emailRuntime = vars.emailFrom
+    ? `
+    email: {
+      from: '${vars.emailFrom}',
+      fromName: '${vars.name}'
+    },`
+    : ''
   const pagesRuntimeBlock = vars.site
     ? `
   // One-language public site: plain addresses (/about, not /en/about).
-  runtimeConfig: {
+  runtimeConfig: {${emailRuntime}
     public: {
       croutonPages: {
         hideLocaleInUrl: true,
@@ -319,7 +323,7 @@ ${extendsArr}
     db: '${vars.dialect}',
     kv: true${vars.blob ? ',\n    blob: true' : ''}
   },
-${emailBlock}
+
   // Disable OG Image to reduce bundle size for Cloudflare (saves ~4MB)
   ogImage: { enabled: false },
 ${mcpToolkitBlock}
@@ -383,6 +387,36 @@ export function tmplDeployConfig(vars: ScaffoldVars): string {
   return JSON.stringify(config, null, 2) + '\n'
 }
 
+// #4142: a POC has no production → no top-level route, and staging binds `<name>.<zone>`.
+function wranglerRoutes(vars: ScaffoldVars): { prodRoute: string, stagingRoute: string } {
+  if (!vars.domain) return { prodRoute: '', stagingRoute: '' }
+  const prodRoute = vars.poc ? '' : `\n  "routes": [{ "pattern": "${vars.name}.${vars.domain}", "custom_domain": true }],\n`
+  const stagingHost = vars.poc ? `${vars.name}.${vars.domain}` : `${vars.name}-staging.${vars.domain}`
+  return { prodRoute, stagingRoute: `\n      "routes": [{ "pattern": "${stagingHost}", "custom_domain": true }],` }
+}
+
+// #4142/#5650: `assets` or `pages` uploads to hub.blob → named R2 buckets (same shape as pocs/crate).
+function wranglerBlobs(vars: ScaffoldVars): { prodBlob: string, stagingBlob: string } {
+  if (!vars.blob) return { prodBlob: '', stagingBlob: '' }
+  return {
+    prodBlob: `,\n  "r2_buckets": [\n    { "binding": "BLOB", "bucket_name": "${vars.name}-blob" }\n  ]`,
+    stagingBlob: `,\n      "r2_buckets": [\n        { "binding": "BLOB", "bucket_name": "${vars.name}-staging-blob" }\n      ]`
+  }
+}
+
+function stagingOwnerVars(vars: ScaffoldVars): string {
+  if (!ownerInStaging(vars)) return ''
+  return `
+      // Site owner (#6100): staging only — production gets its own owner at launch.
+      // Written only together with e-mail, so the address must be confirmed by mail.
+      "vars": { "CROUTON_OWNER_EMAIL": "${vars.ownerEmail}" },`
+}
+
+/** #6100: the owner address goes to `env.staging.vars` only for a Cloudflare `--site` with both an owner and a sender. */
+function ownerInStaging(vars: ScaffoldVars): boolean {
+  return !!(vars.site && vars.ownerEmail && vars.emailFrom && vars.cf)
+}
+
 function deployUrls(vars: ScaffoldVars): Record<string, string> {
   if (vars.poc && vars.domain) return { stagingUrl: `https://${vars.name}.${vars.domain}` }
   if (vars.domain) return { stagingUrl: `https://${vars.name}-staging.${vars.domain}`, productionUrl: `https://${vars.name}.${vars.domain}` }
@@ -420,22 +454,10 @@ export function tmplWranglerJsonc(vars: ScaffoldVars): string {
   // Workers (static-assets), id-LESS so the first `pnpm cf:deploy` auto-provisions D1+KV;
   // `sync-wrangler-ids.mjs` writes the ids back (bootstrap → committed). With `--domain`,
   // custom-domain routes auto-bind `<name>.<zone>` / `<name>-staging.<zone>` on deploy.
-  // #4142: a POC has no production → no top-level route, and staging binds `<name>.<zone>`.
-  const prodRoute = vars.domain && !vars.poc
-    ? `\n  "routes": [{ "pattern": "${vars.name}.${vars.domain}", "custom_domain": true }],\n`
-    : ''
-  const stagingHost = vars.poc ? `${vars.name}.${vars.domain}` : `${vars.name}-staging.${vars.domain}`
-  const stagingRoute = vars.domain
-    ? `\n      "routes": [{ "pattern": "${stagingHost}", "custom_domain": true }],`
-    : ''
-  // #4142/#5650: `assets` or `pages` uploads to hub.blob → named R2 buckets (same shape as pocs/crate).
-  const prodBlob = vars.blob
-    ? `,\n  "r2_buckets": [\n    { "binding": "BLOB", "bucket_name": "${vars.name}-blob" }\n  ]`
-    : ''
+  const { prodRoute, stagingRoute } = wranglerRoutes(vars)
+  const { prodBlob, stagingBlob } = wranglerBlobs(vars)
   const compatFlags = COMPAT_FLAGS[`${!!vars.claudeTools}` as const]
-  const stagingBlob = vars.blob
-    ? `,\n      "r2_buckets": [\n        { "binding": "BLOB", "bucket_name": "${vars.name}-staging-blob" }\n      ]`
-    : ''
+  const stagingVars = stagingOwnerVars(vars)
   return `{
   // Cloudflare WORKERS (static assets) config for ${vars.name}.
   //
@@ -465,7 +487,7 @@ ${prodRoute}
   // from the generated .output config (nitro#3429), so cf:staging re-injects it
   // via scripts/inject-wrangler-env.mjs before deploying.
   "env": {
-    "staging": {${stagingRoute}
+    "staging": {${stagingRoute}${stagingVars}
       "d1_databases": [
         {
           "binding": "DB",
@@ -772,8 +794,8 @@ function cfDeployScripts(name: string, deployOrder: boolean): { prod: string, st
 
 export async function scaffoldApp(
   name: string,
-  options: { features?: string[], theme?: string, dialect?: string, cf?: boolean, domain?: string, site?: boolean, ownerEmail?: string, dryRun?: boolean, outDir?: string, cwd?: string } = {}
-): Promise<{ files: ScaffoldFile[], appDir: string, cf: boolean, standalone: boolean }> {
+  options: { features?: string[], theme?: string, dialect?: string, cf?: boolean, domain?: string, site?: boolean, ownerEmail?: string, emailFrom?: string, dryRun?: boolean, outDir?: string, cwd?: string } = {}
+): Promise<{ files: ScaffoldFile[], appDir: string, cf: boolean, standalone: boolean, ownerInStaging: boolean, stagingUrl: string }> {
   const { dryRun = false, outDir, cwd = process.cwd() } = options
   const { standalone, depVersion, appDir, deployOrder } = await resolveScaffoldTarget(name, cwd, outDir)
   // Cloudflare only on --cf outside the monorepo (#3392).
@@ -781,14 +803,17 @@ export async function scaffoldApp(
   const ctx = await resolveScaffoldContext(name, { ...options, cf, depVersion, outDir, appDir: resolve(cwd, appDir), deployOrder })
   const files = await buildScaffoldFiles(ctx, outDir, cf, await planPnpmWorkspace(standalone, resolve(cwd, appDir)))
 
+  // #6100: what init's summary needs to print the staging sign-up link.
+  const owner = { ownerInStaging: ownerInStaging(ctx.vars), stagingUrl: deployUrls(ctx.vars).stagingUrl ?? '' }
+
   if (dryRun) {
     printScaffoldDryRun(name, appDir, ctx, files)
-    return { files, appDir, cf, standalone }
+    return { files, appDir, cf, standalone, ...owner }
   }
 
   await writeScaffoldFiles(appDir, files)
   printScaffoldNextSteps(appDir, files.length, cf)
-  return { files, appDir, cf, standalone }
+  return { files, appDir, cf, standalone, ...owner }
 }
 
 // Outside the crouton monorepo the app installs from npm (#3392): `./<name>` and
@@ -817,9 +842,10 @@ interface ScaffoldContext { vars: ScaffoldVars, frameworkPackages: string[], fea
 // fallow-ignore-next-line complexity — linear setup (features/extends/theme/i18n); untested helper inflates CRAP
 async function resolveScaffoldContext(
   name: string,
-  options: { features?: string[], theme?: string, dialect?: string, cf: boolean, depVersion: string, domain?: string, site?: boolean, ownerEmail?: string, outDir?: string, appDir?: string, deployOrder?: boolean }
+  options: { features?: string[], theme?: string, dialect?: string, cf: boolean, depVersion: string, domain?: string, site?: boolean, ownerEmail?: string, emailFrom?: string, outDir?: string, appDir?: string, deployOrder?: boolean }
 ): Promise<ScaffoldContext> {
   const { features: requested = [], theme, dialect = 'sqlite', cf, depVersion, domain, site, ownerEmail, outDir, appDir } = options
+  const emailFrom = site ? options.emailFrom : undefined
   const inRepo = depVersion === 'workspace:*'
   if (!/^[a-z][a-z0-9-]*$/.test(name)) {
     throw new Error(`Invalid app name "${name}". Use lowercase letters, numbers, and hyphens.`)
@@ -838,7 +864,8 @@ async function resolveScaffoldContext(
   // Without --site the feature list is untouched.
   const claudeTools = !!site && inRepo
   const names = [...featureNames]
-  for (const f of site ? ['pages', ...(claudeTools ? ['collab', 'mcp-toolkit'] : [])] : []) {
+  // #6100: --site --email-from also adds crouton-email (sign-up confirmation, password reset).
+  for (const f of site ? ['pages', ...(claudeTools ? ['collab', 'mcp-toolkit'] : []), ...(emailFrom ? ['email'] : [])] : []) {
     if (!names.includes(f)) names.push(f)
   }
   const features = resolveFeatures(names, modules)
@@ -857,7 +884,7 @@ async function resolveScaffoldContext(
   const poc = (outDir || '').startsWith('pocs/')
   // #5650: the pages image block uploads through core's /api/upload-image too (`--site` adds pages above).
   const blob = features.includes('assets') || features.includes('pages')
-  const vars: ScaffoldVars = { name, features, extends: frameworkPackages, theme, dialect, cf, depVersion, domain, poc, blob, site: !!site, claudeTools, deployOrder: !!options.deployOrder && inRepo, ownerEmail: site ? ownerEmail : undefined, needsDrizzleSeed: preserved.needsDrizzleSeed, modules }
+  const vars: ScaffoldVars = { name, features, extends: frameworkPackages, theme, dialect, cf, depVersion, domain, poc, blob, site: !!site, claudeTools, deployOrder: !!options.deployOrder && inRepo, ownerEmail: site ? ownerEmail : undefined, emailFrom, needsDrizzleSeed: preserved.needsDrizzleSeed, modules }
   return { vars, frameworkPackages, features, authSecret: randomBytes(32).toString('hex') }
 }
 

@@ -31,8 +31,15 @@ export default defineMcpTool({
     const { error } = await requireMcpOwner()
     if (error) return error
     const event = useEvent()
+    const cfg = useRuntimeConfig(event)
     const r = await askForWork({
-      repo: String(useRuntimeConfig(event).githubRepo),
+      repo: String(cfg.githubRepo),
+      // #6100: what a new-site ticket's command is built from (Worker vars, wrangler.jsonc env.staging)
+      newSite: {
+        ownerDomain: String(cfg.newSiteOwnerDomain ?? ''),
+        emailFrom: String(cfg.newSiteEmailFrom ?? ''),
+        stagingDomain: String(cfg.newSiteStagingDomain ?? '')
+      },
       token: githubToken(event),
       fetchImpl: fetch,
       input
