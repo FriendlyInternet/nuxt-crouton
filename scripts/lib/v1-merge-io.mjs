@@ -140,8 +140,9 @@ async function enableAutoOrMerge({ github, core, pr, pull_number, answer, checkS
   } catch (e) {
     if (isRateLimit(e)) throw e
     core.info(`#${pull_number} enablePullRequestAutoMerge refused: ${e.message}`)
-    // Already clean: GitHub refuses auto-merge. Merge here ONLY when every fact says merge (the App bypasses the ruleset).
-    if (/clean status|already.*mergeable/i.test(e.message || '') && canMergeNow({ answer, ciGate: checkState, red })) return (await mergeWithRetry(pr, pull_number, false)) ? 'merged' : 'merge-failed'
+    // Already clean, or "unstable" (a check that isn't required is still running, #6119): GitHub refuses auto-merge.
+    // Merge here ONLY when every fact says merge — CI Gate success, nothing red (the App bypasses the ruleset).
+    if (/clean status|unstable status|already.*mergeable/i.test(e.message || '') && canMergeNow({ answer, ciGate: checkState, red })) return (await mergeWithRetry(pr, pull_number, false)) ? 'merged' : 'merge-failed'
     core.warning(`#${pull_number}: auto-merge not enabled: ${e.message}`)
     return { notEnabled: e.message }
   }
