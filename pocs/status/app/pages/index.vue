@@ -102,7 +102,7 @@ const showParked = ref(false)
 </script>
 
 <template>
-  <UContainer class="py-4 sm:py-6">
+  <UContainer class="flex h-[calc(100dvh-4.5rem-env(safe-area-inset-bottom))] min-h-fit flex-col pt-4 sm:pt-6">
     <div class="mb-3 space-y-3">
       <GithubNotes :tick="tick" />
       <UAlert v-if="syncError" color="warning" variant="subtle" icon="i-lucide-triangle-alert" :title="syncError" />
