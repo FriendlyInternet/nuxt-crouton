@@ -7,6 +7,10 @@ const cfStubs = resolve(__dirname, 'server/utils/_cf-stubs')
 export default defineNuxtConfig({
   css: ['~/assets/css/main.css'],
   compatibilityDate: '2025-07-15',
+  // Nuxt 5 mode, still on Nuxt 4 (epic #5436)
+  future: { compatibilityVersion: 5 },
+  // Keep server auto-imports on; Nuxt 5 mode flips the default off (#5437)
+  experimental: { nitroAutoImports: true },
   devServer: { port: 3001 },
   devtools: { enabled: true },
   extends: [
