@@ -22,7 +22,11 @@ export default defineEventHandler(async (event) => {
   // dropped request cancels its unfinished work, and the throttle stamp above holds off the
   // retry for 60 s — so a page reloaded within the ~18 s GitHub read never stored a card and
   // stayed on "Checking GitHub…" (the PR #3991 preview screenshot, #3880).
-  const work = runCardsSync({ token: githubToken(event), teamId: team.id, userId: user.id, store })
+  // The Changes list write at the end (#6124) is handed to waitUntil too, so the answer does not wait for it.
+  const work = runCardsSync({
+    token: githubToken(event), teamId: team.id, userId: user.id, store,
+    waitUntil: event.waitUntil ? p => event.waitUntil!(p) : undefined
+  })
   event.waitUntil?.(work.catch(() => {}))
   return await work
 })
