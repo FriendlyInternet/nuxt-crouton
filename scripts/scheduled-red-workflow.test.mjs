@@ -41,3 +41,27 @@ test('housekeeping.yml: the last step ends red when the drift report failed', ()
   assert.match(step, /steps\.drift\.outcome == 'failure'/)
   assert.match(step, /exit 1/)
 })
+
+// #6102 T7: the app start check is report-only (a broken app stays green), bounded in time,
+// and a check step that could not run ends the run red after the digest is delivered.
+test('housekeeping.yml: the app start step is report-only, time-boxed, and its failure ends red', () => {
+  const text = read('housekeeping.yml')
+  const lines = text.split('\n')
+  const i = lines.findIndex(l => /^\s+id: appstart\s*$/.test(l))
+  assert.ok(i >= 0, 'no step with id: appstart')
+  let end = lines.findIndex((l, j) => j > i && /^ {6}- /.test(l))
+  if (end < 0) end = lines.length
+  let start = i
+  while (start > 0 && !/^ {6}- /.test(lines[start])) start--
+  const step = lines.slice(start, end).join('\n')
+  // The step is report-only, so a broken app never turns the run red.
+  assert.match(step, /continue-on-error:\s+true/)
+  assert.match(step, /timeout-minutes: 25/)
+  assert.match(step, /node scripts\/app-start-report\.mjs --json --out app-start-report\.json/)
+  assert.match(text, /^ {4}timeout-minutes: 45\s*$/m, 'job limit is 45 minutes')
+  assert.match(text, /APP_START_REPORT_FILE: app-start-report\.json/)
+  const last = lastStep(text)
+  assert.match(last, /steps\.appstart\.outcome == 'failure'/)
+  assert.match(last, /steps\.drift\.outcome == 'failure'/)
+  assert.match(last, /exit 1/)
+})

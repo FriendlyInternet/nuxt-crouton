@@ -34,11 +34,18 @@
  *   --no-seed        skip the content seed (faster re-runs on an already-seeded DB)
  *   --no-login       skip minting the review login (just boot + seed)
  *   --email/--password/--landing   override the defaults
+ *   --check          check-and-stop mode (#6102): starts from an empty local database —
+ *                    deletes only `<app>/.data/db/sqlite.db*` (the tracked
+ *                    `.data/db/migrations/` copies are left alone) — runs boot, migrations,
+ *                    seed and login, then stops the whole dev-server process group by
+ *                    itself. Exits 0 only when every stage worked; the last stdout line is
+ *                    one JSON object `{ app, ok, seconds, stage, reason }`. The housekeeping
+ *                    report runs it for every app (scripts/app-start-report.mjs).
  */
 
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { buildLoginUrl } from './seed-review-login.mjs'
@@ -59,10 +66,11 @@ const READY_TIMEOUT_MS = 120_000
 const DB_TIMEOUT_MS = 60_000
 
 function parseArgs(argv) {
-  const out = { app: null, seed: true, login: true }
+  const out = { app: null, seed: true, login: true, check: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--no-seed') out.seed = false
+    else if (a === '--check') out.check = true
     else if (a === '--no-login') out.login = false
     else if (a === '--email') out.email = argv[++i]
     else if (a === '--password') out.password = argv[++i]
@@ -279,7 +287,9 @@ function listApps() {
 
 function resolveTarget(args) {
   if (!args.app) {
-    console.error('Usage: pnpm preview <app> [--no-seed] [--no-login]\n')
+    console.error('Usage: pnpm preview <app> [--no-seed] [--no-login] [--check]\n')
+    console.error('  --check  start from an empty local database (deletes only <app>/.data/db/sqlite.db*), stop by itself,')
+    console.error('           exit 0 only when boot, migrations, seed and login all worked; last stdout line is one JSON object\n')
     console.error(`Apps: ${listApps().join(', ')}`)
     process.exit(2)
   }
@@ -374,7 +384,8 @@ function ensurePackagesBuilt() {
 }
 
 // ── 3. Mint the disposable review login ───────────────────────────────────────
-function runLogin({ args, team, dir, devUrl, dbPath, seed }) {
+/** Run seed-review-login.mjs; returns `{ exitCode, stdout, email, password, loginArgv }`. */
+function mintLogin({ args, team, devUrl, dbPath }) {
   const email = args.email || DEFAULT_EMAIL
   const password = args.password || DEFAULT_PASSWORD
   const loginArgv = [
@@ -386,7 +397,7 @@ function runLogin({ args, team, dir, devUrl, dbPath, seed }) {
     '--sqlite', dbPath
   ]
   log(`minting review login ${email}`)
-  let loginOk = false
+  let exitCode = 0
   let out = ''
   try {
     // NODE_NO_WARNINGS: the local attach uses node:sqlite, which prints an
@@ -395,17 +406,233 @@ function runLogin({ args, team, dir, devUrl, dbPath, seed }) {
     // warnings go to stderr and still stream live.
     out = execFileSync('node', loginArgv, { stdio: ['inherit', 'pipe', 'inherit'], encoding: 'utf8', env: { ...process.env, NODE_NO_WARNINGS: '1' } })
     process.stdout.write(out)
-    loginOk = true
   } catch (e) {
+    exitCode = e?.status ?? 1
     out = e?.stdout ?? ''
     if (out) process.stdout.write(String(out))
     warn('review-login seed failed — see the output above.')
   }
-  const joined = loginTeamFromOutput(String(out), team)
+  return { exitCode, stdout: String(out), email, password, loginArgv }
+}
+
+function runLogin({ args, team, dir, devUrl, dbPath, seed }) {
+  const { exitCode, stdout, email, password, loginArgv } = mintLogin({ args, team, devUrl, dbPath })
+  const joined = loginTeamFromOutput(stdout, team)
 
   const landing = args.landing ?? readLanding(dir)
   const loginUrl = buildLoginUrl({ url: devUrl, email, password, landing })
-  console.log(loginSummary({ ok: loginOk, dir, devUrl, loginUrl, landing, rerun: `node ${loginArgv.join(' ')}`, seed, joined, expectedTeam: team }))
+  console.log(loginSummary({ ok: exitCode === 0, dir, devUrl, loginUrl, landing, rerun: `node ${loginArgv.join(' ')}`, seed, joined, expectedTeam: team }))
+}
+
+// ── --check: start on an empty database, verify every stage, stop by itself (#6102) ──
+
+/** The local NuxtHub db files of an app (`sqlite.db`, `-wal`, `-shm`) — nothing else under `.data/`. */
+export function localDbFiles(dir, readdir = readdirSync) {
+  let names = []
+  try { names = readdir(`${dir}/.data/db`) } catch { return [] }
+  return names.filter(n => /^sqlite\.db/.test(n)).map(n => `${dir}/.data/db/${n}`)
+}
+
+// Both nitro formats seen here: `[error] [nitro] RollupError: …` (#6084) and `[nitro] ERROR …`.
+const BUILD_ERROR = /\[error\]\s*\[nitro\]|\[nitro\]\s*ERROR/i
+export const isBuildErrorLine = line => BUILD_ERROR.test(line)
+export const isMigrationErrorLine = line => /Failed to apply migration/.test(line)
+
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
+const stripAnsi = s => s.replace(ANSI, '')
+
+/** Why the boot failed: the 5xx body's JSON `message`, else the last nitro build-error line. */
+export function bootReason({ body, status, logLines = [] }) {
+  try {
+    const message = JSON.parse(body)?.message
+    if (message) return String(message)
+  } catch { /* not JSON */ }
+  const last = logLines.findLast(isBuildErrorLine)
+  if (last) return last.trim()
+  return status ? `answered HTTP ${status}` : 'never answered'
+}
+
+function bootFailed({ answered, status, logLines }) {
+  return !answered || status >= 500 || logLines.some(isBuildErrorLine)
+}
+
+function migrationFailure({ logLines, dbReady }) {
+  const line = logLines.find(isMigrationErrorLine)
+  if (line) return line.trim()
+  if (dbReady === false) return 'the local database never got its `user` table (migrations did not run)'
+  return null
+}
+
+function loginFailure(login, expectedTeam) {
+  if (!login) return 'the login was not attempted'
+  if (login.exitCode !== 0) return `the login script exited ${login.exitCode}`
+  const { team } = loginTeamFromOutput(login.stdout, expectedTeam)
+  if (team !== expectedTeam) return team ? `the login joined team "${team}", not ${expectedTeam}` : `the login did not say which team it joined (expected ${expectedTeam})`
+  return null
+}
+
+/**
+ * The check's verdict: `{ ok, stage, reason }`, the first failing stage wins, in the order
+ * boot → migrations → seed → login. Pure.
+ */
+export function checkVerdict({ answered, status, body, logLines = [], dbReady, seed, seedOptOut, login, expectedTeam }) {
+  if (bootFailed({ answered, status, logLines })) return { ok: false, stage: 'boot', reason: bootReason({ body, status, logLines }) }
+  const migration = migrationFailure({ logLines, dbReady })
+  if (migration) return { ok: false, stage: 'migrations', reason: migration }
+  if (!seedOptOut && seed?.ok !== true) return { ok: false, stage: 'seed', reason: seed?.reason || 'no example content' }
+  const loginProblem = loginFailure(login, expectedTeam)
+  if (loginProblem) return { ok: false, stage: 'login', reason: loginProblem }
+  return { ok: true, stage: null, reason: null }
+}
+
+/** The last stdout line of a check: exactly `{ app, ok, seconds, stage, reason }`. */
+export function resultLine({ app, ok, seconds, stage, reason }) {
+  return JSON.stringify({ app, ok: !!ok, seconds, stage: ok ? null : (stage ?? null), reason: ok ? null : (reason ?? null) })
+}
+
+function groupAlive(pid) {
+  try { process.kill(-pid, 0); return true } catch { return false }
+}
+
+/** Stop a detached child's whole process group: SIGTERM, wait up to `graceMs`, then SIGKILL. */
+export async function stopGroup(child, { graceMs = 5000 } = {}) {
+  const pid = child?.pid
+  if (!pid) return
+  try { process.kill(-pid, 'SIGTERM') } catch { return }
+  const gone = await waitFor(() => !groupAlive(pid), { timeoutMs: graceMs, intervalMs: 100 })
+  if (!gone) {
+    try { process.kill(-pid, 'SIGKILL') } catch { /* already gone */ }
+    await waitFor(() => !groupAlive(pid), { timeoutMs: 2000, intervalMs: 50 })
+  }
+}
+
+/**
+ * A detached child does not die with our terminal, so a hang-up, Ctrl-C, a CI timeout's
+ * SIGTERM or any exit of ours kills its whole group (SIGKILL; a gone group is ignored).
+ */
+export function installStopHandlers(child) {
+  const killGroup = () => { try { process.kill(-child.pid, 'SIGKILL') } catch { /* already gone */ } }
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { killGroup(); process.exit(1) })
+  process.on('exit', killGroup)
+  return killGroup
+}
+
+const TAIL_LINES = 200
+
+/** Echo a stream and keep its lines: the last TAIL_LINES, plus every error line. */
+function collectLines(stream, echo, state) {
+  let rest = ''
+  stream.on('data', (buf) => {
+    const chunk = buf.toString()
+    echo.write(chunk)
+    if (!state.devUrl) state.devUrl = findDevUrl(chunk)
+    const parts = (rest + chunk).split('\n')
+    rest = parts.pop()
+    for (const raw of parts) keepLine(state, stripAnsi(raw))
+  })
+  stream.on('end', () => { if (rest) keepLine(state, stripAnsi(rest)) })
+}
+
+function keepLine(state, line) {
+  state.tail.push(line)
+  if (state.tail.length > TAIL_LINES) state.tail.shift()
+  if (isBuildErrorLine(line) || isMigrationErrorLine(line)) state.errors.push(line)
+}
+
+/** Spawn `pnpm dev` in its own process group with both streams piped (and echoed). */
+function bootCheck(app, target) {
+  log(`booting ${target.dir} (check mode)`)
+  const env = devSpawnEnv(process.env, target.dir)
+  const child = spawn('pnpm', ['--filter', app, 'dev'], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env })
+  const state = { child, devUrl: null, exited: false, tail: [], errors: [] }
+  installStopHandlers(child)
+  child.on('exit', () => { state.exited = true })
+  collectLines(child.stdout, process.stdout, state)
+  collectLines(child.stderr, process.stderr, state)
+  return state
+}
+
+const buildBroke = state => state.exited || state.errors.some(isBuildErrorLine)
+
+function emptyLocalDb(dir) {
+  const files = localDbFiles(dir)
+  for (const f of files) rmSync(f, { force: true })
+  log(files.length ? `empty local database: removed ${files.join(', ')}` : 'empty local database: there was none')
+}
+
+/** One request to learn what the app really answers (dev answers a 5xx with JSON `{ message }`). */
+async function probeAnswer(url) {
+  try {
+    const res = await fetch(url, { redirect: 'manual', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(30_000) })
+    return { status: res.status, body: await res.text() }
+  } catch {
+    return { status: null, body: '' }
+  }
+}
+
+/** Boot → ready → one answer → db; each wait ends early on a build error or a dead server. */
+async function waitStages(state) {
+  await waitFor(() => state.devUrl || buildBroke(state), { timeoutMs: BOOT_TIMEOUT_MS, intervalMs: 250 })
+  if (!state.devUrl || buildBroke(state)) return { answered: false }
+  const probe = makeReadyProbe(state.devUrl)
+  const ready = await waitFor(async () => (await probe()) || buildBroke(state), { timeoutMs: READY_TIMEOUT_MS, intervalMs: 500 })
+  if (!ready || buildBroke(state)) return { answered: false }
+  const { status, body } = await probeAnswer(state.devUrl)
+  return { answered: status !== null, status, body }
+}
+
+async function waitDb(state, dbPath) {
+  const stop = () => isDbReady(dbPath) || buildBroke(state) || state.errors.some(isMigrationErrorLine)
+  await waitFor(stop, { timeoutMs: DB_TIMEOUT_MS, intervalMs: 500 })
+  return isDbReady(dbPath)
+}
+
+/** Seed + login, only when the app answered and its db is migrated. */
+async function checkSteps({ app, team, target, state, boot, args }) {
+  const dbPath = `${target.dir}/.data/db/sqlite.db`
+  if (!boot.answered || boot.status >= 500) return {}
+  const dbReady = await waitDb(state, dbPath)
+  if (!dbReady) return { dbReady }
+  const seedOptOut = seedCommand(app, team, { dir: target.dir }).skip === 'opted out'
+  const seed = runSeed(app, team, target.dir)
+  const login = mintLogin({ args, team, devUrl: state.devUrl, dbPath })
+  return { dbReady, seed, seedOptOut, login }
+}
+
+function readGitignore() {
+  try { return readFileSync('.gitignore', 'utf8') } catch { return null }
+}
+
+// NuxtHub may append a line to the root .gitignore on boot; a check leaves the tree clean.
+function restoreGitignore(before) {
+  if (before === null || readGitignore() === before) return
+  writeFileSync('.gitignore', before)
+  log('restored the root .gitignore (the boot had changed it)')
+}
+
+async function stopAndDrain(state) {
+  await stopGroup(state.child)
+  // Let the pipes flush, so an error printed on the way down still becomes the reason.
+  await Promise.race([new Promise(r => state.child.once('close', r)), new Promise(r => setTimeout(r, 3000))])
+  state.child.stdout.destroy()
+  state.child.stderr.destroy()
+}
+
+/** `--check` — every stage runs regardless of --no-seed/--no-login; only wires the helpers above. */
+async function runCheck(args, target, team) {
+  const started = Date.now()
+  const gitignore = readGitignore()
+  emptyLocalDb(target.dir)
+  const state = bootCheck(args.app, target)
+  const boot = await waitStages(state)
+  const steps = await checkSteps({ app: args.app, team, target, state, boot, args })
+  await stopAndDrain(state)
+  restoreGitignore(gitignore)
+  const verdict = checkVerdict({ ...boot, ...steps, logLines: state.errors, expectedTeam: team })
+  const seconds = Math.round((Date.now() - started) / 1000)
+  if (!verdict.ok) warn(`check failed at ${verdict.stage}: ${verdict.reason}`)
+  console.log(resultLine({ app: args.app, seconds, ...verdict }))
+  process.exit(verdict.ok ? 0 : 1)
 }
 
 // One small function per step (#4538) — main only wires them in order.
@@ -414,6 +641,7 @@ async function main() {
   const target = resolveTarget(args)
   const team = resolveTeam(target.dir)
   ensurePackagesBuilt()
+  if (args.check) return runCheck(args, target, team)
 
   // ── 1. Boot dev, wait for the URL it prints, then for the app + db ──────────
   const devUrl = await bootDev(args, target)
