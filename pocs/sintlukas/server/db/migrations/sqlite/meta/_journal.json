@@ -57,6 +57,13 @@
       "when": 1795163574933,
       "tag": "0007_admin_removed_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798735252160,
+      "tag": "0008_nice_greymalkin",
+      "breakpoints": true
     }
   ]
 }
