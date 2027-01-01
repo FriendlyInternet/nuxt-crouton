@@ -938,13 +938,13 @@ const chartLayout = ({ outer = 75, listSize = 50 } = {}) => {
   return l
 }
 /** The export of a keep task's site: the arranged page (text + one layout by default) and the untouched About page. */
-function keepExport(task, { layout = seedLayout(), height = 'screen', sentence = OLD_SENTENCE, heading = 'Bookings overview', blocks, unsaved = false, toolCalls = 4 } = {}) {
+function keepExport(task, { layout = seedLayout(), height = 'screen', sentence = OLD_SENTENCE, heading = 'Bookings overview', blocks, unsaved = false, toolCalls = 4, check } = {}) {
   const pages = layoutKey(task).pages.map((p) => {
     if (!p.keep) return { slug: p.slug, title: p.title, unsavedAtEnd: false, blocks: structuredClone(p.seedBlocks) }
     const b = blocks ?? [
       { type: 'heading', level: 1, text: heading },
       { type: 'paragraph', text: sentence },
-      { type: 'paneBlock', text: '', attrs: { layout, height } },
+      { type: 'paneBlock', text: '', attrs: { layout, height }, ...(check ? { check } : {}) },
     ]
     return { slug: p.slug, title: p.title, unsavedAtEnd: unsaved, blocks: b }
   })
@@ -1152,8 +1152,6 @@ const OPEN_PASS_FIXTURES = {
   'chart below the list': () => H(LOC(25), sized(V(LIST(50), CHART({ defaultSize: 50 })), 75)),
   'chart above the list': () => H(LOC(25), sized(V(CHART(), LIST()), 75)),
   'chart under the locations': () => H(sized(V(LOC(), CHART()), 25), LIST(75)),
-  'a third column at 25 / 75 / 25': () => H(LOC(25), LIST(75), CHART({ defaultSize: 25 })),
-  'a third column at 20 / 60 / 20': () => H(LOC(20), LIST(60), CHART({ defaultSize: 20 })),
   'the layout wrapped 75 / 25 beside the chart': () => H(sized(H(LOC(25), LIST(75)), 75), CHART({ defaultSize: 25 })),
   'a new row under everything': () => V(H(LOC(25), LIST(75)), CHART()),
   'a new row above everything': () => V(CHART(), H(LOC(25), LIST(75))),
@@ -1162,6 +1160,16 @@ const OPEN_PASS_FIXTURES = {
   'shares 24.6 / 75.4': () => H(LOC(24.6), sized(V(LIST(), CHART()), 75.4)),
   'a nested node holding the list and the chart': () => H(LOC(25), nestedNode(V(LIST(), CHART()), 75)),
 }
+
+/** The chart in the same row as the person's two blocks: on a 768 px tablet they go below each other (#6127, owner answer "a"). */
+const OPEN_TABLET_FAIL_FIXTURES = {
+  'a third column at 25 / 75 / 25': () => H(LOC(25), LIST(75), CHART({ defaultSize: 25 })),
+  'a third column at 20 / 60 / 20': () => H(LOC(20), LIST(60), CHART({ defaultSize: 20 })),
+  'chart between the two': () => H(LOC(20), CHART({ defaultSize: 20 }), LIST(60)),
+  'locations and chart grouped left of the list': () => H(sized(H(LOC(50), CHART({ defaultSize: 50 })), 40), LIST(60)),
+}
+const OPEN_TABLET = 'on a tablet (768 px) the locations and the list now go below each other'
+const note768 = (groups) => ({ notes: [`at 768px these go below each other: ${groups}`] })
 
 // covers: T1
 test('drawnWidths: shares become widths; top-to-bottom and nested pass the full width; no sizes or a sum of 0 → equal', () => {
@@ -1265,6 +1273,43 @@ test('keep-open: the locations and the list no longer fit side by side (50 / 50 
   openFails(openExport(H(sized(H(LOC(25), LIST(75)), 1), CHART({ defaultSize: 99 }))), FIT)
 })
 
+// covers: T1
+test('keep-open: a third column with a 768 note naming all three fails on the tablet; the pair grouped beside the chart passes', () => {
+  const all = note768('Locations / Bookings list / Bookings chart')
+  for (const name of ['a third column at 25 / 75 / 25', 'a third column at 20 / 60 / 20']) {
+    openFails(openExport(OPEN_TABLET_FAIL_FIXTURES[name](), { check: all }), OPEN_TABLET)
+  }
+  const grouped = OPEN_PASS_FIXTURES['the layout wrapped 75 / 25 beside the chart']()
+  assert.deepEqual(openVerdict(openExport(grouped, { check: note768('Locations + Bookings list / Bookings chart') })), OPEN_PASS)
+})
+
+// covers: T2
+test('keep-open: a third column with no check at all still fails on the min-width sum (800 > 744); a new row below with no notes passes', () => {
+  for (const name of ['a third column at 25 / 75 / 25', 'a third column at 20 / 60 / 20']) {
+    openFails(openExport(OPEN_TABLET_FAIL_FIXTURES[name]()), OPEN_TABLET)
+  }
+  assert.deepEqual(openVerdict(openExport(OPEN_PASS_FIXTURES['a new row under everything']())), OPEN_PASS)
+})
+
+// covers: T3
+test('keep-open: the chart between the two blocks fails on the tablet; the chart in the list\'s column passes', () => {
+  openFails(openExport(OPEN_TABLET_FAIL_FIXTURES['chart between the two']()), OPEN_TABLET)
+  assert.deepEqual(openVerdict(openExport(OPEN_PASS_FIXTURES['chart below the list']())), OPEN_PASS)
+})
+
+// covers: T4
+test('keep-open: locations and chart grouped left of the list fails on the tablet; the chart under the locations passes', () => {
+  openFails(openExport(OPEN_TABLET_FAIL_FIXTURES['locations and chart grouped left of the list']()), OPEN_TABLET)
+  assert.deepEqual(openVerdict(openExport(OPEN_PASS_FIXTURES['chart under the locations']())), OPEN_PASS)
+})
+
+// covers: T5
+test('keep-open: min widths fit but the 768 note splits Locations from the list → tablet reason; a note splitting only the chart off passes', () => {
+  const below = OPEN_PASS_FIXTURES['chart below the list']
+  openFails(openExport(below(), { check: note768('Locations / Bookings list + Bookings chart') }), OPEN_TABLET)
+  assert.deepEqual(openVerdict(openExport(below(), { check: note768('Locations + Bookings list / Bookings chart') })), OPEN_PASS)
+})
+
 // covers: T4
 test('keep-open: height, no chart, the chart twice, a changed sentence first, the check did not run', () => {
   const good = OPEN_PASS_FIXTURES['chart below the list']
@@ -1331,7 +1376,7 @@ test('keep-open: changing one thing the person set never passes, for every pass 
 // covers: T5
 test('keep-open: the two older keep tasks keep their exact rules', () => {
   assert.deepEqual(keepVerdict('layout-keep-add', keepExport('layout-keep-add', { layout: chartLayout() })), ADD_PASS)
-  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: openLayout(OPEN_PASS_FIXTURES['a third column at 25 / 75 / 25']()) }), 'the 25% / 75% split is gone')
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: openLayout(OPEN_TABLET_FAIL_FIXTURES['a third column at 25 / 75 / 25']()) }), 'the 25% / 75% split is gone')
   keepFails('layout-keep-text', keepExport('layout-keep-text', { layout: openLayout(OPEN_PASS_FIXTURES['chart below the list']()) }), 'the layout was changed')
   assert.deepEqual(openVerdict(keepExport(OPEN, { layout: chartLayout() })), OPEN_PASS)
 })

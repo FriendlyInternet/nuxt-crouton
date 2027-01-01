@@ -8,7 +8,7 @@
 //   seed  — before the model starts: 3 locations and 6 bookings from site/bookings.data.json, so a
 //           list, a chart or a calendar on the model's page shows something. A refused call exits 1.
 //   shoot — after the pages are read back: publish the task's page (no draft bar), open it at phone and
-//           laptop width (plus 768 for layout-reception) and save a full-height PNG per width. Always
+//           laptop width (plus 768 for layout-reception and layout-keep-open) and save a full-height PNG per width. Always
 //           exits 0: a picture never changes a verdict. Writes <out>/shots.json
 //           { "files": ["<task>-<run>-<width>.png"], "failed": [{ "width", "reason" }] } after every width.
 //
@@ -87,9 +87,9 @@ export async function seedBookings({ base = DEFAULT_BASE, teamId, cookie, data, 
   return { locations: ids.length, bookings: plan.bookings.length }
 }
 
-/** Phone and laptop; layout-reception also the 768 tablet its goal names. */
+/** Phone and laptop; layout-reception and layout-keep-open also the 768 tablet their rules judge (#6127). */
 export function widthsFor(task) {
-  return task === 'layout-reception' ? [390, 768, 1280] : [390, 1280]
+  return task === 'layout-reception' || task === 'layout-keep-open' ? [390, 768, 1280] : [390, 1280]
 }
 
 export function shotName(task, run, width) {

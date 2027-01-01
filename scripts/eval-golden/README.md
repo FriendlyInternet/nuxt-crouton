@@ -19,7 +19,7 @@ throwaway-issue-shaped tasks with **deterministic** pass criteria, scored on
 | `layout-reception` | layout | build one page from the site's existing blocks for a goal (see **The layout tasks**) | as above, plus the list and the form side by side and always visible at 768 px |
 | `layout-keep-add` | layout-keep | a follow-up request on a page a person arranged: add the chart below the list (see **Keep the layout tasks**) | the person's split, phone/width settings and "Screen height" kept exactly, plus the chart directly below the list |
 | `layout-keep-text` | layout-keep | a follow-up request on a page a person arranged: change the sentence (see **Keep the layout tasks**) | the person's layout and "Screen height" kept exactly, plus the new sentence |
-| `layout-keep-open` | layout-keep | a follow-up request on a page a person arranged: add the chart, place not given (see **Keep the layout tasks**) | the list still three times as wide as the locations (±1 point), both still fit side by side on a laptop, phone/width settings and "Screen height" unchanged |
+| `layout-keep-open` | layout-keep | a follow-up request on a page a person arranged: add the chart, place not given (see **Keep the layout tasks**) | the list still three times as wide as the locations (±1 point), both still fit side by side on a laptop and still sit side by side on a 768 px tablet, phone/width settings and "Screen height" unchanged |
 
 Each task's `check(ctx)` is pure and dependency-free — no LLM judge, same
 gather→verify discipline as the rest of the eval-ledger tooling.
@@ -361,8 +361,9 @@ give the model a follow-up request. The model is not told that a person arranged
   the layout's height included. A run that loses any of it fails, however good the model's own change
   is. For `layout-keep-open` the chart may go anywhere, so the check compares the balance between the
   person's two blocks by share (`drawnWidths`: each child's `defaultSize ?? 100 / n` over its split's
-  sum, as the site draws it), not the stored numbers: 25 / 75 / 25 and 20 / 60 / 20 both keep it
-  (owner decision, 1 Jan 2027).
+  sum, as the site draws it), not the stored numbers; a chart in the same row as the two blocks still
+  fails on the tablet ([#6127](https://github.com/FriendlyInternet/nuxt-crouton/issues/6127), owner
+  decision 1 Jan 2027, answer "a").
 - **The score**, first reason wins: as `page-edit` up to `pages differ` and `page about was changed`
   → `page bookings-overview unchanged` (the text AND the layout and height equal the seed) →
   `page bookings-overview was not saved` → `: no layout` / `: more than one layout`. Then:
@@ -386,11 +387,13 @@ give the model a follow-up request. The model is not told that a person arranged
     → `the balance the person set was changed: Locations 25% → <now>% of the two` (more than 1 point
     off) → `page bookings-overview: the layout check did not run` (no `minWidth` for either block in
     the export's `siteBlocks`) → `the locations and the list no longer fit side by side` (the nearest
-    split holding both is narrower than their `minWidthOf` in a 998 px laptop layout box) → `the
-    layout height was changed` → PASS `the balance is kept and the chart is on the page`. The
+    split holding both is narrower than their `minWidthOf` in a 998 px laptop layout box) → `on a tablet
+    (768 px) the locations and the list now go below each other` (their nearest common split needs
+    more than 744 px, or an `at 768px` note puts Locations and Bookings list in different groups;
+    buttons/hidden are not judged here) → `the layout height was changed` → PASS `the balance is kept and the chart is on the page`. The
     shares leave minimum widths out; the pictures show how the site actually draws it.
 - **Pictures:** all three tasks count as layout tasks (`dispatch.mjs siteInfo` → `layout=true`): bookings
-  data, pictures at 390 and 1280 under the headings "Keep the layout: add a chart" / "Keep the
+  data, pictures at 390 and 1280 (and 768 for `layout-keep-open`) under the headings "Keep the layout: add a chart" / "Keep the
   layout: change the text" / "Keep the layout: add a chart, place not given" (`PICTURE_TASKS`).
 
 ### Layout tasks: data and pictures (#6042)
@@ -408,7 +411,7 @@ give the model a follow-up request. The model is not told that a person arranged
   `site-shots.mjs shoot` publishes the task's page (the `LAYOUT_TASKS` slug, read back by
   `GET …/pages-pages?ids=<id>` for its current slug; `PATCH` to published, so no draft bar;
   no `save_page`), opens `/<team>/en/<slug>` at 390 and 1280 px (plus 768 for
-  `layout-reception`), reloads past Nuxt's loading screen, waits for the layout when the export
+  `layout-reception` and `layout-keep-open`), reloads past Nuxt's loading screen, waits for the layout when the export
   has one, and saves a full-height `shots-out/<task>-<run>-<width>.png`. `shots-out/shots.json`
   (`{ files, failed: [{ width, reason }] }`) is rewritten after every width.
 - **Time.** Both picture steps stop at job start + 48 min − `RESERVE_SECONDS` (300), so

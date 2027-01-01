@@ -297,7 +297,7 @@ jobs:
           if [ $(( deadline - $(date +%s) )) -lt 240 ]; then echo "no time left for pictures"; exit 0; fi
           pnpm exec playwright install chromium
 
-      # Publish the task's page, open it at 390/1280 (+768 for reception), save full-height PNGs. Always exits 0.
+      # Publish the task's page, open it at 390/1280 (+768 for reception and keep-open), save full-height PNGs. Always exits 0.
       - name: Take the pictures (layout tasks)
         if: ${{ always() && steps.task.outputs.layout == 'true' }}
         timeout-minutes: 8

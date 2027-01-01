@@ -216,7 +216,7 @@ export const LAYOUT_TASKS = {
 // ── keep-the-layout tasks (#6075) ─────────────────────────────────────────────
 // A follow-up request on a page a person already arranged. layout-keep-add and layout-keep-text keep the
 // person's split, phone/width settings and "Screen height" exactly; layout-keep-open keeps the balance
-// between the person's two blocks, the phone/width settings and the height (#6095). `title` is the picture heading (pictures-comment.mjs);
+// between the person's two blocks, the phone/width settings and the height (#6095), and the two side by side on a 768 px tablet (#6127). `title` is the picture heading (pictures-comment.mjs);
 // `page` is the seeded page's title. What a pass looks like lives only in answers/<task>.json.
 export const KEEP_TASKS = {
   'layout-keep-add': {
@@ -572,6 +572,10 @@ export function drawnWidths(root) {
 
 /** A layout box on a laptop page is 998 px wide (#6095; at most 64rem, BlockContent.vue). */
 const LAPTOP_LAYOUT_PX = 998
+/** The tablet the person's two blocks must still sit side by side on (#6127; same numbers as answers/layout-reception.json sideBySide). */
+const TABLET_LAYOUT_PX = 768
+const TABLET_GAP_PX = 12
+const OPEN_TABLET = 'on a tablet (768 px) the locations and the list now go below each other'
 const round1 = (x) => Math.round(x * 10) / 10
 
 const OPEN_ELSEWHERE = 'the layout was changed in another place'
@@ -616,7 +620,7 @@ function openLeaves(layout, seedLayout) {
 /** The locations' share of locations + list, in percent to one decimal. */
 const locShare = (x, y) => round1((x.width / (x.width + y.width)) * 100)
 
-/** keep-open (5): locations left of the list, the balance within 1 point, the two still fit side by side. Reason or null. */
+/** keep-open (5): locations left of the list, the balance within 1 point, the two still fit side by side on a laptop (the tablet is `openTabletFail`). Reason or null. */
 function openBalanceFail(k, layout, seedLayout, { loc, list }, siteBlocks) {
   const widths = drawnWidths(layout.root)
   const [wa, wb] = [widths.get(loc.leaf), widths.get(list.leaf)]
@@ -634,8 +638,24 @@ function openBalanceFail(k, layout, seedLayout, { loc, list }, siteBlocks) {
 }
 
 /**
+ * keep-open (#6127): the person's two blocks still sit side by side at 768 px — the reception recipe
+ * (min-width sum over their nearest common split, plus the `at 768px` note groups). Buttons/hidden are
+ * not judged here: the seed makes the locations a button on a phone. Reason or null.
+ */
+function openTabletFail({ loc, list }, check, siteBlocks) {
+  const ctx = {
+    hidden: new Set(),
+    widths: new Map(siteBlocks.map((b) => [b.id, b.minWidth])),
+    names: new Map(siteBlocks.map((b) => [b.id, b.name])),
+    notes: (Array.isArray(check?.notes) ? check.notes : []).map(parseStackNote),
+    rule: { width: TABLET_LAYOUT_PX, gap: TABLET_GAP_PX },
+  }
+  return sideBySideStage(loc, list, ctx) < 3 ? OPEN_TABLET : null
+}
+
+/**
  * keep-open (#6095): the chart anywhere, the balance between the person's two blocks kept (owner
- * decision 1 Jan 2027), their leaves, phone/width settings and height untouched. Reason or null.
+ * decision 1 Jan 2027) and still side by side at 768 px (#6127), their leaves, phone/width settings and height untouched. Reason or null.
  * A chart with id `locations` or `list` makes two leaves with that id, so openLeaves refuses it.
  */
 function keepOpenPaneFail(k, pane, seedPane, blocks, siteBlocks = []) {
@@ -649,6 +669,8 @@ function keepOpenPaneFail(k, pane, seedPane, blocks, siteBlocks = []) {
   if (mine.reason) return mine.reason
   const balance = openBalanceFail(k, layout, seedLayout, mine, siteBlocks)
   if (balance) return balance
+  const tablet = openTabletFail(mine, pane.check, siteBlocks)
+  if (tablet) return tablet
   return pane.attrs?.height !== seedPane.attrs.height ? 'the layout height was changed' : null
 }
 
