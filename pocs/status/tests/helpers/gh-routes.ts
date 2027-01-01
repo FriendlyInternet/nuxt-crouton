@@ -61,7 +61,17 @@ export const gh = {
   /** #5007: sub-issues of an issue (the claim walk). */
   subIssues: {} as Record<number, unknown[]>,
   /** #5007: PR number → the sha of its one commit (default `sha<n>`; the build-review marker needs hex). */
-  commitSha: {} as Record<number, string>
+  commitSha: {} as Record<number, string>,
+  /** #6124: PRs served by the `state=closed` pulls read (the Changes list). */
+  closedPulls: [] as any[],
+  /** #6124: the `state=closed` pulls read answers 500. */
+  failClosedPulls: false,
+  /** #6124: awaited before the `state=closed` pulls read answers (holds the Changes list write open). */
+  holdClosedPulls: null as Promise<void> | null,
+  /** #6124: issues served by the closed-issue label search, 100 per `page`. */
+  closedIssues: [] as any[],
+  /** #6124: the closed-issue label search answers 500. */
+  failClosedSearch: false
 }
 
 /**
@@ -124,6 +134,11 @@ export function resetGh() {
   gh.failReady = null
   gh.subIssues = {}
   gh.commitSha = {}
+  gh.closedPulls = []
+  gh.failClosedPulls = false
+  gh.holdClosedPulls = null
+  gh.closedIssues = []
+  gh.failClosedSearch = false
   for (const f of Object.values(boardQueries)) f.mockClear()
   fetchSpy.mockClear()
 }
@@ -139,6 +154,13 @@ const EPIC_CONFLICT = {
   body: `<!-- epic-sync:conflict -->\n> 🤖 sync\n\nThe epic branch no longer merges cleanly with main. Someone needs to merge \`main\` into \`${EPIC_BRANCH}\` and resolve the conflicts.`
 }
 
+/** #6124: the Changes list's closed-issue label search, 100 per `page`. */
+function closedIssueSearch(url: URL) {
+  if (gh.failClosedSearch) return json({ message: 'boom' }, 500)
+  const page = Number(url.searchParams.get('page') ?? 1)
+  return json({ items: gh.closedIssues.slice((page - 1) * 100, page * 100) })
+}
+
 function searchRoute(url: URL) {
   const q = url.searchParams.get('q') ?? ''
   // GitHub refuses a search that names neither type (#4233).
@@ -146,11 +168,17 @@ function searchRoute(url: URL) {
     return json({ message: "Query must include 'is:issue' or 'is:pull-request'" }, 422)
   }
   if (q.includes('in:title') && q.includes('base:main')) return gh.failEpicSearch ? json({ message: 'boom' }, 500) : json({ items: gh.epicPrHits })
+  if (q.includes('is:issue is:closed closed:>=')) return closedIssueSearch(url)
   if (q.includes('reached main')) return json({ items: q.includes('is:pull-request') ? gh.quizHits.pr : gh.quizHits.issue })
   const epicSearch = q.includes('no longer merges cleanly with main')
   return json({ items: epicSearch && gh.epicBehind !== undefined ? [EPIC_ISSUE] : [] })
 }
-function pullsRoute(url: URL) {
+async function closedPullsRoute() {
+  if (gh.holdClosedPulls) await gh.holdClosedPulls
+  return gh.failClosedPulls ? json({ message: 'boom' }, 500) : json(gh.closedPulls)
+}
+function pullsRoute(url: URL): Response | Promise<Response> {
+  if (url.searchParams.get('state') === 'closed') return closedPullsRoute()
   if (!gh.pagedPulls) return json([...signoffPulls(), ...gh.extraPulls])
   return json(url.searchParams.get('page') === '1' ? draftPulls() : [...signoffPulls(), ...gh.extraPulls])
 }
@@ -190,7 +218,7 @@ function openList() {
 }
 
 /** Path matcher → response; first match wins. */
-const ROUTES: Array<[RegExp, (url: URL, m: RegExpExecArray) => Response]> = [
+const ROUTES: Array<[RegExp, (url: URL, m: RegExpExecArray) => Response | Promise<Response>]> = [
   [/\/search\/issues$/, url => searchRoute(url)],
   [/\/issues$/, (url) => {
     const label = url.searchParams.get('labels')

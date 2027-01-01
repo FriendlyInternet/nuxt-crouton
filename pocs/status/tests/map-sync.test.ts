@@ -74,11 +74,12 @@ describe('runCardsSync writes the Map snapshot (#5704)', () => {
   })
 
   // covers: T7
-  it('adds no GitHub read: the default fixture still makes exactly 20', async () => {
+  it('the map adds no GitHub read: the default fixture makes exactly 21 (20 + the one closed-PR read for the Changes copy, #6124)', async () => {
     resetGh()
     await sync()
-    // 20 since #5885 dropped the epic-branch-conflict search (was 21)
-    expect(fetchSpy).toHaveBeenCalledTimes(20)
+    // 20 since #5885 dropped the epic-branch-conflict search; +1 since #6124 stores the Changes list
+    // (one closed-PR read; no merged PR in the fixture, so no label search follows)
+    expect(fetchSpy).toHaveBeenCalledTimes(21)
     expect(await kv.getItem(KEY)).toBeTruthy()
   })
 

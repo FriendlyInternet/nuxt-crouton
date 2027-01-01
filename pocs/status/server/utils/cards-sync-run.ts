@@ -9,11 +9,14 @@
 // read plus one read of every open issue, used only to tell open from closed (#5700)
 // (rules: server/utils/board-core.ts `boardFromLists`), and, when a KV store is passed, the Map
 // snapshot (server/utils/map-core.ts, #5704) from the same lists — no extra GitHub read.
+// Last, when a KV store is passed, it stores the Changes list copy (KV `status-changelog:<team>`,
+// server/utils/changelog-write.ts, #6124), which takes 1–3 more GitHub reads.
 import type { Storage } from 'unstorage'
 import { createInboxCard, getAllInboxCards, updateInboxCard } from '../../layers/inbox/collections/cards/server/database/queries'
 import { createPipelineItem, deletePipelineItem, getAllPipelineItems, updatePipelineItem } from '../../layers/pipeline/collections/items/server/database/queries'
 import { boardFromLists, closesIssue, type BoardIssue, type BoardItem, type BoardPlan } from './board-core'
 import { ghFetch, type GhSource } from './github'
+import { writeChangelog } from './changelog-write'
 import { ghGetAll } from './gh-paged'
 import {
   PIPELINE_LABELS, SIGNOFF_PREVIEW_MARKER, cardKey, collectAsks,
@@ -424,7 +427,11 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e)) || 
  * other throw (a D1 read, a JS error) answers zero counts — both land in `error`. Counts cover
  * successful saves only; a failed save is tried again by the next sync (the plan is rebuilt each time).
  */
-type SyncArgs = { token: string | undefined, teamId: string, userId: string, store?: Storage }
+type SyncArgs = {
+  token: string | undefined, teamId: string, userId: string, store?: Storage
+  /** Hand the Changes list write here to finish it after the answer (the endpoint); unset → awaited (the clock). */
+  waitUntil?: (p: Promise<unknown>) => void
+}
 
 export async function runCardsSync(args: SyncArgs): Promise<CardsSyncOut> {
   const errors: string[] = []
@@ -439,6 +446,10 @@ export async function runCardsSync(args: SyncArgs): Promise<CardsSyncOut> {
     out = { created: 0, updated: 0, stale: 0, answered: 0, stuck: { ...NO_STUCK }, error: [...new Set([...errors, message(e)])].join('; ') }
   }
   await recordRead(args.store, args.teamId, { ok: !threw && seen.anyRead, problems: out.error ?? null })
+  // The Changes list copy (#6124): never throws, and never changes `out` or the read-time record.
+  const changelog = writeChangelog({ gh: { token: args.token }, teamId: args.teamId, store: args.store })
+  if (args.waitUntil) args.waitUntil(changelog)
+  else await changelog
   return out
 }
 
