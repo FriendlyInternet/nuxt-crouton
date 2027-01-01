@@ -91,6 +91,14 @@ export function changesScreen(changedFiles) {
   return (changedFiles || []).some(isScreenFile)
 }
 
+/** True when a changed screen file sits in `apps/<app>/` or `pocs/<app>/` (#6098). */
+function ownScreenFile(changedFiles, app) {
+  return (changedFiles || []).some((f) => {
+    const p = String(f ?? '').trim()
+    return isScreenFile(p) && (p.startsWith(`apps/${app}/`) || p.startsWith(`pocs/${app}/`))
+  })
+}
+
 /**
  * The `packages/<x>/**` watch paths of `app` as `x` (#4201), or undefined when the app isn't found.
  * Known limit: the watch list comes from the checked-out (main) package.json, so a PR that adds a
@@ -256,7 +264,9 @@ export function deriveSurfaces({ changedFiles, app, team = DEFAULT_REVIEW_TEAM, 
  *  - a PR held for visual sign-off that declares none gets NOTHING: the landing page would pass
  *    the gate while showing nothing of the change (#2045), so the PR shows evidence as missing;
  *  - a PR that changes a screen and names/guesses no page gets NOTHING either (#4201): the start
- *    page is not proof of the change (unless the PR carries `<!-- review-surface-none -->`);
+ *    page is not proof of the change (unless the PR carries `<!-- review-surface-none -->`),
+ *    unless `UI_TOUCHED` is '0' and a changed screen file is in the app's own folder: then the
+ *    start page (#6098) — only script code or comments changed, which is not a screen change;
  *  - any other PR keeps the manifest's surfaces / landing, as before.
  * An epic PR (`epicPr`, #4911) keeps the first two rules, then takes the pages its merged step PRs
  * named (`stepBodies`, newest first; `origin: 'step'`), then the held exit, then the start page.
@@ -291,7 +301,7 @@ function epicSurfaces({ manifest, prBody, app, team, stepBodies, tag }) {
   return { surfaces: parseSurfaces(manifest), reason: 'epic PR: start page (no page named on the epic or its steps)' }
 }
 
-export function resolveSurfaces({ manifest, prBody, app, changedFiles, team: deployedTeam, packages, epicPr = false, stepBodies = [] }) {
+export function resolveSurfaces({ manifest, prBody, app, changedFiles, team: deployedTeam, packages, epicPr = false, stepBodies = [], uiTouched }) {
   // The team the DEPLOY seeded wins (preview-meta `team`, passed as --team, #4141): the screenshot
   // job checks out main, so its manifest misses a `reviewTeam` the PR adds or changes. The manifest
   // key (no nuxt.config text) is only the fallback for a record written before that field existed.
@@ -308,6 +318,11 @@ export function resolveSurfaces({ manifest, prBody, app, changedFiles, team: dep
   const body = String(prBody || '')
   if (body.includes(HOLD_MARKER)) {
     return { surfaces: [], reason: heldReason(app) }
+  }
+  // #6098: the line-level rule (ui-touched.mjs) says only script code or comments changed, and the
+  // changed screen file is this app's own — the start page is then fair, not a missed change.
+  if (uiTouched === '0' && app && ownScreenFile(changedFiles, app)) {
+    return { surfaces: parseSurfaces(manifest), reason: 'start page — only script code or comments changed in the screen files' }
   }
   if (changesScreen(changedFiles) && !body.includes(NONE_MARKER)) {
     return { surfaces: [], reason: 'no screenshot of the changed screen — the PR names no page (add <!-- review-surface: <app> <path> -->)' }
@@ -402,7 +417,7 @@ export async function pickSurfaces({ env, args, manifest, fetchFn = fetch }) {
   const packages = (args.manifest && args.app)
     ? appPackages(args.app, basename(dirname(dirname(String(args.manifest)))))
     : undefined
-  return resolveSurfaces({ manifest, prBody, app: args.app || '', changedFiles: (env.CHANGED_FILES || '').split('\n'), team: args.team, packages, epicPr, stepBodies })
+  return resolveSurfaces({ manifest, prBody, app: args.app || '', changedFiles: (env.CHANGED_FILES || '').split('\n'), team: args.team, packages, epicPr, stepBodies, uiTouched: env.UI_TOUCHED })
 }
 
 /**
