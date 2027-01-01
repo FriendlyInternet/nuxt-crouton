@@ -126,7 +126,7 @@ test('the model job holds no write token, keeps no git credentials and runs in n
 test('no upload runs unless the assert passed; scrub and assert run first, always', () => {
   const steps = stepsOf(work.work)
   const uploads = steps.map((s, i) => [s, i]).filter(([s]) => /uses:\s*actions\/upload-artifact@/.test(s))
-  assert.equal(uploads.length, 8, 'eight uploads')
+  assert.equal(uploads.length, 9, 'nine uploads')
   for (const [s] of uploads) assert.ok(ifOf(s).includes("steps.assert.outcome == 'success'"), `${nameOf(s)} is not gated on the assert`)
   const scrub = steps.findIndex(s => nameOf(s) === 'Remove key values from what gets uploaded')
   const check = steps.findIndex(s => /^\s*id: assert\s*$/m.test(s))
@@ -137,7 +137,7 @@ test('no upload runs unless the assert passed; scrub and assert run first, alway
   for (const i of [scrub, check]) assert.equal(ifOf(steps[i]), 'always()', `${nameOf(steps[i])} must run always()`)
   assert.match(steps[scrub], /scrub-upload\.mjs" scrub /)
   assert.match(steps[check], /scrub-upload\.mjs" assert --key-expected "\$KEY_EXPECTED"/)
-  for (const p of ['writeups/reports/golden-reports-only.md', 'writeups/reports/leak-selftest.md', 'fixtures/minimal', '/tmp/golden-scaffold', 'row-out', 'site-out']) {
+  for (const p of ['writeups/reports/golden-reports-only.md', 'writeups/reports/leak-selftest.md', 'fixtures/minimal', '/tmp/golden-scaffold', 'row-out', 'site-out', 'block-out']) {
     assert.ok(steps[scrub].includes(p) && steps[check].includes(p), `${p} is not scrubbed and asserted`)
   }
   assert.ok(steps[check].includes('pi-session-out'), 'the session record is not asserted')
@@ -276,7 +276,7 @@ test('score looks for the answer marker over upload, session and row, always, an
   const verdict = at('Write verdict.json')
   assert.ok(score >= 0 && look > score && verdict > look, `score=${score} look=${look} verdict=${verdict}`)
   assert.equal(ifOf(steps[look]), 'always()')
-  assert.match(steps[look], /answer-leak\.mjs check --marker-file scripts\/eval-golden\/answers\/MARKER "\$\{REQ\[@\]\}"/)
+  assert.match(steps[look], /node "\$RUNNER_TEMP\/sc\/answer-leak\.mjs" check --marker-file "\$RUNNER_TEMP\/sc\/answers\/MARKER" "\$\{REQ\[@\]\}"/)
   for (const d of ['upload', 'session', 'row']) assert.ok(steps[look].includes(`"$RUNNER_TEMP/${d}"`), `${d} is not searched`)
   assert.match(steps[look], /echo \$\? > "\$RUNNER_TEMP\/leak-exit\.txt"/)
   assert.match(steps[look], /exit 0\s*$/)
@@ -477,16 +477,17 @@ test('pictures: shots-out is asserted, never scrubbed; the upload sits behind th
 
 // covers: T5
 test('score passes the uploaded pages and answers/$TASK.json to run.mjs for every site task', () => {
-  assert.match(all.score, /\n {12}page-edit\|layout-visitor\|layout-staff\|layout-reception\|layout-keep-add\|layout-keep-text\) ARGS=\(--pages-path "\$U\/pages\.json" --expected-path "scripts\/eval-golden\/answers\/\$TASK\.json"\) ;;\n/)
+  // the keys come from the stash made before anything else (#6134), never the checkout's copy
+  assert.match(all.score, /\n {12}page-edit\|layout-visitor\|layout-staff\|layout-reception\|layout-keep-add\|layout-keep-text\) ARGS=\(--pages-path "\$U\/pages\.json" --expected-path "\$RUNNER_TEMP\/sc\/answers\/\$TASK\.json"\) ;;\n/)
   // the shared case line names exactly the site tasks with their own key; a task sharing another's key (#6095) gets its own line naming that key
-  const line = all.score.match(/\n {12}([\w|-]+)\) ARGS=\(--pages-path "\$U\/pages\.json" --expected-path "scripts\/eval-golden\/answers\/\$TASK\.json"\)/)[1]
+  const line = all.score.match(/\n {12}([\w|-]+)\) ARGS=\(--pages-path "\$U\/pages\.json" --expected-path "\$RUNNER_TEMP\/sc\/answers\/\$TASK\.json"\)/)[1]
   const site = GOLDEN_TASKS.filter(t => t.site)
   assert.deepEqual(line.split('|'), site.filter(t => filesOf(t.id) === t.id).map(t => t.id))
   const shared = site.filter(t => filesOf(t.id) !== t.id)
   assert.deepEqual(shared.map(t => t.id), ['layout-keep-open'])
   for (const t of shared) {
     const esc = (s) => s.replace(/[-.]/g, '\\$&')
-    assert.match(all.score, new RegExp(`\\n {12}${esc(t.id)}\\) ARGS=\\(--pages-path "\\$U\\/pages\\.json" --expected-path "scripts\\/eval-golden\\/answers\\/${esc(filesOf(t.id))}\\.json"\\) ;;\\n`), t.id)
+    assert.match(all.score, new RegExp(`\\n {12}${esc(t.id)}\\) ARGS=\\(--pages-path "\\$U\\/pages\\.json" --expected-path "\\$RUNNER_TEMP\\/sc\\/answers\\/${esc(filesOf(t.id))}\\.json"\\) ;;\\n`), t.id)
   }
   for (const t of site) assert.ok(existsSync(`scripts/eval-golden/answers/${filesOf(t.id)}.json`), `no answer key for ${t.id}`)
 })
@@ -504,18 +505,170 @@ test('score and summary run no model and see no model secret', () => {
 test('score writes the detail file after --dry-run, and Write verdict.json reads it with skip_model (#6027)', () => {
   const steps = stepsOf(all.score)
   const scoreStep = steps.find(s => nameOf(s) === 'Score')
-  assert.match(scoreStep, /run\.mjs --task "\$TASK" --dry-run --detail-file "\$RUNNER_TEMP\/detail\.json" "\$\{ARGS\[@\]\}" > "\$RUNNER_TEMP\/verdict-line\.txt" 2>&1/)
+  assert.match(scoreStep, /run\.mjs" --task "\$TASK" --dry-run --detail-file "\$RUNNER_TEMP\/detail\.json" "\$\{ARGS\[@\]\}" > "\$RUNNER_TEMP\/verdict-line\.txt" 2>&1/)
   const write = steps.find(s => nameOf(s) === 'Write verdict.json')
   assert.match(write, /^\s*SKIP_MODEL: \$\{\{ inputs\.skip_model \}\}\s*$/m)
   assert.match(write, /--detail-file "\$RUNNER_TEMP\/detail\.json"/)
   assert.match(write, /--skip-model "\$SKIP_MODEL"/)
-  assert.match(write, /dispatch\.mjs score /)
+  assert.match(write, /node "\$RUNNER_TEMP\/sc\/dispatch\.mjs" score /)
   assert.match(text, /^# Workflow-change: .*\(#6027\)\.$/m)
 })
 
 test('the verdict comes from run.mjs in score, never from the work job', () => {
-  assert.match(all.score, /scripts\/eval-golden\/run\.mjs --task "\$TASK" --dry-run/)
+  assert.match(all.score, /node "\$RUNNER_TEMP\/sc\/run\.mjs" --task "\$TASK" --dry-run/)
   assert.doesNotMatch(all.work + workText, /eval-golden\/run\.mjs/)
   assert.match(all.score, /needs: \[plan, work\]/)
   assert.match(all.summary, /dispatch\.mjs summary/)
+})
+
+// ── block-new (#6134): the work job lists what the model changed; the score job runs the model's two
+// files in the test site, so its verdict steps run from a copy made first and the site is stopped before Score ──
+const BLOCK_IF = "${{ inputs.task == 'block-new' }}"
+const SCORE_BLOCK_IF = "${{ matrix.task == 'block-new' && steps.blockfile.outputs.present == 'true' }}"
+
+// covers: T6
+test('work: the baseline sits right before pi with no skip_model condition; the list after it with always(); block-out is scrubbed, asserted and uploaded', () => {
+  const steps = stepsOf(work.work)
+  const at = n => steps.findIndex(s => nameOf(s) === n)
+  const setup = steps.findIndex(s => /uses:\s*\.\/\.github\/actions\/setup-pi\b/.test(s))
+  const bridge = at('Point this checkout at the test-set pi-claude-bridge')
+  const base = at('Record the starting point (block-new)')
+  const pi = steps.findIndex(s => /^\s*id: pi\s*$/m.test(s))
+  const list = at('List what the model changed (block-new)')
+  const exp = at('Read the pages back')
+  const count = at('Count tokens (never changes the result)')
+  const scrub = at('Remove key values from what gets uploaded')
+  assert.ok([setup, bridge, base, pi, list, exp, count, scrub].every(i => i >= 0), `${[setup, bridge, base, pi, list, exp, count, scrub]}`)
+  assert.ok(bridge < setup && setup < base && base + 1 === pi, `baseline right before pi: setup=${setup} base=${base} pi=${pi}`)
+  assert.ok(pi + 1 === list && list < exp && list < count && list < scrub, `list right after pi: pi=${pi} list=${list}`)
+  assert.equal(ifOf(steps[base]), BLOCK_IF)
+  assert.doesNotMatch(steps[base], /skip_model/)
+  assert.equal(ifOf(steps[list]), "${{ always() && inputs.task == 'block-new' }}")
+  assert.match(steps[base], /run: node "\$RUNNER_TEMP\/eg\/block-changes\.mjs" baseline --out "\$RUNNER_TEMP\/block-base"\n/)
+  assert.match(steps[list], /run: node "\$RUNNER_TEMP\/eg\/block-changes\.mjs" collect --base-file "\$RUNNER_TEMP\/block-base" --out block-out\n/)
+  assert.match(steps[at('Stash the helper scripts')], /\n {10}cp scripts\/eval-golden\/block-changes\.mjs "\$RUNNER_TEMP\/eg\/"\n/)
+  assert.match(steps[scrub], / site-out block-out\n/)
+  assert.match(steps[at('Assert no upload holds a key value')], / site-out block-out pi-session-out shots-out\n/)
+  const up = steps.find(s => nameOf(s) === 'Upload the block (block-new)')
+  assert.ok(up, 'no block upload')
+  assert.equal(ifOf(up), "${{ always() && steps.assert.outcome == 'success' && inputs.task == 'block-new' }}")
+  assert.match(up, /\n {10}name: work-\$\{\{ inputs\.task \}\}-\$\{\{ inputs\.run \}\}\n/)
+  assert.match(up, /\n {10}path: block-out\/\n/)
+  assert.match(workText, /^# Workflow-change: .*\(#6134\)\.$/m)
+})
+
+// covers: T6
+test('score: the scripts are stashed right after checkout, before any site start, and the three verdict steps run from the stash', () => {
+  const steps = stepsOf(all.score)
+  const at = n => steps.findIndex(s => nameOf(s) === n)
+  const checkout = steps.findIndex(s => /uses:\s*actions\/checkout@/.test(s))
+  const stash = at('Stash the scoring scripts')
+  assert.equal(stash, checkout + 1, 'the stash comes right after checkout')
+  assert.equal(ifOf(steps[stash]), '', 'the stash runs for every task')
+  assert.match(steps[stash], /run: mkdir -p "\$RUNNER_TEMP\/sc" && cp scripts\/eval-golden\/\*\.mjs "\$RUNNER_TEMP\/sc\/" && cp -r scripts\/eval-golden\/answers "\$RUNNER_TEMP\/sc\/answers"\s*$/)
+  const firstSite = steps.findIndex(s => /setsid/.test(code(s)))
+  assert.ok(firstSite > stash, `stash=${stash} site=${firstSite}`)
+  for (const n of ['Score', 'Look for the answer marker', 'Write verdict.json']) {
+    const s = code(steps[at(n)])
+    assert.doesNotMatch(s, /scripts\/eval-golden\/(run|answer-leak|dispatch)\.mjs/, n)
+    assert.doesNotMatch(s, /scripts\/eval-golden\/answers/, n)
+    assert.match(s, /node "\$RUNNER_TEMP\/sc\/(run|answer-leak|dispatch)\.mjs"/, n)
+  }
+  assert.match(all.score, /\n {12}block-new\) ARGS=\(--block-dir "\$U" --block-path "\$RUNNER_TEMP\/block\.json" --changed-path "\$U\/changed\.txt" --expected-path "\$RUNNER_TEMP\/sc\/answers\/block-new\.json"\) ;;\n/)
+  assert.match(text, /^# Workflow-change: .*\(#6134\)\.$/m)
+  assert.match(text, /never runs a model; for block-new it starts the test site with the model's two files, from scripts copied before the start \(#6134\)\./)
+})
+
+// covers: T6 — the real stash line, then the real run.mjs from the stash on a block-new upload
+test('score: the stashed run.mjs scores block-new on its own, with the stashed answer key', () => {
+  const stash = stepsOf(all.score).find(s => nameOf(s) === 'Stash the scoring scripts')
+  const line = stash.match(/\n {8}run: (.+)/)[1]
+  const temp = mkdtempSync(join(tmpdir(), 'eg-sc-'))
+  const r = spawnSync('bash', ['-eo', 'pipefail', '-c', line], { encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: temp } })
+  assert.equal(r.status, 0, r.stderr)
+  const up = join(temp, 'upload')
+  mkdirSync(join(up, 'app/components'), { recursive: true })
+  writeFileSync(join(up, 'app/components/LocationsDirectory.global.vue'), '<template><div /></template>\n')
+  writeFileSync(join(up, 'changed.txt'), 'fixtures/with-page-tools/app/components/LocationsDirectory.global.vue\n')
+  writeFileSync(join(temp, 'block.json'), JSON.stringify({ block: { id: 'locations-directory', name: 'Locations', description: 'a widget', minWidth: 200, config: ['variant'] } }))
+  const v = spawnSync(process.execPath, [join(temp, 'sc/run.mjs'), '--task', 'block-new', '--dry-run', '--block-dir', up, '--block-path', join(temp, 'block.json'), '--changed-path', join(up, 'changed.txt'), '--expected-path', join(temp, 'sc/answers/block-new.json')], { cwd: temp, encoding: 'utf8' })
+  assert.equal(v.status, 0, v.stdout + v.stderr)
+  assert.equal(v.stdout, 'golden-block-new: PASS — the block is registered and compiles\n')
+  for (const f of ['stop-site.mjs', 'site-sign-in.mjs', 'answer-leak.mjs', 'dispatch.mjs', 'answers/MARKER']) assert.ok(existsSync(join(temp, 'sc', f)), f)
+})
+
+// covers: T6
+test('score: block-new compiles before the start, starts under setsid, always exits 0 there, and stops the group before Score', () => {
+  const steps = stepsOf(all.score)
+  const at = n => steps.findIndex(s => nameOf(s) === n)
+  const [file, install, build, copy, compile, start, stop, score] = ['Is there a block file', 'Install dependencies (block-new)', "Build the test site's workspace dependencies (block-new)", "Copy in the block's two files only", 'Compile the block', 'Start the site and list the blocks', 'Stop the site', 'Score'].map(at)
+  assert.ok([file, install, build, copy, compile, start, stop, score].every(i => i >= 0), `${[file, install, build, copy, compile, start, stop, score]}`)
+  for (let i = 1; i < 8; i++) assert.ok([file, install, build, copy, compile, start, stop, score][i - 1] < [file, install, build, copy, compile, start, stop, score][i], 'block-new steps out of order')
+  assert.equal(ifOf(steps[file]), "${{ matrix.task == 'block-new' }}")
+  assert.match(steps[file], /^\s*id: blockfile\s*$/m)
+  assert.match(steps[file], /\[ -f "\$F" \] && \[ ! -L "\$F" \]/)
+  for (const i of [install, build, copy, compile, start]) assert.equal(ifOf(steps[i]), SCORE_BLOCK_IF, nameOf(steps[i]))
+  assert.match(steps[copy], /dispatch\.mjs prepare --block --upload "\$RUNNER_TEMP\/upload" --fixture fixtures\/with-page-tools/)
+  assert.match(steps[compile], /node scripts\/eval-golden\/block-compile\.mjs fixtures\/with-page-tools\/app\/components\/LocationsDirectory\.global\.vue --out "\$RUNNER_TEMP\/compile\.json"/)
+  const script = runBlock(steps[start])
+  assert.match(script, /^set \+e\n/)
+  assert.match(script, /\nexit 0\n$/)
+  assert.match(script, /\nsetsid bash -c 'echo \$\$ > "\$RUNNER_TEMP\/site\.pgid"; exec pnpm --filter e2e-fixture-with-page-tools dev --port 3000' > "\$RUNNER_TEMP\/site\.log" 2>&1 &\n/)
+  assert.ok(script.indexOf('compile.json') < script.indexOf('setsid'), 'compile.json is read before the site starts')
+  assert.ok(script.indexOf('::add-mask::$tok') >= 0, 'the token is masked')
+  assert.match(script, /node "\$SC\/site-sign-in\.mjs" --base http:\/\/localhost:3000 >/)
+  assert.doesNotMatch(script, /--seed/)
+  assert.equal(ifOf(steps[stop]), "${{ always() && matrix.task == 'block-new' && steps.blockfile.outputs.present == 'true' }}")
+  assert.match(steps[stop], /run: node "\$RUNNER_TEMP\/sc\/stop-site\.mjs" --pgid-file "\$RUNNER_TEMP\/site\.pgid" --port 3000\s*$/)
+  assert.equal(ifOf(steps[score]), '', 'Score has no always(): a red stop keeps it from running')
+  assert.ok(steps.findIndex(s => /setsid/.test(code(s))) === start, 'only one step starts the site')
+  // pnpm is set up for block-new too
+  assert.ok(steps.some(s => /pnpm\/action-setup@/.test(s) && s.includes("- if: ${{ matrix.task == 'small-crud' || matrix.task == 'block-new' }}")), 'pnpm is not set up for block-new')
+})
+
+/** The start step's two node snippets, run as the workflow runs them. */
+function startSnippets() {
+  const script = runBlock(stepsOf(all.score).find(s => nameOf(s) === 'Start the site and list the blocks'))
+  const gate = script.match(/GO=\$\(node -e '\n([\s\S]*?)' "\$RUNNER_TEMP\/compile\.json" "\$OUT"\)/)[1]
+  const list = script.match(/node --input-type=module -e '\n([\s\S]*?)' \\\n/)[1]
+  return { gate, list }
+}
+
+// covers: T6 — the compile gate: errors or no compile.json → block.json with compileError, the site is not started
+test('score: a compile error or a missing compile.json writes compileError and stops before the site starts', () => {
+  const { gate } = startSnippets()
+  const d = mkdtempSync(join(tmpdir(), 'eg-gate-'))
+  const out = join(d, 'block.json')
+  const go = (compile) => spawnSync(process.execPath, ['-e', gate, compile, out], { encoding: 'utf8' })
+  writeFileSync(join(d, 'ok.json'), JSON.stringify({ errors: [], propsNotChecked: true }))
+  const ok = go(join(d, 'ok.json'))
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.equal(ok.stdout, 'go')
+  assert.equal(existsSync(out), false)
+  writeFileSync(join(d, 'bad.json'), JSON.stringify({ errors: ['Unexpected token (3:0)', 'two'], propsNotChecked: false }))
+  const bad = go(join(d, 'bad.json'))
+  assert.equal(bad.status, 0, bad.stderr)
+  assert.equal(bad.stdout, '')
+  assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')), { compileError: 'Unexpected token (3:0); two', block: null })
+  const none = go(join(d, 'absent.json'))
+  assert.equal(none.status, 0, none.stderr)
+  assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')), { compileError: 'the compile step wrote nothing', block: null })
+})
+
+// covers: T6 — the list snippet: a site that never answered or a failed sign-in is a siteError; propsNotChecked carries over
+test('score: the list snippet writes siteError when the site never answered or sign-in failed', () => {
+  const { list } = startSnippets()
+  const d = mkdtempSync(join(tmpdir(), 'eg-list-'))
+  const compile = join(d, 'compile.json')
+  writeFileSync(compile, JSON.stringify({ errors: [], propsNotChecked: true }))
+  writeFileSync(join(d, 'site.log'), 'line 1\nERROR boom in app.config.ts\n')
+  writeFileSync(join(d, 'sign-in.err'), 'site-sign-in: register: 500\n')
+  const out = join(d, 'block.json')
+  const run = (env) => spawnSync(process.execPath, ['--input-type=module', '-e', list, compile, out, join(d, 'sign-in.err'), join(d, 'site.log')], { encoding: 'utf8', env: { ...process.env, SC: d, ...env } })
+  const down = run({ UP: '', SITE_TOKEN: '' })
+  assert.equal(down.status, 0, down.stderr)
+  assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')), { propsNotChecked: true, block: null, siteError: 'the site did not answer within 300s: line 1 ERROR boom in app.config.ts' })
+  const noSign = run({ UP: '1', SITE_TOKEN: '' })
+  assert.equal(noSign.status, 0, noSign.stderr)
+  assert.equal(JSON.parse(readFileSync(out, 'utf8')).siteError, 'sign-in failed: site-sign-in: register: 500')
 })

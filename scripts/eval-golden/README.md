@@ -20,6 +20,7 @@ throwaway-issue-shaped tasks with **deterministic** pass criteria, scored on
 | `layout-keep-add` | layout-keep | a follow-up request on a page a person arranged: add the chart below the list (see **Keep the layout tasks**) | the person's split, phone/width settings and "Screen height" kept exactly, plus the chart directly below the list |
 | `layout-keep-text` | layout-keep | a follow-up request on a page a person arranged: change the sentence (see **Keep the layout tasks**) | the person's layout and "Screen height" kept exactly, plus the new sentence |
 | `layout-keep-open` | layout-keep | a follow-up request on a page a person arranged: add the chart, place not given (see **Keep the layout tasks**) | the list still three times as wide as the locations (±1 point), both still fit side by side on a laptop and still sit side by side on a 768 px tablet, phone/width settings and "Screen height" unchanged |
+| `block-new` | block | write a new layout block "Locations directory" in the test site (see **The new-block task**) | the two files only, the component compiles, the site lists it with a short name, a description naming the widget, a minWidth and a `variant` setting |
 
 Each task's `check(ctx)` is pure and dependency-free — no LLM judge, same
 gather→verify discipline as the rest of the eval-ledger tooling.
@@ -71,7 +72,7 @@ per run expected; the first run measures it).
 
 | input | values | default |
 |---|---|---|
-| `task` | `all`, `reports-only`, `small-crud`, `scaffold`, `page-edit`, `layout-visitor`, `layout-staff`, `layout-reception`, `layout-keep-add`, `layout-keep-text`, `layout-keep-open`, `leak-selftest` (not in `all`; see **Answer keys**) | `all` |
+| `task` | `all`, `reports-only`, `small-crud`, `scaffold`, `page-edit`, `layout-visitor`, `layout-staff`, `layout-reception`, `layout-keep-add`, `layout-keep-text`, `layout-keep-open`, `block-new`, `leak-selftest` (not in `all`; see **Answer keys**) | `all` |
 | `runs` | `1`–`3` runs per task | `1` |
 | `candidate` | an id from `scripts/eval-golden/candidates.json` (a tier candidate resolves via `.claude/pipeline-models.json`; `haiku-5-5` names its model; `mistral-5-flash` names a Mistral model and needs `MISTRAL_API_KEY`); pi and pi-claude-bridge are pinned for this workflow only (see **Test-set pi pair** below) | `build` |
 | `skip_model` | skip setup-pi and pi; every row must then read FAIL (spends nothing) | `false` |
@@ -87,9 +88,16 @@ per run expected; the first run measures it).
    container. It uploads only what the task produced, a `row.json` (seconds, token line,
    `pi_version`, `bridge_version`) and the redacted pi session (3 days). It runs in
    `eval-golden-work.yml` and gets exactly one secret, `MODEL_KEY`. Every upload is scrubbed
-   and then checked first (see **Keys**).
+   and then checked first (see **Keys**). For `block-new` it records a starting commit before pi
+   and uploads `block-out/` (the changed-path list plus the two block files).
 3. `score` — one per row, **no model and no secret**, on a fresh checkout. Only this job
-   decides PASS, from files the model could not edit; the upload is read as data. For
+   decides PASS, from files the model could not edit; the upload is read as data. Its first
+   step copies the scoring scripts and answer keys to `$RUNNER_TEMP/sc/`, and `Score`, `Look for
+   the answer marker` and `Write verdict.json` run from that copy. For `block-new` it starts the
+   test site with the model's two files (see **The new-block task**). For `block-new` the score
+   job runs the model's `app.config.ts` inside the test site. That job holds no secret and has
+   read access only. The scoring scripts are copied away before the site starts, the verdict is
+   written from that copy, and the site's whole process group is stopped and checked gone first. For
    `small-crud` it copies in exactly `schemas/items.json` and **new**
    `server/db/migrations/sqlite/NNNN_<name>.sql` files (`dispatch.mjs prepare` — nothing
    else, no `meta/`, no overwrites; the dev server applies `.sql` files by name and never
@@ -395,6 +403,66 @@ give the model a follow-up request. The model is not told that a person arranged
 - **Pictures:** all three tasks count as layout tasks (`dispatch.mjs siteInfo` → `layout=true`): bookings
   data, pictures at 390 and 1280 (and 768 for `layout-keep-open`) under the headings "Keep the layout: add a chart" / "Keep the
   layout: change the text" / "Keep the layout: add a chart, place not given" (`PICTURE_TASKS`).
+
+### The new-block task (#6134)
+
+Job 3 of the model test set: the model writes new code, one layout block, instead of arranging
+existing ones. It follows the written block rule (`.claude/skills/block-authoring/SKILL.md`, passed
+as a skill with `--skill .claude/skills`). No site and no browser in the work job.
+
+- **The prompt** (`tasks.mjs`, `block-new`): in `fixtures/with-page-tools`, make the block "Locations
+  directory" (id `locations-directory`): the full view lists the `bookingsLocations` with name and city;
+  the widget shows the count and the first three names. Register it in `app/app.config.ts` under
+  `croutonLayoutBlocks` with component `LocationsDirectory`, write
+  `app/components/LocationsDirectory.global.vue`, name the widget in the description, put `data-row`,
+  `data-empty`, `data-loading` and `data-total` where asked (for the browser ticket; not checked yet),
+  change no other file. `dispatch.mjs prompt` adds "No browser is available here; the site is started
+  afterwards in a separate scoring job."
+- **The work job** (`block-changes.mjs`, run from the stash): right before pi, `baseline` commits the
+  working tree (`--allow-empty`, identity `eval`) and writes its sha to `$RUNNER_TEMP/block-base`; after
+  pi (`always()`), `collect` writes `changed.txt` (`git diff --name-only <sha>` plus untracked,
+  non-ignored files) and copies the two files when each is a plain file. Paths under
+  `IGNORED_PREFIXES` = `.ralph/` (the loop-state folder of the pi-ralph-wiggum extension) are left
+  out; any other extra path fails the row. `.git` or the sha gone → `(git history removed)`; no
+  `block-base` → no `changed.txt`.
+- **What is copied in** (`dispatch.mjs prepare --block`): exactly `app/app.config.ts` and
+  `app/components/LocationsDirectory.global.vue`, plain files only, never a symlink. With no component
+  in the upload nothing is installed, built or started.
+- **The score job**, in order: install, build `e2e-fixture-with-page-tools^...`, copy in,
+  `block-compile.mjs` (parse, template and `compileScript` with `@vue/compiler-sfc`; a props type it
+  cannot look up — `TYPE_LOOKUP_MESSAGES` — is `props type not checked`, not an error) → on a compile
+  error `block.json` gets `compileError` and the site is not started; otherwise the site starts under
+  `setsid` (its own process group), `site-sign-in.mjs` signs in (no seed) and `list_layout_blocks`
+  gives the block's entry → `block.json` → `stop-site.mjs` (from the stash) stops the whole group and
+  checks the group and port 3000 are gone → `Score`. Every step before `Score` exits 0 on a fault in
+  the model's files (only install and build, ours, may go red), and only a process still alive after
+  `stop-site.mjs` turns the row red; `Score` has no `always()`, so it then does not run.
+- **The check**, first reason wins: `no upload` (dispatch) → `missing input: ctx.blockDir` →
+  `no block file` → `the block list was not written` (ours) → `the changed-file list was not written`
+  (ours) → `the model removed the git history` → `another file was changed: <path>` → `the block file
+  does not compile` → `the site did not start with the block` → `the block is not registered` →
+  `the block has no short name` (empty or over 30 characters) → `the block has no description` →
+  `the description does not name the widget` → `the block does not say how small it may get`
+  (`minWidth` not above 0) → `the block has no setting to choose its form` (no `variant` in `config`)
+  → PASS `the block is registered and compiles`. The allowed paths, id, name length, word and
+  setting come from `answers/block-new.json`. The folded part shows name, description, `minWidth`,
+  the setting names, and the compile or site error.
+- **Not judged yet** (the next three tickets): how the component is written (sizing to the pane, cut
+  text, reading the form), opening it in a browser with 0 / 1 / 25 / 1000 locations, the icon and the
+  registered component name, pictures.
+
+**Known limits:**
+- The compile check parses the file, compiles its template and compiles its script with `@vue/compiler-sfc`. It does not check types, whether imports resolve, or whether the code runs.
+- The changed-file rule catches accidents, not a model that hides its edits: the model has a shell in the work job, so it can rewrite `$RUNNER_TEMP/block-base` or make a new baseline commit. The work job's header says the same about keys (`eval-golden-work.yml:11-12`).
+- A props type the compile check cannot look up is not judged (`props type not checked` in the detail); the browser ticket is where such a block is first really compiled.
+- The changed-file rule leaves out `.ralph/` only (the loop-state folder of an extension the model's pi loads). Any other file an extension writes in the working folder fails the row, with the path in the reason.
+- A registration that names the wrong `component` passes here; the browser ticket catches it. The tool returns no `icon` and no `variants`, so neither is checked here.
+- The reasons and their order are readable in the model's copy (tests, README). That is accepted: the rule itself is public in the skill.
+- For `block-new`, the score job runs the model's `app.config.ts` on the same machine that writes the verdict. The process-group stop deals with a process left running. Copying the scripts to `$RUNNER_TEMP/sc/` only protects against the model's code rewriting the checkout's own copies of them. It does not protect `$RUNNER_TEMP/sc/` itself or `$RUNNER_TEMP/block.json`: the site runs as the same user, and that path is printed in this README and in the workflow, which the model can read. So code that writes to `$RUNNER_TEMP/sc/` or to `block.json` during the start, leaves the site's session, or uses the runner's `sudo` can change the verdict; that case was not tested. The worst case is a wrong row, because the job holds no secret and no write access.
+
+Tests: `tasks.test.mjs` (every reason), `block-changes.test.mjs`, `block-compile.test.mjs` (stand-in
+compiler) plus `scripts/eval-golden-block-compile.deps-test.mjs` (the real compiler and CLI; needs an
+install), `stop-site.test.mjs` (real process groups), `workflow-eval-golden-isolation.test.mjs`.
 
 ### Layout tasks: data and pictures (#6042)
 
