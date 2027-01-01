@@ -23,6 +23,17 @@ function step(name) {
   return { start, block: lines.slice(start, end).join('\n') }
 }
 
+// covers: T6 (#6098)
+test('Select apps works out UI_TOUCHED with pr-ui-touched.mjs and no step checks out the PR', () => {
+  const select = step('Select apps').block
+  assert.match(select, /HEAD_SHA: \$\{\{ steps\.target\.outputs\.head_sha \}\}/)
+  assert.match(select, /node scripts\/lib\/pr-ui-touched\.mjs --pr "\$PR" --head "\$HEAD_SHA" \|\| echo "UI_TOUCHED=1" >> "\$GITHUB_ENV"/)
+  assert.doesNotMatch(WF, /git checkout|gh pr checkout/, 'no PR checkout')
+  const checkouts = WF.split(/\n\s*- /).filter(s => /uses: actions\/checkout@/.test(s))
+  assert.ok(checkouts.length >= 1)
+  for (const c of checkouts) assert.doesNotMatch(c, /\bref:/, 'actions/checkout stays on main')
+})
+
 // covers: T5 (#4535)
 test('capture reads both deploy runs, waits, reuses one check run and shoots the selected list', () => {
   const jobIf = WF.match(/^    if: (.*)$/m)?.[1]
