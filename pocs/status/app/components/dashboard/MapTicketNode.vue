@@ -2,8 +2,9 @@
 // A ticket on the Map tab (#5749): the Pipeline card at the layout's fixed card size.
 // Its status is a small grey icon left of the number, never a word (#6071, `mapStatus`): a blinking dot for
 // running, a pause for on hold, a lock for waits on another ticket, an hourglass for in line, a check for
-// done today; not started shows none. What waits on him is one yellow hand with "Waits on you" under the title.
-// Then the badges, in this order: "To test" (green), red check, draft PR, chat and (last, from PipelineCard) its area.
+// done today; not started shows none. What waits on him is one yellow dot with "Waits on you" under the title
+// (MapWaitsLine, #6097). A chat is a small dot in its colour at the right end of the number line (`#trail`), never its name.
+// Then the badges, in this order: "To test" (green), red check, draft PR and (last, from PipelineCard) its area.
 // The card is a fixed size, so what does not fit is cut from the end: the badges that matter come first (#5994).
 // The words for every icon are in the opened card. Vue Flow passes the node's `data` (built by mapLayout).
 // The handles only anchor the connector lines: not connectable, not visible. A parked card is dimmed (#5777).
@@ -41,15 +42,15 @@ const you = computed(() => statusTone(props.data) === 'you')
           :aria-label="s.label"
         />
       </template>
+      <template #trail>
+        <span v-if="data.chat" class="ml-auto size-2 shrink-0 rounded-full" :style="{ backgroundColor: dot ?? undefined }" role="img" :aria-label="`${data.chat} chat`" />
+      </template>
       <template #line>
-        <span v-if="you" class="mt-1 flex items-center gap-1 text-xs text-default"><UIcon name="i-lucide-hand" class="size-3.5 shrink-0 text-warning" aria-hidden="true" />Waits on you</span>
+        <DashboardMapWaitsLine v-if="you" />
       </template>
       <UBadge v-if="toTest" color="success" variant="subtle" size="sm">To test</UBadge>
       <UBadge v-if="data.checksRed" color="error" variant="subtle" size="sm" icon="i-lucide-circle-x">red check</UBadge>
       <UBadge v-if="data.prDraft && data.prNumber" color="neutral" variant="subtle" size="sm">draft PR #{{ data.prNumber }}</UBadge>
-      <UBadge v-if="data.chat" color="neutral" variant="outline" size="sm">
-        <span class="size-2 rounded-full" :style="{ backgroundColor: dot ?? undefined }" />{{ data.chat }}
-      </UBadge>
     </DashboardPipelineCard>
     <Handle type="source" :position="Position.Bottom" :connectable="false" class="opacity-0" />
   </div>
