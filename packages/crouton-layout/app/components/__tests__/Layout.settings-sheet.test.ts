@@ -120,15 +120,15 @@ const DrawerStub = sheetStub('drawer')
 const SlideoverStub = sheetStub('slideover')
 
 const Pass = defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) })
+// Passes on every attribute: a list row is a UButton now (#6122), with its drag listeners.
 const Btn = defineComponent({
   inheritAttrs: false,
   props: { disabled: Boolean, type: { type: String, default: 'button' } },
   emits: ['click'],
   setup: (p, { slots, emit, attrs }) => () => h('button', {
+    ...attrs,
     'type': p.type,
     'disabled': p.disabled,
-    'data-testid': attrs['data-testid'],
-    'aria-label': attrs['aria-label'],
     'onClick': () => emit('click'),
   }, slots.default?.()),
 })

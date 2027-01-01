@@ -60,6 +60,9 @@
       "remove": "Retirer {name}",
       "unlink": "Délier de cette page",
       "unlinkHint": "Une copie libre, sur cette page seulement.",
+      "editBlock": "Modifier le bloc",
+      "editBlockHint": "Le changement se voit sur toutes les pages qui utilisent ce bloc.",
+      "editBlockLine": "Le changement se voit sur toutes les pages qui utilisent ce bloc, dès que vous enregistrez.",
       "saveAsBlock": "Enregistrer comme bloc",
       "savedBlock": "Bloc enregistré"
     },

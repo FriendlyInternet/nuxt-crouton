@@ -88,9 +88,10 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+// Passes on every attribute: a list row is a UButton now (#6122), with its drag listeners.
 const slotStub = (tag: string) => defineComponent({
   inheritAttrs: false,
-  setup: (_, { slots, attrs }) => () => h(tag, { 'aria-label': attrs['aria-label'] }, slots.default?.()),
+  setup: (_, { slots, attrs }) => () => h(tag, { ...attrs }, slots.default?.()),
 })
 const uiStubs = {
   // The pane label is a UBadge (#5454); keep its data-testid so the test can find it.
@@ -198,6 +199,8 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
     const expected = [
       'edit', 'preview', 'clear', 'blocks', 'noBlocks', 'dropHere',
       'closeConfig', 'empty', 'replace', 'unknownBlock', 'remove', 'unlink', 'unlinkHint',
+      // edit a saved block (#6122)
+      'editBlock', 'editBlockHint', 'editBlockLine',
       // groups (#5264)
       'group', 'groupName', 'startNewGroup', 'joinGroup', 'groupSettings',
       // saved blocks (#5338)
@@ -216,6 +219,17 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
     }
     expect(lookup(fr as Messages, 'layout.editor.makePoint')).toBe('Déplacez la ligne ou choisissez « Bouton » pour créer un point d\'arrêt à {width} px')
     expect(lookup(fr as Messages, 'layout.block.widthOwn')).toBe('Votre écran · compte jusqu\'à {width} px')
+    // T9 (#6122): the ticket's exact strings
+    const editTexts: [Messages, string, string, string][] = [
+      [en, 'Edit block', 'The change shows on every page that uses this block.', 'The change shows on every page that uses this block, as soon as you save.'],
+      [nl, 'Blok bewerken', 'De wijziging is te zien op elke pagina die dit blok gebruikt.', 'De wijziging is te zien op elke pagina die dit blok gebruikt, zodra je opslaat.'],
+      [fr, 'Modifier le bloc', 'Le changement se voit sur toutes les pages qui utilisent ce bloc.', 'Le changement se voit sur toutes les pages qui utilisent ce bloc, dès que vous enregistrez.'],
+    ]
+    for (const [messages, edit, hint, line] of editTexts) {
+      expect(lookup(messages, 'layout.block.editBlock')).toBe(edit)
+      expect(lookup(messages, 'layout.block.editBlockHint')).toBe(hint)
+      expect(lookup(messages, 'layout.block.editBlockLine')).toBe(line)
+    }
     expect(lookup(fr as Messages, 'layout.block.makePointLine')).toBe('Déplacez la ligne ou choisissez « Bouton » pour créer un point d\'arrêt à {width} px')
   })
 

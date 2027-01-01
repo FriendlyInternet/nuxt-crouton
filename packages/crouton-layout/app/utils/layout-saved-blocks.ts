@@ -72,6 +72,55 @@ function treeRoots(t: LayoutTree): LayoutNode[] {
   return [t.root, ...(t.breakpoints ?? []).flatMap(bp => (bp.root ? [bp.root] : []))]
 }
 
+/**
+ * The saved blocks a block's own editor must not offer (#6122): `id` itself plus every
+ * row whose tree reaches `id`, directly or through other rows. Refs are counted the way
+ * the saved-block PUT's `refsOfTree` counts them: every `nested` node's `ref`, also inside
+ * the stored copy of another saved block, in the main root and every breakpoint root.
+ * Pure; a mutual pair stops once both are in.
+ */
+export function savedBlocksHolding(id: string, rows: readonly SavedLayoutBlock[]): Set<string> {
+  const held = new Set([id])
+  const refs = new Map(rows.map(row => [row.id, refsIn(row.tree)]))
+  let next = nextHolder(rows, refs, held)
+  while (next) {
+    held.add(next)
+    next = nextHolder(rows, refs, held)
+  }
+  return held
+}
+
+/** A row not yet in `held` whose tree holds one of `held`, or undefined. */
+function nextHolder(rows: readonly SavedLayoutBlock[], refs: ReadonlyMap<string, Set<string>>, held: ReadonlySet<string>): string | undefined {
+  return rows.find(row => !held.has(row.id) && holdsAny(refs.get(row.id), held))?.id
+}
+
+function holdsAny(refs: Set<string> | undefined, held: ReadonlySet<string>): boolean {
+  return [...(refs ?? [])].some(ref => held.has(ref))
+}
+
+/** Every `nested` node's `ref` in a tree, entering every nested layout (saved-block copies too). */
+function refsIn(tree: LayoutTree | undefined, out = new Set<string>(), depth = 0): Set<string> {
+  if (tree?.root) treeRoots(tree).forEach(root => refsInNode(root, out, depth))
+  return out
+}
+
+type RefWalker = (node: never, out: Set<string>, depth: number) => void
+
+/** One ref walker per node type that can hold a saved block; a leaf holds none. */
+const REF_WALKERS: Partial<Record<LayoutNode['type'], RefWalker>> = {
+  split: (node: LayoutSplit, out, depth) => node.children.forEach(child => refsInNode(child, out, depth + 1)),
+  nested: (node: LayoutNested, out, depth) => {
+    addSource(out, node.ref)
+    refsIn(node.layout, out, depth + 1)
+  },
+}
+
+function refsInNode(node: LayoutNode, out: Set<string>, depth: number): void {
+  if (depth > MAX_DEPTH) return
+  REF_WALKERS[node.type]?.(node as never, out, depth)
+}
+
 function followTree(tree: LayoutTree, rows: Rows, blocks: CroutonLayoutBlockRegistry, following: ReadonlySet<string>, depth: number): LayoutTree {
   if (depth > MAX_DEPTH) return tree
   const refs = refsToFollow(tree, rows, following)
