@@ -29,6 +29,12 @@
   "env": {
     "staging": {
       "routes": [{ "pattern": "status.pmcp.dev", "custom_domain": true }],
+      // What a new-site ticket is built from (#6100, runtimeConfig.newSite*). Not secret: every site ticket shows them.
+      "vars": {
+        "NUXT_NEW_SITE_OWNER_DOMAIN": "maartenlauwaert.eu",
+        "NUXT_NEW_SITE_EMAIL_FROM": "noreply@messages.friendlyinter.net",
+        "NUXT_NEW_SITE_STAGING_DOMAIN": "pmcp.dev"
+      },
       "d1_databases": [
         {
           "binding": "DB",
