@@ -10,6 +10,10 @@
  * editor block and preview, which bring each saved block on a page up to date
  * (`followPaneLayout`). `useFetch` / `useTeamContext` stay auto-imports so tests can
  * stub them with `vi.stubGlobal`.
+ *
+ * Returns `{ rows, refresh, status }`: `status` is `useFetch`'s load status
+ * (`'idle' | 'pending' | 'success' | 'error'`). `Layout.vue` enables « Délier de cette
+ * page » only once it is `'success'`, so an old stored copy is never unlinked (#6094).
  */
 import { computed } from 'vue'
 import type { SavedLayoutBlock } from '../utils/layout-groups'
@@ -17,7 +21,7 @@ import type { SavedLayoutBlock } from '../utils/layout-groups'
 export function useSavedLayoutBlocks(opts: { immediate?: boolean } = {}) {
   const { getTeamId } = useTeamContext()
   const team = getTeamId()
-  const { data, refresh } = useFetch<SavedLayoutBlock[]>(
+  const { data, refresh, status } = useFetch<SavedLayoutBlock[]>(
     `/api/teams/${team}/crouton-layouts`,
     {
       key: `crouton-saved-blocks:${team}`,
@@ -28,5 +32,5 @@ export function useSavedLayoutBlocks(opts: { immediate?: boolean } = {}) {
     },
   )
   const rows = computed<SavedLayoutBlock[]>(() => (data.value as SavedLayoutBlock[] | null | undefined) ?? [])
-  return { rows, refresh }
+  return { rows, refresh, status }
 }
