@@ -5,75 +5,34 @@ import { createError } from 'h3'
 import { CLOCK_JOBS } from '../server/utils/clock-jobs'
 import { CARDS_SYNC_SINCE } from '../server/utils/clock-status-core'
 
-// Drives the REAL handler (server/api/status/clock.get.ts) with Nitro globals stubbed and ghFetch
-// answering from a fake GitHub: each workflow's name, and its clock runs. (ghFetch itself is the
-// shared reader every /api/status route uses; its real GET is covered in github-core.test.ts.)
+// T4 (#6132): drives the REAL handler (server/api/status/clock.get.ts) against a real memory unstorage as KV.
+// Stubbed: the Nitro globals (owner check, useStorage) and the team lookup (no D1 in vitest). The handler
+// reads only the stored copy (`status-clock:<team>`, written by writeClock — its GitHub cases are in
+// clock-write.test.ts) — never GitHub: `ghFetch` and `fetch` are stubbed to THROW in every test here.
+// The inbox stuck check's row (#4234) is built live from the clock sync's record (`clock:cards-sync:last`).
 
-let fail: Record<string, string>
-let paths: string[]
-/** #4269: this workflow's clock run (id 77) ended cancelled; its /jobs count and the later runs it can read. */
-let cancelWf: string | null
-let jobsCount: number
-let laterError: string | null
-const CANCELLED_ID = 77
-/** KV the endpoint reads the clock sync's record from (`clock:cards-sync:last`, #4234). */
+vi.mock('@fyit/crouton-auth/server/utils/team', () => ({
+  resolveTeamAndCheckMembership: vi.fn(async () => ({ team: { id: 'team1' }, user: { id: 'u1' }, membership: { role: 'owner' } }))
+}))
+
+const KEY = 'status-clock:team1'
+const NOW = '2026-11-19T10:45:00Z'
+const N = CLOCK_JOBS.length
+const OK_AT = { at: '2026-11-19T10:31:00.000Z', ok: true, problems: null, lastOkAt: '2026-11-19T10:31:00.000Z' }
+const row = (workflow: string, over: Record<string, unknown> = {}) => ({
+  workflow, schedule: 's', about: 'a', lastDue: '2026-11-19T10:10:00.000Z', nextDue: '2026-11-19T11:10:00.000Z',
+  lastRun: { id: 1, url: 'u', createdAt: '2026-11-19T10:13:00Z', status: 'completed', conclusion: 'success' }, state: 'ok', error: null, ...over
+})
+const ROWS = CLOCK_JOBS.map(j => row(j.workflow))
 let kv: ReturnType<typeof createStorage>
-/** #5781: the endpoint's `readAt` comes from ghReadAt (real behaviour in github-read-at.test.ts). */
-const READ_AT = { at: '2026-11-19T10:41:00.000Z', ok: true, problems: null, lastOkAt: '2026-11-19T10:41:00.000Z' }
-const ghReadAt = vi.fn((_e: unknown, _err: string | null) => READ_AT)
 let owner: boolean
-
-const NOW = '2026-11-19T10:45:00Z' // automerge (:10 slot) ran at 10:13; pipeline-metrics (:20 slot) ran at 10:22
-
-function fakeGh(_event: unknown, path: string) {
-  paths.push(path)
-  // /actions/runs/<id>/jobs carries no workflow in its path, so match it before the /runs branch.
-  const jobsOf = path.match(/actions\/runs\/(\d+)\/jobs/)?.[1]
-  if (jobsOf) return Promise.resolve({ data: { total_count: Number(jobsOf) === CANCELLED_ID ? jobsCount : 1 }, error: null })
-  const wf = path.match(/actions\/workflows\/([^/?]+)/)?.[1] as string
-  if (path.includes('created=')) {
-    if (laterError) return Promise.resolve({ data: null, error: laterError })
-    return Promise.resolve({
-      data: {
-        workflow_runs: [{
-          id: 88, html_url: `https://gh/${wf}/88`, event: 'workflow_run', status: 'completed', conclusion: 'success',
-          created_at: '2026-11-19T10:13:20Z', display_title: 'other', actor: { login: 'pmcp' }
-        }]
-      },
-      error: null
-    })
-  }
-  if (fail[wf]) return Promise.resolve({ data: null, error: fail[wf] })
-  if (wf === cancelWf && path.includes('/runs')) {
-    return Promise.resolve({
-      data: {
-        workflow_runs: [{
-          id: CANCELLED_ID, html_url: `https://gh/${wf}/77`, event: 'workflow_dispatch', status: 'completed', conclusion: 'cancelled',
-          created_at: '2026-11-19T10:13:00Z', display_title: `name of ${wf}`, actor: { login: 'nuxt-harness[bot]' }
-        }]
-      },
-      error: null
-    })
-  }
-  if (!path.includes('/runs')) return Promise.resolve({ data: { name: `name of ${wf}` }, error: null })
-  if (wf === 'e2e.yml') return Promise.resolve({ data: { workflow_runs: [] }, error: null }) // never run by the clock yet
-  const created = wf === 'automerge-epic-subpr.yml' ? '2026-11-19T10:13:00Z' : '2026-11-19T10:22:00Z'
-  return Promise.resolve({
-    data: {
-      workflow_runs: [{
-        id: 1, html_url: `https://gh/${wf}`, event: 'workflow_dispatch', status: 'completed', conclusion: 'success',
-        created_at: created, display_title: `name of ${wf}`, actor: { login: 'nuxt-harness[bot]' }
-      }]
-    },
-    error: null
-  })
-}
+const ghBoom = vi.fn(() => { throw new Error('GitHub must not be read') })
 
 async function handler() {
   vi.resetModules()
   vi.stubGlobal('defineEventHandler', (h: unknown) => h)
-  vi.stubGlobal('ghFetch', fakeGh)
-  vi.stubGlobal('ghReadAt', ghReadAt)
+  vi.stubGlobal('ghFetch', ghBoom)
+  vi.stubGlobal('fetch', ghBoom)
   vi.stubGlobal('createError', createError)
   vi.stubGlobal('requireStatusOwner', async () => {
     if (!owner) throw createError({ statusCode: 401, statusMessage: 'Unauthorized' })
@@ -85,104 +44,96 @@ async function handler() {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date(NOW))
-  fail = {}
-  paths = []
-  cancelWf = null
-  jobsCount = 0
-  laterError = null
   kv = createStorage({ driver: memory() })
   owner = true
-  ghReadAt.mockClear()
+  ghBoom.mockClear()
 })
 
 /** A Worker with the clock on (shared staging). */
 const clockOn = { context: { cloudflare: { env: { CLOCK_ENABLED: '1' } } } }
-const N = CLOCK_JOBS.length
 const syncRow = (res: any) => res.data[N]
 afterEach(() => {
+  expect(ghBoom).not.toHaveBeenCalled()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
-describe('GET /api/status/clock', () => {
-  // covers: T3
-  it('one row per clock job, read from the clock runs list', async () => {
-    const res = await (await handler())({})
+describe('GET /api/status/clock — the stored copy (#6132)', () => {
+  // covers: T4
+  it('a copy → its rows plus the live inbox row last, and the copy\'s readAt — with GitHub throwing', async () => {
+    await kv.setItem(KEY, { rows: ROWS, readAt: OK_AT })
+    const res = await (await handler())(clockOn)
     expect(res.data).toHaveLength(N + 1)
-    expect(res.data.slice(0, N).map((r: any) => r.workflow)).toEqual(CLOCK_JOBS.map(j => j.workflow))
+    expect(res.data.slice(0, N)).toEqual(ROWS)
+    expect(syncRow(res).workflow).toBe('inbox stuck check')
     expect(res.error).toBeNull()
-    const by = (wf: string) => res.data.find((r: any) => r.workflow === wf)
-    expect(by('automerge-epic-subpr.yml').state).toBe('ok')
-    expect(by('pipeline-metrics.yml').state).toBe('ok')
-    // e2e was last due 04:00, before it moved to the clock at 07:45, and has no clock run — not a miss.
-    expect(by('e2e.yml').state).toBe('before-clock')
-    expect(by('e2e.yml').about).toBe(CLOCK_JOBS.find(j => j.workflow === 'e2e.yml')?.about)
-    expect(paths).toContain('/repos/FriendlyInternet/nuxt-crouton/actions/workflows/e2e.yml/runs?event=workflow_dispatch&actor=nuxt-harness%5Bbot%5D&per_page=10')
+    expect(res.readAt).toEqual(OK_AT)
   })
 
-  // covers: T3
-  it('one workflow failing to read → that row unknown with the reason, the others fine', async () => {
-    fail['automerge-epic-subpr.yml'] = 'GitHub 500 Internal Server Error'
+  // covers: T4
+  it('the rule: a copy written at 10:05 and asked at 10:35 still returns that row, not missed', async () => {
+    vi.setSystemTime(new Date('2026-11-19T10:35:00Z'))
+    const at = '2026-11-19T10:05:00.000Z'
+    const am = row('automerge-epic-subpr.yml', { lastDue: '2026-11-19T09:10:00.000Z', nextDue: '2026-11-19T10:10:00.000Z' })
+    await kv.setItem(KEY, { rows: [am, ...ROWS.slice(1)], readAt: { at, ok: true, problems: null, lastOkAt: at } })
     const res = await (await handler())({})
+    expect(res.data[0]).toEqual(am)
+    expect(res.data.slice(0, N).some((r: any) => r.state === 'missed')).toBe(false)
+  })
+
+  // covers: T4
+  it('a copy whose last read failed → the kept rows plus the inbox row, the problem as error', async () => {
+    const readAt = { at: '2026-11-19T10:41:00.000Z', ok: false, problems: 'the status token needs Actions: read', lastOkAt: OK_AT.at }
+    await kv.setItem(KEY, { rows: ROWS, readAt })
+    const res = await (await handler())({})
+    expect(res.data.slice(0, N)).toEqual(ROWS)
     expect(res.data).toHaveLength(N + 1)
-    const bad = res.data.find((r: any) => r.workflow === 'automerge-epic-subpr.yml')
-    expect(bad.state).toBe('unknown')
-    expect(bad.error).toBe('GitHub 500 Internal Server Error')
-    expect(res.data.find((r: any) => r.workflow === 'pipeline-metrics.yml').state).toBe('ok')
-    expect(res.data.filter((r: any) => r.state === 'unknown')).toHaveLength(1)
-  })
-
-  // covers: T3
-  it('a 403 on every read → every row unknown, saying the token needs Actions: read', async () => {
-    for (const j of CLOCK_JOBS) fail[j.workflow] = 'GitHub 403 Forbidden'
-    const res = await (await handler())({})
-    expect(res.data.slice(0, N).every((r: any) => r.state === 'unknown' && r.error === 'the status token needs Actions: read')).toBe(true)
     expect(res.error).toBe('the status token needs Actions: read')
-  })
-})
-
-describe('GET /api/status/clock — a cancelled clock run replaced by a newer run (#4269)', () => {
-  const AM = 'automerge-epic-subpr.yml'
-  const jobsReads = () => paths.filter(p => p.includes('/jobs'))
-  const createdReads = () => paths.filter(p => p.includes('created='))
-
-  // covers: T6
-  it('7. never started a job + a later success → that row ok, one /jobs read and one created= read, for it only', async () => {
-    cancelWf = AM
-    const res = await (await handler())({})
-    const row = res.data.find((r: any) => r.workflow === AM)
-    expect(row.state).toBe('ok')
-    expect(row.lastRun.id).toBe(88)
-    expect(jobsReads()).toEqual([`/repos/FriendlyInternet/nuxt-crouton/actions/runs/${CANCELLED_ID}/jobs?per_page=1`])
-    expect(createdReads()).toEqual([
-      `/repos/FriendlyInternet/nuxt-crouton/actions/workflows/${AM}/runs?per_page=20&created=2026-11-19T10:13:00Z..2026-11-19T10:33:00.000Z`
-    ])
-    expect(res.error).toBeNull()
+    expect(res.readAt).toEqual(readAt)
   })
 
-  // covers: T6
-  it('8. never started a job, the created= read errors → that row failed, no tab-wide error', async () => {
-    cancelWf = AM
-    laterError = 'GitHub 500 Internal Server Error'
+  // covers: T4
+  it('no copy yet → only the inbox row, readAt null, the "Not read yet" text', async () => {
     const res = await (await handler())({})
-    const row = res.data.find((r: any) => r.workflow === AM)
-    expect(row.state).toBe('failed')
-    expect(row.lastRun.id).toBe(CANCELLED_ID)
-    expect(res.error).toBeNull()
+    expect(res.data).toHaveLength(1)
+    expect(res.data[0].workflow).toBe('inbox stuck check')
+    expect(res.error).toBe('Not read yet. The list fills in at the next read of GitHub.')
+    expect(res.readAt).toBeNull()
   })
 
-  // covers: T6
-  it('9. it started a job (total_count 1) → that row failed, no created= read', async () => {
-    cancelWf = AM
-    jobsCount = 1
+  // covers: T4
+  it('a throwing KV → the inbox row (from no record), the error, readAt not ok — never throws', async () => {
+    kv.getItem = (async () => { throw new Error('KV down') }) as typeof kv.getItem
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await (await handler())(clockOn)
+    err.mockRestore()
+    expect(res.data).toHaveLength(1)
+    expect(res.data[0]).toMatchObject({ workflow: 'inbox stuck check', lastRun: null })
+    expect(res.error).toBe('Could not read the stored list: KV down')
+    expect(res.readAt).toEqual({ at: '2026-11-19T10:45:00.000Z', ok: false, problems: 'Could not read the stored list: KV down', lastOkAt: null })
+  })
+
+  // covers: T4
+  it('an ok copy in which one row carries an error → error and readAt.problems are that error, ok stays true', async () => {
+    const rows = [row('automerge-epic-subpr.yml', { state: 'unknown', error: 'GitHub 500', lastRun: null }), ...ROWS.slice(1)]
+    await kv.setItem(KEY, { rows, readAt: OK_AT })
     const res = await (await handler())({})
-    expect(res.data.find((r: any) => r.workflow === AM).state).toBe('failed')
-    expect(jobsReads()).toHaveLength(1)
-    expect(createdReads()).toHaveLength(0)
+    expect(res.error).toBe('GitHub 500')
+    expect(res.readAt).toEqual({ ...OK_AT, problems: 'GitHub 500' })
+  })
+
+  // covers: T4
+  it('refuses a non-owner with 401', async () => {
+    owner = false
+    const status = await (await handler())({ context: {} }).then(() => 200, (e: any) => e.statusCode)
+    expect(status).toBe(401)
   })
 })
 
 describe('GET /api/status/clock — the inbox stuck check row (#4234)', () => {
+  // the inbox row is last, after the copy's rows, so each case stores a copy first
+  beforeEach(async () => { await kv.setItem(KEY, { rows: ROWS, readAt: OK_AT }) })
+
   // covers: T4
   it('a fresh ok record (10:31, NOW 10:45) → ok, last = the record\'s time, every 30 min, no link', async () => {
     const at = '2026-11-19T10:31:00Z'
@@ -239,40 +190,12 @@ describe('GET /api/status/clock — the inbox stuck check row (#4234)', () => {
   })
 
   // covers: T4
-  it('an ok record with readErrors → the row\'s text, not the tab-wide error', async () => {
+  it('an ok record with readErrors → the row\'s text, not the tab-wide error nor readAt.problems', async () => {
     await kv.setItem('clock:cards-sync:last', { at: '2026-11-19T10:31:00Z', ok: true, readErrors: 'GitHub 500' })
     const res = await (await handler())(clockOn)
     expect(syncRow(res).state).toBe('ok')
     expect(syncRow(res).error).toBe('GitHub 500')
     expect(res.error).toBeNull()
-  })
-})
-
-// The endpoint's own `readAt` (#5781) — not the inbox row's KV record.
-describe('GET /api/status/clock — readAt (#5781)', () => {
-  // covers: T8
-  it('sends ghReadAt\'s record, called with the request and no error when every workflow read', async () => {
-    const event = { context: {} }
-    const res = await (await handler())(event)
-    expect(res.readAt).toEqual(READ_AT)
-    expect(ghReadAt).toHaveBeenCalledWith(event, null)
-  })
-
-  // covers: T8
-  it('one workflow failing → ghReadAt called with the first row\'s error', async () => {
-    fail['automerge-epic-subpr.yml'] = 'GitHub 500 Internal Server Error'
-    const event = { context: {} }
-    const res = await (await handler())(event)
-    expect(res.error).toBe('GitHub 500 Internal Server Error')
-    expect(ghReadAt).toHaveBeenCalledWith(event, 'GitHub 500 Internal Server Error')
-    expect(res.readAt).toEqual(READ_AT)
-  })
-
-  // covers: T8
-  it('refuses a non-owner with 401', async () => {
-    owner = false
-    const status = await (await handler())({ context: {} }).then(() => 200, (e: any) => e.statusCode)
-    expect(status).toBe(401)
-    expect(paths).toHaveLength(0)
+    expect(res.readAt).toEqual(OK_AT)
   })
 })

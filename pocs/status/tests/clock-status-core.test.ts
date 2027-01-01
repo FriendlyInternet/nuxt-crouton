@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CLOCK_JOBS, dueJobs, type ClockJob } from '../server/utils/clock-jobs'
-import { jobStatus, lastDue, nextDue, readError, scheduleWords, type GhRun } from '../server/utils/clock-status-core'
+import { clockKey, clockRead, jobStatus, lastDue, nextDue, readError, scheduleWords, type GhRun, type JobStatus } from '../server/utils/clock-status-core'
 
 const job = (wf: string) => CLOCK_JOBS.find(j => j.workflow === wf) as ClockJob
 const HOURLY = job('automerge-epic-subpr.yml') // :17 → slot :10
@@ -245,6 +245,34 @@ describe('readError', () => {
   it('a 403 means the token lacks Actions: read', () => {
     expect(readError('GitHub 403 Forbidden')).toBe('the status token needs Actions: read')
     expect(readError('GitHub 500 Internal Server Error')).toBe('GitHub 500 Internal Server Error')
+  })
+})
+
+// T2 (#6132): the Clock list's stored copy — its KV key and when the writer's read counts as failed.
+describe('clockRead / clockKey (#6132)', () => {
+  const row = (workflow: string, over: Partial<JobStatus> = {}): JobStatus => ({
+    workflow, schedule: 's', about: 'a', lastDue: null, nextDue: null, lastRun: null, state: 'ok', error: null, ...over
+  })
+  const unknown = (workflow: string, error: string) => row(workflow, { state: 'unknown', error })
+
+  // covers: T2
+  it('every row readable → a good read with those rows', () => {
+    const rows = [row('a.yml'), row('b.yml', { state: 'missed' })]
+    expect(clockRead(rows)).toEqual({ rows, error: null })
+  })
+  // covers: T2
+  it('one row unknown with an error, the others readable → a good read that keeps that row', () => {
+    const rows = [row('a.yml'), unknown('b.yml', 'GitHub 500')]
+    expect(clockRead(rows)).toEqual({ rows, error: null })
+  })
+  // covers: T2
+  it('every row unknown with an error → a failed read with the first error', () => {
+    const rows = [unknown('a.yml', 'the status token needs Actions: read'), unknown('b.yml', 'GitHub 500')]
+    expect(clockRead(rows)).toEqual({ rows: null, error: 'the status token needs Actions: read' })
+  })
+  // covers: T2
+  it('clockKey is status-clock:<team>', () => {
+    expect(clockKey('t1')).toBe('status-clock:t1')
   })
 })
 

@@ -71,7 +71,19 @@ export const gh = {
   /** #6124: issues served by the closed-issue label search, 100 per `page`. */
   closedIssues: [] as any[],
   /** #6124: the closed-issue label search answers 500. */
-  failClosedSearch: false
+  failClosedSearch: false,
+  /** #6132: serve the Clock list's reads (workflow, its dispatch runs, `/runs/<id>/jobs`, `created=`); off → 404. */
+  workflows: false,
+  /** #6132: workflow file name → the HTTP status its workflow and runs reads answer (e.g. 403, 500). */
+  failWorkflow: {} as Record<string, number>,
+  /** #6132: workflow file name → its dispatch runs (unset → none). */
+  workflowRuns: {} as Record<string, any[]>,
+  /** #6132: run id → `total_count` of `/actions/runs/<id>/jobs` (unset → 1). */
+  jobsCount: {} as Record<number, number>,
+  /** #6132: runs served by the `created=` runs read (#4269). */
+  laterRuns: [] as any[],
+  /** #6132: the `created=` runs read answers 500. */
+  failLater: false
 }
 
 /**
@@ -139,6 +151,12 @@ export function resetGh() {
   gh.holdClosedPulls = null
   gh.closedIssues = []
   gh.failClosedSearch = false
+  gh.workflows = false
+  gh.failWorkflow = {}
+  gh.workflowRuns = {}
+  gh.jobsCount = {}
+  gh.laterRuns = []
+  gh.failLater = false
   for (const f of Object.values(boardQueries)) f.mockClear()
   fetchSpy.mockClear()
 }
@@ -210,6 +228,16 @@ function prFilesRoute(url: URL, n: number) {
 }
 const prCommitsRoute = (n: string) => json([{ sha: gh.commitSha[Number(n)] ?? `sha${n}`, parents: [{}], commit: { message: 'feat', committer: { name: 'x', date: '2026-11-01T09:00:00Z' } } }])
 
+/** #6132: the Clock list's reads of one workflow (its name, its dispatch runs, the `created=` runs). */
+function workflowRoute(url: URL, wf: string, runs: boolean) {
+  if (!gh.workflows) return json({ message: 'not found' }, 404)
+  if (runs && url.searchParams.has('created')) return gh.failLater ? boom() : json({ workflow_runs: gh.laterRuns })
+  if (gh.failWorkflow[wf]) return json({ message: 'nope' }, gh.failWorkflow[wf])
+  return runs ? json({ workflow_runs: gh.workflowRuns[wf] ?? [] }) : json({ name: `name of ${wf}` })
+}
+const runJobsRoute = (id: number) =>
+  gh.workflows ? json({ total_count: gh.jobsCount[id] ?? 1, jobs: [] }) : json({ message: 'not found' }, 404)
+
 /** #5700: every open issue — each `labelled` list merged (deduped by number) plus `openOnly`. */
 function openList() {
   const out = new Map<number, any>()
@@ -229,6 +257,9 @@ const ROUTES: Array<[RegExp, (url: URL, m: RegExpExecArray) => Response | Promis
   [/\/pulls\/(\d+)$/, (_u, m) => pullRoute(Number(m[1]))],
   [/\/commits\/([^/]+)\/check-runs$/, (_u, m) => checkRunsRoute(m[1]!)],
   [/\/commits\/([^/]+)\/status$/, () => (gh.failReady === 'status' ? boom() : json({ state: 'pending', total_count: 0, statuses: [] }))],
+  [/\/actions\/workflows\/([^/]+)$/, (url, m) => workflowRoute(url, m[1]!, false)],
+  [/\/actions\/workflows\/([^/]+)\/runs$/, (url, m) => workflowRoute(url, m[1]!, true)],
+  [/\/actions\/runs\/(\d+)\/jobs$/, (_u, m) => runJobsRoute(Number(m[1]))],
   [/\/actions\/runs$/, () => (gh.failReady === 'actions' ? boom() : json({ total_count: 0, workflow_runs: [] }))],
   [/\/issues\/(\d+)\/sub_issues$/, (_u, m) => json(gh.subIssues[Number(m[1])] ?? [])],
   [/\/issues\/(\d+)\/comments$/, (_u, m) => commentsRoute(Number(m[1]))],

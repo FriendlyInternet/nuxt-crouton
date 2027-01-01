@@ -1,6 +1,6 @@
 // Pure helpers for the Changes list (the writer `changelog-write.ts` and GET /api/status/changelog) —
 // no Nitro auto-imports, so they unit-test.
-import type { ReadAtRecord } from '../../shared/read-at'
+import type { StoredCopy } from './stored-copy'
 
 export interface GhPull {
   number: number
@@ -149,24 +149,5 @@ export function buildChangelog(
 /** The KV key holding `teamId`'s stored Changes list (written by `writeChangelog`, read by GET /api/status/changelog). */
 export const changelogKey = (teamId: string) => `status-changelog:${teamId}`
 
-/** The stored Changes list: its rows and when GitHub was read for them. */
-export interface ChangelogSnapshot {
-  rows: ChangelogRow[]
-  readAt: ReadAtRecord
-}
-
-/**
- * The next stored copy. A good read replaces the rows; a failed read keeps the earlier rows (or none),
- * marks it not ok with the error, and carries the last good time over.
- */
-export function nextSnapshot(
-  prev: ChangelogSnapshot | null,
-  read: { rows: ChangelogRow[] | null, error: string | null },
-  at: string
-): ChangelogSnapshot {
-  if (read.rows && !read.error) return { rows: read.rows, readAt: { at, ok: true, problems: null, lastOkAt: at } }
-  return {
-    rows: prev?.rows ?? [],
-    readAt: { at, ok: false, problems: read.error ?? 'No data from GitHub', lastOkAt: prev?.readAt.lastOkAt ?? null }
-  }
-}
+/** The stored Changes list: its rows and when GitHub was read for them (the next copy: `nextCopy`, stored-copy.ts). */
+export type ChangelogSnapshot = StoredCopy<ChangelogRow>
