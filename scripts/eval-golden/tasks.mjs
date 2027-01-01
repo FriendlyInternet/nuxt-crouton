@@ -237,6 +237,8 @@ export const KEEP_TASKS = {
     slug: 'bookings-overview',
     page: 'Bookings overview',
     title: 'Keep the layout: add a chart, place not given',
+    // Same seeded page and answer key as layout-keep-add: it reads those files, no copy (#6095).
+    files: 'layout-keep-add',
     goal: "Add the bookings chart to this page's layout.",
     prompt: 'On the page "Bookings overview", add the bookings chart to this page\'s layout. Save the page. Change nothing else.',
   },
@@ -927,6 +929,7 @@ function keepTask(id, title) {
     id,
     category: 'layout-keep',
     site: true,
+    ...(t.files && { files: t.files }),
     title,
     promptSummary: 'You are signed in to a small website through its page tools. Work on the team `{team}`.\n' + t.prompt,
     check(ctx = {}) {
@@ -1074,4 +1077,9 @@ export const GOLDEN_TASKS = [
 
 export function getTask(id) {
   return GOLDEN_TASKS.find((t) => t.id === id) ?? null
+}
+
+/** The name a task's seed (site/<name>.seed.json) and answer key (answers/<name>.json) go by: its own id unless it shares another task's (#6095). */
+export function filesOf(id) {
+  return getTask(id)?.files ?? id
 }

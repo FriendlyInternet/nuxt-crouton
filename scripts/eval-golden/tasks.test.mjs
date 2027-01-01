@@ -2,11 +2,11 @@
 // did nothing, and PASSes on a correct result. Run: `node --test scripts/eval-golden/tasks.test.mjs`.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GOLDEN_TASKS, drawnWidths, getTask, hiddenNames, layoutBlocks, minWidthOf, parseStackNote, siteDetail, KEEP_TASKS, LAYOUT_TASKS, PAGE_EDIT, SMALL_CRUD_FILES } from './tasks.mjs'
+import { GOLDEN_TASKS, drawnWidths, filesOf, getTask, hiddenNames, layoutBlocks, minWidthOf, parseStackNote, siteDetail, KEEP_TASKS, LAYOUT_TASKS, PAGE_EDIT, SMALL_CRUD_FILES } from './tasks.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const FIXTURE = join(ROOT, 'fixtures/minimal')
@@ -401,7 +401,7 @@ const SITE_BLOCKS = [
   { id: 'stats', name: 'Stats', minWidth: 0 },
 ]
 const LAYOUT_IDS = ['layout-visitor', 'layout-staff', 'layout-reception']
-const layoutKeyPath = (task) => join(ROOT, `scripts/eval-golden/answers/${task}.json`)
+const layoutKeyPath = (task) => join(ROOT, `scripts/eval-golden/answers/${filesOf(task)}.json`)
 const layoutKey = (task) => { const t = readFileSync(layoutKeyPath(task), 'utf8'); return JSON.parse(t.slice(t.indexOf('\n') + 1)) }
 const targetSlug = (task) => LAYOUT_TASKS[task].slug
 const lf = (b) => (typeof b === 'string' ? { type: 'leaf', blockId: b } : { type: 'leaf', ...b })
@@ -982,7 +982,7 @@ test('keep tasks: neither prompt nor seed file holds the marker, a pass rule or 
   const marker = readFileSync(layoutKeyPath('layout-keep-add'), 'utf8').split('\n')[0]
   const forbidden = [marker, 'crouton-leak-canary-', ADD_PASS.reason, TEXT_PASS.reason, OPEN_PASS.reason, 'the balance the person set', 'no longer fit side by side', 'the 25% / 75% split is gone', 'the phone or width settings were changed', 'the layout height was changed', 'the layout was changed', 'kept exactly']
   for (const id of KEEP_IDS) {
-    const seed = readFileSync(join(ROOT, `scripts/eval-golden/site/${id}.seed.json`), 'utf8')
+    const seed = readFileSync(join(ROOT, `scripts/eval-golden/site/${filesOf(id)}.seed.json`), 'utf8')
     for (const text of [getTask(id).promptSummary, seed]) for (const f of forbidden) assert.ok(!text.includes(f), `${id}: holds "${f}"`)
   }
 })
@@ -1124,7 +1124,7 @@ test('keep keys: marker on line 1 and in every page; one kept page whose seed la
     for (const p of key.pages) assert.equal(p.marker, marker)
     const kept = key.pages.filter((p) => p.keep)
     assert.equal(kept.length, 1)
-    const seed = JSON.parse(readFileSync(join(ROOT, `scripts/eval-golden/site/${id}.seed.json`), 'utf8'))
+    const seed = JSON.parse(readFileSync(join(ROOT, `scripts/eval-golden/site/${filesOf(id)}.seed.json`), 'utf8'))
     const seedPane = seed[0].blocks.find((b) => b.type === 'paneBlock')
     assert.deepEqual(kept[0].seedBlocks.find((b) => b.type === 'paneBlock').attrs, seedPane.attrs)
     assert.deepEqual(key.pages.find((p) => p.slug === 'about'), layoutKey('layout-staff').pages.find((p) => p.slug === 'about'))
@@ -1204,9 +1204,14 @@ test('keep-open: a site task in layout-keep; seed and key exist, the seed is kee
   assert.ok(t)
   assert.equal(t.category, 'layout-keep')
   assert.equal(t.site, true)
-  const seed = (id) => readFileSync(join(ROOT, `scripts/eval-golden/site/${id}.seed.json`), 'utf8')
-  assert.equal(seed(OPEN), seed('layout-keep-add'))
+  // it reads keep-add's seed and answer key; no copy of either exists (#6095 build review)
+  assert.equal(filesOf(OPEN), 'layout-keep-add')
+  assert.ok(existsSync(join(ROOT, 'scripts/eval-golden/site/layout-keep-add.seed.json')))
+  assert.ok(existsSync(join(ROOT, 'scripts/eval-golden/answers/layout-keep-add.json')))
+  assert.ok(!existsSync(join(ROOT, 'scripts/eval-golden/site/layout-keep-open.seed.json')), 'a copied seed is back')
+  assert.ok(!existsSync(join(ROOT, 'scripts/eval-golden/answers/layout-keep-open.json')), 'a copied answer key is back')
   assert.deepEqual(layoutKey(OPEN), layoutKey('layout-keep-add'))
+  for (const id of ['layout-keep-add', 'layout-keep-text']) assert.equal(filesOf(id), id)
 })
 
 // covers: T3

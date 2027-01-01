@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import {
   buildMatrix, formatTokens, piArgsFor, prepareScoreFixture, promptFor, readDetail, rowRecord, scoreRow, siteInfo, summarize, NOT_REPORTED,
 } from './dispatch.mjs'
-import { KEEP_TASKS, LAYOUT_RULES, LAYOUT_TASKS, PAGE_EDIT, getTask } from './tasks.mjs'
+import { KEEP_TASKS, LAYOUT_RULES, LAYOUT_TASKS, PAGE_EDIT, filesOf, getTask } from './tasks.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..', '..')
@@ -29,7 +29,8 @@ const seedExport = () => ({
 })
 const LAYOUT_IDS = ['layout-visitor', 'layout-staff', 'layout-reception']
 const KEEP_IDS = ['layout-keep-add', 'layout-keep-text', 'layout-keep-open']
-const layoutKeyPath = (task) => join(HERE, 'answers', `${task}.json`)
+// a task may read another task's answer key (layout-keep-open → layout-keep-add, #6095)
+const layoutKeyPath = (task) => join(HERE, 'answers', `${filesOf(task)}.json`)
 const layoutKey = (task) => { const t = readFileSync(layoutKeyPath(task), 'utf8'); return JSON.parse(t.slice(t.indexOf('\n') + 1)) }
 /** A layout task's site untouched by a model: the seed pages, no layout block (so no siteBlocks). */
 const layoutSeedExport = (task) => ({
@@ -584,11 +585,13 @@ test('site command: site tasks answer true with their seed and tools, the others
   const pe = cli(['site', '--task', 'page-edit'])
   assert.equal(pe.stdout, 'site=true\nseed=page-edit.seed.json\ntools=edit_page,save_page\nlayout=false\n')
   for (const t of [...LAYOUT_IDS, ...KEEP_IDS]) {
-    assert.deepEqual(siteInfo(t), { site: true, seed: `${t}.seed.json`, tools: 'edit_page,save_page,add_layout,list_layout_blocks', layout: true })
-    assert.ok(existsSync(join(HERE, 'site', `${t}.seed.json`)), `no seed for ${t}`)
+    // layout-keep-open seeds layout-keep-add's page from add's file, no copy (#6095)
+    const f = t === 'layout-keep-open' ? 'layout-keep-add' : t
+    assert.deepEqual(siteInfo(t), { site: true, seed: `${f}.seed.json`, tools: 'edit_page,save_page,add_layout,list_layout_blocks', layout: true })
+    assert.ok(existsSync(join(HERE, 'site', `${f}.seed.json`)), `no seed for ${t}`)
     const r = cli(['site', '--task', t])
     assert.equal(r.status, 0, r.stderr)
-    assert.equal(r.stdout, `site=true\nseed=${t}.seed.json\ntools=edit_page,save_page,add_layout,list_layout_blocks\nlayout=true\n`)
+    assert.equal(r.stdout, `site=true\nseed=${f}.seed.json\ntools=edit_page,save_page,add_layout,list_layout_blocks\nlayout=true\n`)
   }
   for (const t of ['reports-only', 'small-crud', 'scaffold', 'leak-selftest']) {
     assert.equal(siteInfo(t).layout, false, t)

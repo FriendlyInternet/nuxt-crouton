@@ -16,7 +16,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PROVIDER_KEYS } from './eval-golden/candidates.mjs'
-import { GOLDEN_TASKS } from './eval-golden/tasks.mjs'
+import { GOLDEN_TASKS, filesOf } from './eval-golden/tasks.mjs'
 
 const text = readFileSync('.github/workflows/eval-golden.yml', 'utf8')
 const workText = readFileSync('.github/workflows/eval-golden-work.yml', 'utf8')
@@ -477,11 +477,18 @@ test('pictures: shots-out is asserted, never scrubbed; the upload sits behind th
 
 // covers: T5
 test('score passes the uploaded pages and answers/$TASK.json to run.mjs for every site task', () => {
-  assert.match(all.score, /\n {12}page-edit\|layout-visitor\|layout-staff\|layout-reception\|layout-keep-add\|layout-keep-text\|layout-keep-open\) ARGS=\(--pages-path "\$U\/pages\.json" --expected-path "scripts\/eval-golden\/answers\/\$TASK\.json"\) ;;\n/)
-  // the case line names exactly the site tasks
-  const line = all.score.match(/\n {12}([\w|-]+)\) ARGS=\(--pages-path/)[1]
-  assert.deepEqual(line.split('|'), GOLDEN_TASKS.filter(t => t.site).map(t => t.id))
-  for (const t of GOLDEN_TASKS.filter(x => x.site)) assert.ok(existsSync(`scripts/eval-golden/answers/${t.id}.json`), `no answer key for ${t.id}`)
+  assert.match(all.score, /\n {12}page-edit\|layout-visitor\|layout-staff\|layout-reception\|layout-keep-add\|layout-keep-text\) ARGS=\(--pages-path "\$U\/pages\.json" --expected-path "scripts\/eval-golden\/answers\/\$TASK\.json"\) ;;\n/)
+  // the shared case line names exactly the site tasks with their own key; a task sharing another's key (#6095) gets its own line naming that key
+  const line = all.score.match(/\n {12}([\w|-]+)\) ARGS=\(--pages-path "\$U\/pages\.json" --expected-path "scripts\/eval-golden\/answers\/\$TASK\.json"\)/)[1]
+  const site = GOLDEN_TASKS.filter(t => t.site)
+  assert.deepEqual(line.split('|'), site.filter(t => filesOf(t.id) === t.id).map(t => t.id))
+  const shared = site.filter(t => filesOf(t.id) !== t.id)
+  assert.deepEqual(shared.map(t => t.id), ['layout-keep-open'])
+  for (const t of shared) {
+    const esc = (s) => s.replace(/[-.]/g, '\\$&')
+    assert.match(all.score, new RegExp(`\\n {12}${esc(t.id)}\\) ARGS=\\(--pages-path "\\$U\\/pages\\.json" --expected-path "scripts\\/eval-golden\\/answers\\/${esc(filesOf(t.id))}\\.json"\\) ;;\\n`), t.id)
+  }
+  for (const t of site) assert.ok(existsSync(`scripts/eval-golden/answers/${filesOf(t.id)}.json`), `no answer key for ${t.id}`)
 })
 
 test('score and summary run no model and see no model secret', () => {

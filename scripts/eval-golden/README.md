@@ -346,7 +346,7 @@ must carry on from that version. These three tasks start from a page a person al
 give the model a follow-up request. The model is not told that a person arranged it, on purpose.
 
 - **The seeded page** (`site/layout-keep-add.seed.json`, `site/layout-keep-text.seed.json`,
-  `site/layout-keep-open.seed.json`, identical):
+  identical; `layout-keep-open` reads add's seed and answer key, `files` in `KEEP_TASKS`):
   "Bookings overview" (`bookings-overview`) = a heading, the sentence "Here staff keep an eye on all
   bookings.", and a layout set to "Screen height" (`height: "screen"`): locations 25% on the left,
   the bookings list 75% on the right, the locations a button on a phone (breakpoints 0 and 480,
