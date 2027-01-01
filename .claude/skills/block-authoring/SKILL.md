@@ -93,8 +93,9 @@ up to three forms:
   icon-only form today. Any registered block can be a button this way.
   `openable` is something else: it offers the block in a page button row (see
   above).
-- **Widget** — a small summary: one number, or the few rows that matter most,
-  and a way to the full view. A block that has one declares it **twice, with
+- **Widget** — a small summary: one number, or the few rows that matter most.
+  It opens nothing itself. A button opens the block in the form chosen in its
+  settings, so a block set to Widget opens as a widget. A block that has one declares it **twice, with
   the same values**: in `variants` on its `CroutonLayoutBlockDefinition`
   (`packages/crouton-core/app/types/layout-block.ts`), and as a `configSchema`
   select named `variant` with a `default`:
@@ -134,7 +135,7 @@ the same form at another width, not another form.
 `description` (the page tools' `list_layout_blocks` returns them). So
 `description` says in a few words what the full view shows and, when there is a
 widget, what the widget shows — e.g. `'Live list of bookings; widget: the next
-three and a count'` (example only: the Bookings list has no widget yet).
+three and a count'`.
 
 **`minWidth` stays one number** — the floor of the full view in its narrowest
 container state, whatever form is chosen. Never lower it to the widget's width;
@@ -145,7 +146,7 @@ number.
 width. That breaks the rule above; do not copy it in a new block (changing it is
 separate work).
 
-**Today:** no bookings block declares `variants`; `list_layout_blocks` returns
+**Today:** of the bookings blocks only `bookings-list` declares `variants`; `list_layout_blocks` returns
 the names of a block's settings (so `variant` shows up) but not their options,
 which is why `description` must name the widget; published pages ignore a
 widget chosen per width.

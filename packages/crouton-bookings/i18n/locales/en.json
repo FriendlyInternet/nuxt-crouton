@@ -93,7 +93,9 @@
       "failedToLoad": "Failed to load bookings",
       "tryAgain": "Try Again",
       "noMatching": "No matching bookings",
-      "adjustFilters": "Try adjusting your filters"
+      "adjustFilters": "Try adjusting your filters",
+      "upcomingCount": "{count} upcoming",
+      "noUpcoming": "No upcoming bookings"
     },
     "email": {
       "resendConfirmation": "Resend Confirmation",

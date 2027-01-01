@@ -37,7 +37,9 @@ beforeAll(async () => {
   layoutLayer = structuredClone(configs[2]!.croutonLayoutBlocks)
   bookingsLayer = structuredClone(configs[3]!.croutonLayoutBlocks)
   allLayers = [
-    ['builder', structuredClone(configs[0]!.croutonLayoutBlocks)],
+    // Copied block by block, not structuredClone: the Builder's `bookings-list` holds the
+    // function form (`() => …`) that replaces the package's arrays in the merge (#6112).
+    ['builder', Object.fromEntries(Object.entries(configs[0]!.croutonLayoutBlocks).map(([id, b]) => [id, { ...b }])) as Registry],
     ['layout', layoutLayer],
     ['bookings', bookingsLayer],
     ['sales', structuredClone(configs[4]!.croutonLayoutBlocks)],

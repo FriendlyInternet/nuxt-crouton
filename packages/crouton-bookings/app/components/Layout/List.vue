@@ -11,12 +11,18 @@
  * It emits `attach` on mount and `detach` on unmount (#3652), so a calendar's
  * Automatic date tap knows a list reads the same store copy.
  *
+ * Setting `variant` (#6112): `full` (default; any unknown value too) draws the
+ * list exactly as before; `widget` draws `CroutonBookingsLayoutListWidget` — the
+ * next three bookings and a count — and emits nothing, no `attach`/`detach`
+ * either: a widget is not a list a calendar can scroll to or hold the new-booking
+ * form in. Switching while mounted emits `detach` (to widget) / `attach` (back).
+ *
  * Inside the « Calendar » block (#5256) its shared Map + List area scrolls and is
  * passed in as `scrollRoot`; placed alone the block scrolls its own box. In a box
  * that grows with its content the « Calendar » block passes `'page'`: no scroll of
  * its own, the page scroll is the list's scroll root.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Booking } from '../../types/booking'
 
 const props = withDefaults(defineProps<{
@@ -32,6 +38,8 @@ const props = withDefaults(defineProps<{
   isDayFullyBooked?: (date: Date) => boolean
   /** Scroll container the list lives in; `'page'` = no scroll of its own, the page scrolls; when unset the block scrolls its own box */
   scrollRoot?: HTMLElement | 'page' | null
+  /** Form (#6112): `full` = the list, `widget` = next three + a count */
+  variant?: string
 }>(), {
   bookings: () => [],
   loading: false,
@@ -44,6 +52,7 @@ const props = withDefaults(defineProps<{
   creatingAt: null,
   isDayFullyBooked: undefined,
   scrollRoot: null,
+  variant: 'full',
 })
 
 const emit = defineEmits<{
@@ -63,12 +72,29 @@ const scrollEl = ref<HTMLElement | null>(null)
 /** The inner list's scroll root: the given element, the page (null), or this block's own box. */
 const listScrollRoot = computed(() => (props.scrollRoot === 'page' ? null : props.scrollRoot ?? scrollEl.value))
 
-onMounted(() => emit('attach'))
-onBeforeUnmount(() => emit('detach'))
+const isWidget = computed(() => props.variant === 'widget')
+
+// A widget never counts as a list (#6112): only the full form attaches.
+onMounted(() => {
+  if (!isWidget.value) emit('attach')
+})
+onBeforeUnmount(() => {
+  if (!isWidget.value) emit('detach')
+})
+watch(isWidget, (widget) => {
+  if (widget) emit('detach')
+  else emit('attach')
+})
 </script>
 
 <template>
-  <div ref="scrollEl" class="@container [&_:focus-visible]:-outline-offset-3" :class="scrollRoot ? '' : 'h-full overflow-auto'">
+  <CroutonBookingsLayoutListWidget
+    v-if="isWidget"
+    :bookings="bookings"
+    :loading="loading"
+    :error="error"
+  />
+  <div v-else ref="scrollEl" class="@container [&_:focus-visible]:-outline-offset-3" :class="scrollRoot ? '' : 'h-full overflow-auto'">
     <CroutonBookingsList
       :bookings="bookings"
       :loading="loading"

@@ -244,7 +244,12 @@ describe('bookings layout store (#3651)', () => {
     // app.config calls the Nuxt auto-import `defineAppConfig` (identity at runtime).
     ;(globalThis as any).defineAppConfig = (c: unknown) => c
     const blocks = (await import('../app/app.config')).default.croutonLayoutBlocks as any
-    expect(blocks['bookings-list'].configSchema).toBeUndefined()
+    // #6112: the Bookings list offers one setting, `variant` (full | widget)
+    const list = blocks['bookings-list']
+    expect(list.variants).toEqual(['full', 'widget'])
+    expect(list.configSchema.map((f: any) => f.name)).toEqual(['variant'])
+    expect(list.configSchema[0].default).toBe('full')
+    expect(list.configSchema[0].options.map((o: any) => o.value)).toEqual(['full', 'widget'])
     expect(blocks['bookings-filters'].configSchema).toBeUndefined()
     // #5256: Locations offers one setting, `look` (list | tabs)
     expect(blocks['bookings-locations'].configSchema.map((f: any) => f.name)).toEqual(['look'])
