@@ -53,7 +53,7 @@
     "jiti": "^2.4.0"
   },
   "peerDependencies": {
-    "nuxt": "^4.0.0",
+    "nuxt": "^4.7.0",
     "@fyit/crouton-auth": "workspace:0.2.4",
     "@fyit/crouton-core": "workspace:0.2.4",
     "drizzle-orm": ">=0.30.0",

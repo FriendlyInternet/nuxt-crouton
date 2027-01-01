@@ -2,9 +2,10 @@ import { eq } from 'drizzle-orm'
 import { teamSettings } from '@fyit/crouton-core/server/database/schema/teamSettings'
 import { nanoid } from 'nanoid'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
+import { createError, defineEventHandler, getRouterParams, readBody } from 'nuxt/server'
 
 export default defineEventHandler(async (event) => {
-  const { id: routeTeamId } = getRouterParams(event)
+  const { id: routeTeamId } = getRouterParams(event, { decode: true })
   if (!routeTeamId) {
     throw createError({
       status: 400,
@@ -16,7 +17,7 @@ export default defineEventHandler(async (event) => {
   // to an undefined helper that made every request a 500 (#4108).
   const { team } = await requireCan(event, 'translations:manage')
   const teamId = team.id
-  const body = await readBody(event)
+  const body = await readBody<{ translations?: Record<string, unknown> }>(event)
 
   // Validate the translations structure
   if (body.translations && typeof body.translations !== 'object') {

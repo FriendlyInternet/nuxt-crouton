@@ -1,3 +1,5 @@
+import { defineEventHandler, getQuery } from 'nuxt/server'
+
 /**
  * GET /api/teams/[id]/translations-ui
  * List all team-specific translation overrides

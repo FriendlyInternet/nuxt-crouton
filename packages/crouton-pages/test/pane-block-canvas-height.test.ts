@@ -21,6 +21,10 @@ vi.mock('@fyit/crouton-layout/app/composables/useActiveLayoutInserter', () => ({
   useActiveLayoutInserter: () => ({ panelPresent: ref(false) })
 }))
 vi.stubGlobal('useT', () => ({ t: (key: string, fallback?: string) => fallback ?? key }))
+// The view loads the team's saved blocks (#6081): none here.
+vi.stubGlobal('useTeamContext', () => ({ getTeamId: () => 'team-1' }))
+vi.stubGlobal('useFetch', () => ({ data: ref([]), refresh: () => {} }))
+vi.stubGlobal('useAppConfig', () => ({ croutonLayoutBlocks: {} }))
 
 const { PaneBlock } = await import('../app/editor/extensions/pane-block')
 

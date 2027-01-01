@@ -1,0 +1,18 @@
+[
+  {
+    "title": "Bookings overview",
+    "slug": "bookings-overview",
+    "blocks": [
+      { "type": "heading", "attrs": { "level": 1 }, "content": [{ "type": "text", "text": "Bookings overview" }] },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "Here staff keep an eye on all bookings." }] },
+      {
+        "type": "paneBlock",
+        "attrs": {
+          "height": "screen",
+          "layout": {"renderer":"panes","exactBreakpoints":true,"root":{"type":"split","direction":"horizontal","children":[{"type":"leaf","blockId":"bookings-locations","id":"locations","defaultSize":25,"source":"bookings"},{"type":"leaf","blockId":"bookings-list","id":"list","defaultSize":75,"source":"bookings"}]},"breakpoints":[{"minWidth":0,"buttons":["locations"]},{"minWidth":480,"buttons":[]}]}
+        }
+      }
+    ]
+  },
+  { "title": "About", "slug": "about", "markdown": "# About us\n\nWe rent out meeting rooms in three locations." }
+]

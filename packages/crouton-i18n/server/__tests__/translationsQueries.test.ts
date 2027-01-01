@@ -16,8 +16,6 @@ import { getSystemTranslationsWithTeamOverrides } from '../utils/translationsQue
 let db: ReturnType<typeof drizzle>
 
 vi.stubGlobal('useDB', () => db)
-vi.stubGlobal('createError', (opts: { status?: number, statusText?: string }) =>
-  Object.assign(new Error(opts.statusText), opts))
 
 beforeEach(async () => {
   const sqlite = new Database(':memory:')

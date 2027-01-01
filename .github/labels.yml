@@ -181,9 +181,6 @@
 - name: "worker:ticket-editor"
   color: "5319e7"
   description: "Worker: workers/ticket-editor"
-- name: "worker:page-pictures"
-  color: "5319e7"
-  description: "Worker: workers/page-pictures"
 
 # ── Change type (matches commit convention) ──
 - name: "type:feat"

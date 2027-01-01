@@ -24,8 +24,13 @@
  * reaches the renderer; the renderer then allowlists each leaf's `blockId`
  * against the registry and sanitizes per-block config. An invalid tree renders a
  * safe fallback, never an arbitrary component.
+ *
+ * Saved blocks (#6081): an injected `PANE_LAYOUT_FOLLOW_KEY` function (the editor's
+ * preview provides one) brings each saved block up to date before the shape gate.
+ * Without it the layout is drawn as stored; this block never loads rows itself.
  */
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
+import { PANE_LAYOUT_FOLLOW_KEY } from '../../../utils/pane-layout-follow-key'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import { collectDrawnLayoutStores } from '@fyit/crouton-layout/app/utils/layout-sources'
 import { foldsToButtons } from '@fyit/crouton-layout/app/utils/layout-folds'
@@ -41,7 +46,8 @@ const props = defineProps<Props>()
 // Validated tree (or null → fallback). `sanitizeLayoutTree` is the crouton-core
 // shape guard; its return type (LayoutTree | null) is inferred via auto-import.
 // On pages a saved fold is a button at the same widths (`foldsToButtons`, #5832).
-const tree = computed(() => foldsToButtons(sanitizeLayoutTree(props.attrs?.layout)))
+const follow = inject(PANE_LAYOUT_FOLLOW_KEY, (l: unknown) => l)
+const tree = computed(() => foldsToButtons(sanitizeLayoutTree(follow(props.attrs?.layout))))
 
 // The layout block registry (the same slice `useCroutonLayoutBlocks` reads; that
 // composable is not auto-imported in this package's own build).

@@ -76,3 +76,23 @@ test('no workflow swallows a failed better-sqlite3 rebuild', () => {
       .filter(l => !l.trim().startsWith('#') && /pnpm rebuild better-sqlite3.*(\|\| true|2>\/dev\/null)/.test(l)).map(l => `${f}: ${l.trim()}`))
   assert.deepEqual(hits, [])
 })
+
+// covers: T1
+test('plan-checks job prepares the trial apps a PR touches, after warm-packages, before the plan run (#6083)', () => {
+  const j = job('plan-checks')
+  const needle = 'changed=$(git diff --name-only'
+  const prep = j.indexOf(needle)
+  const warm = j.indexOf('\n      - uses: ./.github/actions/warm-packages')
+  const run = j.indexOf('plan-checks.mjs run')
+  assert.ok(prep >= 0, 'prepare step present in plan-checks (#6083)')
+  assert.ok(warm >= 0 && run >= 0, 'warm-packages and plan run steps present')
+  assert.ok(warm < prep && prep < run, 'order: warm-packages < prepare < run')
+  const block = stepBlock(j, needle)
+  assert.match(block, /^ {6}- name: Prepare the trial apps this PR touches$/m, 'block is the prepare step itself')
+  assert.equal(ifLine(block), "if: steps.plan.outputs.needs_install == 'true' && steps.plan.outputs.has_plan == 'true'")
+  assert.match(block, /git diff --name-only "origin\/\$BASE\.\.\.HEAD" -- 'pocs\/\*'/, 'lists the touched pocs/ paths')
+  assert.match(block, /pnpm exec nuxt prepare/, 'runs nuxt prepare')
+  assert.match(block, /no trial app touched/, 'says so when nothing to prepare')
+  assert.match(block, /::warning::nuxt prepare failed in/, 'a failed prepare is reported, not hidden')
+  assert.doesNotMatch(block, /\|\|\s*true/, 'a failed prepare must not be swallowed')
+})

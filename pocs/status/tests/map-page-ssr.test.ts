@@ -32,12 +32,12 @@ describe('map page server render', () => {
     // covers: T6 — the epic box is a grey patch: its chat colour (sky) no longer shows on it (#6048).
     const box = html.slice(html.indexOf('data-id="700"'), html.indexOf('data-id="701"'))
     expect(box).not.toContain('sky')
-    // The cards: the Pipeline card as a button (a tap opens it in place, #5895), with status, draft PR, area, chat and red check.
-    expect(html).toMatch(/<button type="button" class="[^"]*h-full overflow-hidden[^"]*"><span class="block text-xs text-muted">#702</)
+    // The cards: the Pipeline card as a button (a tap opens it in place, #5895), with its status icon (#6071), draft PR, area, chat and red check.
+    expect(html).toMatch(/<button type="button" class="[^"]*h-full overflow-hidden[^"]*"><span class="flex items-center gap-1 text-xs text-muted"><UIcon [^>]*aria-label="Waits on #701"><\/UIcon>#702</)
     expect(html).not.toContain('href="https://gh/702"')
-    expect(html).toMatch(/Map waiting ticket.*Waits on #701.*draft PR #802/)
-    // #5994: the red check comes right after the status, the area last (a crowded card cuts from the end).
-    expect(html).toMatch(/Map blocker ticket.*Working.*red check.*mint.*crouton-flow/)
+    expect(html).toMatch(/aria-label="Waits on #701".*Map waiting ticket.*draft PR #802/)
+    // #5994: the red check comes first in the badge row, the area last (a crowded card cuts from the end).
+    expect(html).toMatch(/aria-label="Working".*Map blocker ticket.*red check.*mint.*crouton-flow/)
     expect(html).not.toContain('Map parked')
     expect(html).not.toContain('Map other issue')
     expect(html).toContain('1 parked epic and 1 parked ticket are not shown. 1 other issue is not shown.')
@@ -49,7 +49,7 @@ describe('map page server render', () => {
     const flow = html.slice(html.indexOf('<flow'), html.indexOf('</flow>'))
     expect(flow).toContain('data-id="702"')
     expect(flow).not.toMatch(/<a[\s>]/)
-    expect(flow).toMatch(/<button type="button"[^>]*><span class="block text-xs text-muted">#702</)
+    expect(flow).toMatch(/<button type="button"[^>]*><span class="flex items-center gap-1 text-xs text-muted"><UIcon [^>]*><\/UIcon>#702</)
     expect(html).not.toContain('role="dialog"') // nothing opened before a tap
   })
 
@@ -70,20 +70,55 @@ describe('map page server render', () => {
     expect(html).toMatch(/<span class="text-sm font-semibold text-muted">None<\/span><span class="text-sm text-muted"> · 1 epic, 2 tickets<\/span>/)
   })
 
-  // covers: T2 (#5994) — each badge means one thing; "Blocked" is gone
-  it('Map tab: "On hold" for a held node with no card, "Waits on you" for a card, "To test" wins on an epic', async () => {
+  // covers: T2 (#5994) — each status means one thing; "Blocked" is gone. #6071: a status is an icon, "Waits on you" a line.
+  it('Map tab: a pause icon for a held node with no card, "Waits on you" under the title for a card, "To test" wins on an epic', async () => {
     const nodes = [
       mapNode({ number: 800, title: 'Held epic', kind: 'epic', labels: { toTest: true }, cards: ['c-800'] }),
       mapNode({ number: 801, title: 'Held ticket', parent: 800, labels: { blocked: true } }),
-      mapNode({ number: 802, title: 'Asking ticket', parent: 800, labels: { blocked: true }, cards: ['c-802'], blockedBy: [801] })
+      mapNode({ number: 802, title: 'Asking ticket', parent: 800, labels: { blocked: true }, cards: ['c-802'], blockedBy: [801] }),
+      mapNode({ number: 803, title: 'Asking epic', kind: 'epic', cards: ['c-803'] }),
+      mapNode({ number: 804, title: 'Working epic', kind: 'epic', stage: 'working' })
     ]
     const html = visible(await renderPage({ '/api/status/map': { data: { updatedAt: '2026-12-25T10:00:00Z', nodes }, error: null } }))
+    const at = (n: number) => html.slice(html.indexOf(`data-id="${n}"`), html.indexOf('</node>', html.indexOf(`data-id="${n}"`)))
     expect(html).not.toContain('Blocked')
-    expect(html).toMatch(/Held ticket.*data-color="neutral" data-variant="subtle">On hold</)
-    expect(html).toMatch(/Asking ticket.*data-color="warning" data-variant="subtle">Waits on you<.*data-color="neutral" data-variant="outline">Waits on #801</)
-    const epicBox = html.slice(html.indexOf('data-id="800"'), html.indexOf('data-id="801"'))
+    const held = at(801)
+    expect(held).toMatch(/<UIcon [^>]*aria-label="On hold"><\/UIcon>#801/)
+    expect(held).not.toContain('>On hold<')
+    const asking = at(802)
+    expect(asking).toMatch(/Asking ticket.*Waits on you/)
+    expect(asking).toMatch(/<UIcon [^>]*aria-label="Waits on #801">/)
+    expect(asking).not.toContain('data-variant="outline">Waits on #801<')
+    const epicBox = at(800)
     expect(epicBox).toContain('To test')
     expect(epicBox).not.toContain('Waits on you')
+    expect(at(803)).toMatch(/Asking epic<\/p><span [^>]*><UIcon [^>]*><\/UIcon>Waits on you<\/span>/)
+    expect(at(804)).not.toContain('<UIcon')
+  })
+
+  // covers: #6071 — the rule: on the map a status is a small grey icon, never a word
+  it('Map tab: no status word inside the canvas; "To test" and "Waits on you" once each, nothing yellow but the hand', async () => {
+    const stages = ['queued', 'working', 'review', 'test', 'done'] as const
+    const nodes = [
+      ...stages.map((stage, i) => mapNode({ number: 900 + i, title: `Stage ${stage}`, stage })),
+      mapNode({ number: 910, title: 'Rule held', labels: { blocked: true } }),
+      mapNode({ number: 911, title: 'Rule chore', labels: { chore: true } }),
+      mapNode({ number: 912, title: 'Rule idle' }),
+      mapNode({ number: 913, title: 'Rule waiting', blockedBy: [912] }),
+      mapNode({ number: 914, title: 'Rule asking', cards: ['c-914'] })
+    ]
+    const html = visible(await renderPage({ '/api/status/map': { data: { updatedAt: '2026-12-25T10:00:00Z', nodes }, error: null } }))
+    const flowHtml = html.slice(html.indexOf('<flow'), html.indexOf('</flow>'))
+    const text = flowHtml.replace(/<[^>]*>/g, ' ')
+    for (const word of ['Queued', 'Working', 'In review', 'Done today', 'On hold', 'Recurring chore', 'Not started', 'Waits on #']) {
+      expect(text).not.toContain(word)
+    }
+    expect(text.split('To test').length - 1).toBe(1)
+    expect(text.split('Waits on you').length - 1).toBe(1)
+    expect(flowHtml).not.toContain('data-color="warning"')
+    const at = (n: number) => flowHtml.slice(flowHtml.indexOf(`data-id="${n}"`), flowHtml.indexOf('</node>', flowHtml.indexOf(`data-id="${n}"`)))
+    expect(at(901)).toMatch(/<UIcon [^>]*animate-pulse[^>]*>/)
+    expect(at(912)).not.toContain('<UIcon')
   })
 
   // covers: #6002 — the "Waits on you" strip above the map

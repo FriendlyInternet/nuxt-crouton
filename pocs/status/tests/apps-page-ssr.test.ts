@@ -130,6 +130,16 @@ describe('apps dashboard page server render', () => {
     expect(html).toContain('2 tickets')
   })
 
+  // covers: #6071 — the map's status icons and yellow line are slots, empty on the Pipeline tab
+  it('Pipeline tab: the card\'s number line has no icon and the card no "Waits on you" line', async () => {
+    const html = visible(await renderPage())
+    const start = html.indexOf('<a href="https://gh/502"')
+    const card = html.slice(start, html.indexOf('</a>', start))
+    expect(card).toContain('<span class="flex items-center gap-1 text-xs text-muted">#502</span>')
+    expect(card).not.toContain('<UIcon')
+    expect(card).not.toContain('Waits on you')
+  })
+
   // covers: T3 (#5895) — the Pipeline-card half; the map half lives in map-page-ssr.test.ts (#5960)
   it('Pipeline tab: a Pipeline card keeps its link to GitHub', async () => {
     const html = visible(await renderPage())

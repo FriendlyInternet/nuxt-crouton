@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "files": {
+    "layers/main/collections/pins/MainPins.api.test.ts": {
+      "sha256": "8b20b5bb376d0c837281b274bf12680e3860c394bcf96124e568c655840375e6",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    },
+    "layers/main/collections/pins/MainPins.test.ts": {
+      "sha256": "00a88fcb4c3ed228672ab36324c421779b02fdb75b8ef590d9ded2d49554f3a1",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    },
+    "layers/main/collections/pins/README.md": {
+      "sha256": "90e7166aefe48fd82d4c6c118ed1529ecfb7ceaa378f5a036b712c084f2b19b3",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    },
+    "layers/main/collections/pins/app/components/List.vue": {
+      "sha256": "aec9c6bae591d4a46560ef476d7148d609007773eba8eb0c3927faf3490ce9ea",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    },
+    "layers/main/collections/pins/app/components/_Form.vue": {
+      "sha256": "35bd4c7f42491b6e48289aa3bd37e254cd2b6cced459c141f56f94ac9b5b779d",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    },
+    "layers/main/collections/pins/app/composables/useMainPins.ts": {
+      "sha256": "871a57270a0e47f1a2a806b7aafab985b9db2a218166d394fe5a2dde24eb43ba",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    },
+    "layers/main/collections/pins/nuxt.config.ts": {
+      "sha256": "59932381e68685ebf167c610e82ea971d4c875976e230f12099cbda6a8a95bbb",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    },
+    "layers/main/collections/pins/server/api/teams/[id]/main-pins/[pinId].delete.ts": {
+      "sha256": "75ef36a6f91fcd5cc977adcb2375c430d31b0269b1ca0be0865e22fdde4b2179",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    },
+    "layers/main/collections/pins/server/api/teams/[id]/main-pins/[pinId].patch.ts": {
+      "sha256": "86a5aadde69dd1c88362b086901bc85bb128519ee90afbb0c15747daa8ff70ae",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    },
+    "layers/main/collections/pins/server/api/teams/[id]/main-pins/index.get.ts": {
+      "sha256": "96376e49e6244c389faf297db203307b8b7b981e6db8fc9f2f2459603a656e63",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    },
+    "layers/main/collections/pins/server/api/teams/[id]/main-pins/index.post.ts": {
+      "sha256": "f3d113b5d3e693ca336019e701eddbde509824ebde3bc36464a2919cb8f8a8c3",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    },
+    "layers/main/collections/pins/server/database/queries.ts": {
+      "sha256": "1f2154f55977f2d83ba7aeb7e5f0911b73631c2c761bfa6b30c9fea7c350cef5",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    },
+    "layers/main/collections/pins/server/database/schema.ts": {
+      "sha256": "c0aa78f768bee198d77a90a2813606d3eb2ff8347767a84a2c5af337e1dca0db",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    },
+    "layers/main/collections/pins/types.ts": {
+      "sha256": "4725b70e595f53666783f4a42c98e46b52de6e0c92058bbba2b9b6ec84c0bd43",
+      "cli": "0.2.4",
+      "commit": "00ca6df7711297d15ceeaed4a0828be009cd0fb6",
+      "dirty": false
+    }
+  }
+}

@@ -35,7 +35,7 @@ If you remember nothing else: **Tier 1 = a small fixed set you set up once. Tier
 | Secret | System | Used by (workflows) | Why | Minimal scope |
 |---|---|---|---|---|
 | `ANTHROPIC_API_KEY` | Anthropic | `claude`, `decompose-on-issue`, `resume-on-comment`, `sync-changelogs` | The agent pipeline runs headless → **API-billed** (never a subscription token) | a standard Anthropic API key |
-| `CLOUDFLARE_API_TOKEN` | Cloudflare | `deploy-app` (+ every `deploy-*`), `db-clone`, `db-counts` | `wrangler` deploys Workers + runs D1 ops | Account: Workers Scripts / D1 / KV / R2 **Edit** · Account: Browser Run **Edit** (for `deploy-page-pictures`, #6036) · **Zone: Workers Routes + DNS Edit** for `pmcp.dev` (+ `friendlyinter.net` for prod) |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare | `deploy-app` (+ every `deploy-*`), `db-clone`, `db-counts` | `wrangler` deploys Workers + runs D1 ops | Account: Workers Scripts / D1 / KV / R2 **Edit** · **Zone: Workers Routes + DNS Edit** for `pmcp.dev` (+ `friendlyinter.net` for prod) |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare | same | which account to deploy into | an identifier — **not secret**, just stored alongside |
 | `HARNESS_APP_ID` | GitHub | `comment-dispatch`, `schedule-waves`, `project-status` | App **id** for the Nuxt Harness App — used to mint installation tokens at runtime so dispatch + the board write are **App-actored, not a human PAT** | an identifier (`4107840`) — **not secret**, stored alongside the key |
 | `HARNESS_APP_PRIVATE_KEY` | GitHub | `comment-dispatch`, `schedule-waves`, `project-status` | App **private key** (PEM). `actions/create-github-app-token` signs a JWT → short-lived installation token: applies the `delegate` label (passes the bot-actor guard via `allowed_bots`) and writes the **org** Projects board | the App's PEM private key · App installed on **FriendlyInternet** with Issues: write + Organization → Projects: R/W |
@@ -113,7 +113,7 @@ The **only** secret local dev needs is `BETTER_AUTH_SECRET`, and the session-sta
 
 Set all of these as **org** secrets (FriendlyInternet) with visibility **Selected → `nuxt-crouton`**.
 
-1. **Cloudflare token** — create one `crouton-deploy` (custom token) with: Account → Workers Scripts/D1/KV/R2 **Edit** + Browser Run **Edit** (the page-pictures Worker's browser); Zone → Workers Routes + DNS **Edit** for `pmcp.dev` (+ `friendlyinter.net` for prod). Set secrets `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`. Delete the redundant per-app CF tokens.
+1. **Cloudflare token** — create one `crouton-deploy` (custom token) with: Account → Workers Scripts/D1/KV/R2 **Edit**; Zone → Workers Routes + DNS **Edit** for `pmcp.dev` (+ `friendlyinter.net` for prod). Set secrets `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`. Delete the redundant per-app CF tokens.
 2. **Nuxt Harness App** — set `HARNESS_APP_ID` (`4107840`) + `HARNESS_APP_PRIVATE_KEY` (the App's PEM). Install the App on the org with `nuxt-crouton` in scope, granting **Issues: write** + **Organization → Projects: Read & write**. *(No `PROJECTS_TOKEN`/`DISPATCH_TOKEN` — retired.)*
 3. **Anthropic** — set `ANTHROPIC_API_KEY`.
 4. **App runtime secrets (optional)** — only if an app bundles runtime secrets, set `WORKER_SECRETS_JSON` (incl. `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`) as a **repo-level** secret. *(Not an Environment secret — `deploy-app` reads it at the repo level; **no environment recreation needed** for it.)*

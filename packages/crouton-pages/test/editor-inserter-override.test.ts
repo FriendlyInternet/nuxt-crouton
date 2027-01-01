@@ -39,6 +39,10 @@ vi.mock('@fyit/crouton-layout/app/composables/useLayoutTouchDrag', () => ({
 }))
 
 vi.stubGlobal('useT', () => ({ t: (key: string) => key }))
+// The pane view loads the team's saved blocks (#6081): none here.
+vi.stubGlobal('useTeamContext', () => ({ getTeamId: () => 'team-1' }))
+vi.stubGlobal('useFetch', () => ({ data: ref([]), refresh: () => {} }))
+vi.stubGlobal('useAppConfig', () => ({ croutonLayoutBlocks: {} }))
 vi.stubGlobal('useBlockI18n', () => ({ blockName: (d: any) => d.name, blockDescription: (d: any) => d.description }))
 vi.stubGlobal('useCroutonBlocks', () => ({ blocksList: ref([]) }))
 
