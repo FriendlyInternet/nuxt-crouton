@@ -237,10 +237,11 @@ crouton init <name> --out <dir>                # explicit target directory
 crouton init <name> --features bookings,pages --theme ko -d sqlite   # options
 crouton init <name> --poc --dry-run            # preview, writes nothing
 crouton init <name> --site --poc --owner-email <you@…>   # a small one-team, one-language public site
+crouton init <name> --site --poc --owner-email <you@…> --email-from <noreply@…>   # + e-mail, owner can sign up on staging
 ```
 
 Flags: `--poc` (→ `pocs/<name>`) · `--out <dir>` · `--features a,b,c` · `--theme <t>` · `-d sqlite|pg`
-· `--cf`/`--no-cf` (default: on in the monorepo, off elsewhere) · `--domain <zone>` (with `--poc`: staging route `<name>.<zone>`; a POC preview uses `--poc --domain pmcp.dev`) · `--site` (one team, one locale `en`, plain addresses via `hideLocaleInUrl`, empty `appDomains`; invite-only; `--owner-email` (asked in a terminal) names the owner; adds crouton-pages; inside this repo also Claude's page tools at `/mcp` behind sign-in (crouton-collab + crouton-mcp-toolkit, `mcpOAuth`) and their deploy smoke reads — see `packages/crouton-pages/CLAUDE.md`) · `--dry-run` · `--no-layout`. If a `crouton.config.js` already exists in the target,
+· `--cf`/`--no-cf` (default: on in the monorepo, off elsewhere) · `--domain <zone>` (with `--poc`: staging route `<name>.<zone>`; a POC preview uses `--poc --domain pmcp.dev`) · `--site` (one team, one locale `en`, plain addresses via `hideLocaleInUrl`, empty `appDomains`; invite-only; `--owner-email` (asked in a terminal) names the owner and goes into `.env`; `--email-from <address>` (only with `--site`) adds crouton-email + `runtimeConfig.email`, and with `--owner-email` + Cloudflare also writes `CROUTON_OWNER_EMAIL` to `wrangler.jsonc` `env.staging.vars` (committed; never top level) so the owner can sign up on staging by confirming their mailbox (#6100); adds crouton-pages; inside this repo also Claude's page tools at `/mcp` behind sign-in (crouton-collab + crouton-mcp-toolkit, `mcpOAuth`) and their deploy smoke reads — see `packages/crouton-pages/CLAUDE.md`) · `--dry-run` · `--no-layout`. If a `crouton.config.js` already exists in the target,
 init also generates its collections. **This is the command a POC-scaffold task runs — it is not
 undocumented; don't read `init-app.ts`/`scaffold-app.ts` to figure it out (that's the #1213/#1223
 30-min timeout).** Adding a collection to an *existing* app is the separate `crouton config` /

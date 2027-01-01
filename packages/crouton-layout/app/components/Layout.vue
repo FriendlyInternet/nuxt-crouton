@@ -42,7 +42,7 @@ import {
   type DropEdge,
 } from '../utils/layout-edit'
 import { withTreeExtras } from '../utils/layout-tree-extras'
-import { editAtWidth, editEverySize, pointsOf, rewriteUnchanged, setShownAs } from '../utils/layout-sizes'
+import { editAtWidth, editEverySize, pointsOf, rewriteUnchanged, setShownAs, unlinkNested } from '../utils/layout-sizes'
 import { clampShare, leafShareAt, sizesForShare } from '../utils/layout-share'
 import { LAYOUT_GAP_FALLBACK, LAYOUT_GAP_PX_KEY, readLayoutGap } from '../utils/layout-gap'
 import { isLeafButton, isLeafCollapsed } from '../utils/layout-responsive'
@@ -106,7 +106,12 @@ const storeFeeds: StoreFeeds = (storeId, blockId) => !!storeRegistry.get(storeId
 // The team's saved blocks (#5426): listed first in the inserter, placed as a `nested`
 // copy. Client-only, and only while editing — a read-only (signed-out) page never asks.
 // One shared read (`useSavedLayoutBlocks`, #6081) — also used by crouton-pages' editor block.
-const { rows: savedRows, refresh: refreshSaved } = useSavedLayoutBlocks({ immediate: props.editable })
+const { rows: savedRows, refresh: refreshSaved, status: savedStatus } = useSavedLayoutBlocks({ immediate: props.editable })
+/**
+ * « Délier de cette page » works once the saved list has loaded (#6094): until then the
+ * editor draws the stored (maybe old) copy. Optional: a test stub may return no `status`.
+ */
+const canUnlink = computed(() => savedStatus?.value === 'success')
 const savedById = computed(() => new Map((savedRows.value ?? []).map(r => [r.id, r])))
 
 // Local working copy of the root; synced from v-model, emitted on every edit.
@@ -409,7 +414,7 @@ const selectedLeaf = computed(() =>
 const selectedDef = computed(() =>
   selectedLeaf.value ? getBlock(selectedLeaf.value.blockId) : undefined,
 )
-/** A selected nested box (a saved block): its panel holds only « Retirer » (#5454). */
+/** A selected nested box: its panel holds « Retirer » (#5454), plus « Délier » for a saved block (`ref`, #6094). */
 const selectedNested = computed(() =>
   selectedNode.value?.type === 'nested' ? selectedNode.value : null,
 )
@@ -432,6 +437,22 @@ function onSheetOpen(v: boolean) {
 /** Remove the selected block from the settings panel; `remove` also closes the panel. */
 function removeSelected() {
   if (selectedPath.value !== null) editApi.remove(parsePathKey(selectedPath.value))
+}
+
+/**
+ * Turn the selected saved block into loose blocks on this page only (#6094). Its own group
+ * settings go to the box first (as `onSaved`), then `unlinkNested` runs at every size and
+ * `emitTree` takes over root + breakpoints. The settings close.
+ */
+function unlinkSelected() {
+  if (selectedPath.value === null || !editorTree.value) return
+  const path = parsePathKey(selectedPath.value)
+  ignoreReflow()
+  const lifted = liftNestedSources(root.value!, sources.value)
+  sources.value = lifted.sources
+  root.value = lifted.root
+  emitTree(unlinkNested(editorTree.value!, path))
+  selectedPath.value = null
 }
 
 /** The selected leaf with its block's default source filled (for picking a group). */
@@ -987,6 +1008,23 @@ watch(storesKey, () => ignoreReflow())
               @update:model-value="updateField(field.name, $event)"
             />
           </UFormField>
+        </div>
+
+        <div v-if="selectedNested?.ref" class="mt-3">
+          <UButton
+            block
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-unlink"
+            data-testid="block-unlink"
+            :disabled="!canUnlink"
+            @click="unlinkSelected"
+          >
+            {{ t('layout.block.unlink') }}
+          </UButton>
+          <p class="text-xs text-muted mt-1">
+            {{ t('layout.block.unlinkHint') }}
+          </p>
         </div>
 
         <USeparator class="my-3" />

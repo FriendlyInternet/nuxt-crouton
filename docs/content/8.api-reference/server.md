@@ -81,7 +81,7 @@ _Source: `packages/crouton-core/server/utils/redirectActivity.ts`_
 
 | Member | Type | Required | Description |
 | --- | --- | --- | --- |
-| `event` | `H3Event` | yes |  |
+| `event` | `RequestEvent` | yes |  |
 | `teamId` | `string` | yes |  |
 | `operation` | `'create' \| 'update' \| 'delete'` | yes |  |
 | `itemId` | `string` | yes |  |

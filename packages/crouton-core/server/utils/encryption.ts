@@ -6,6 +6,7 @@
  *
  * Format: base64(iv):base64(ciphertext+tag)
  */
+import { useRuntimeConfig } from 'nuxt/server'
 
 async function getEncryptionKey(): Promise<CryptoKey> {
   // On Cloudflare Workers, useRuntimeConfig() without an event returns the

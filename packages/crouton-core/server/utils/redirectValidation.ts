@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { createError } from 'nuxt/server'
 
 export const REDIRECT_STATUS_CODES = ['301', '302', '307', '308'] as const
 

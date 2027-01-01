@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm'
+import { createError } from 'nuxt/server'
 
 export interface TeamRef {
   /** Body field name (used in the error message) */

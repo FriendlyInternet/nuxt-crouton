@@ -80,6 +80,12 @@ export default defineNuxtConfig({
     statusOwnerEmail: '',
     // The only repo whose webhook events mark the inbox for a sync (#4309, NUXT_GITHUB_REPO).
     githubRepo: 'FriendlyInternet/nuxt-crouton',
+    // What a new-site ticket's `crouton init` command is built from (#6100): the owner's mail domain
+    // (<name>@<domain>), the sender address, and the staging domain (<name>.<domain>). Set as Worker vars
+    // in wrangler.jsonc env.staging (NUXT_NEW_SITE_*); not secret. A site ask is refused while one is empty.
+    newSiteOwnerDomain: '',
+    newSiteEmailFrom: '',
+    newSiteStagingDomain: '',
     // Seed the review-login passwords derive from. Pushed to the Worker by the staging deploy
     // (deploy-app.yml, status app only) as NUXT_REVIEW_SEED_SECRET; never committed.
     reviewSeedSecret: '',

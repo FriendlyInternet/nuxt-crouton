@@ -1,7 +1,8 @@
 /**
  * Upload route tests (#3132): type allow-list, ownership prefix, delete
- * authorization, serve headers. Handlers are imported with Nitro auto-imports
- * stubbed as globals; ensureBlob mirrors NuxtHub's (empty `types` skips the check).
+ * authorization, serve headers. Handlers import the real `nuxt/server` with only the
+ * config, body and hooks steered (#6104); NuxtHub's `blob`/`ensureBlob` stay globals
+ * (ensureBlob mirrors NuxtHub's: empty `types` skips the check).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -21,7 +22,12 @@ const blob = {
   serve: vi.fn(async () => 'served')
 }
 
-vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: () => Promise.resolve() } }) }))
+vi.mock('nuxt/server', async orig => ({
+  ...(await orig<typeof import('nuxt/server')>()),
+  useRuntimeConfig: () => ({ public: { croutonUpload: { maxSize: '10MB', allowedTypes: state.allowedTypes } } }),
+  readBody: async () => body,
+  useServerHooks: () => ({ callHook: () => Promise.resolve() })
+}))
 vi.mock('@fyit/crouton-auth/server/utils/useServerAuth', () => ({ requireServerSession: async () => state.session }))
 vi.mock('@fyit/crouton-auth/server/utils/team', () => ({
   resolveTeamAndCheckMembership: async () => {
@@ -49,26 +55,21 @@ beforeEach(() => {
   state.allowedTypes = undefined
   state.headResult = { contentType: 'image/png' }
   state.headError = null
-  vi.stubGlobal('defineEventHandler', (h: any) => h)
-  vi.stubGlobal('eventHandler', (h: any) => h)
-  vi.stubGlobal('createError', (o: any) => Object.assign(new Error(o.statusText || o.message), o))
-  vi.stubGlobal('useRuntimeConfig', () => ({ public: { croutonUpload: { maxSize: '10MB', allowedTypes: state.allowedTypes } } }))
-  vi.stubGlobal('readFormData', async () => ({ get: (k: string) => (k === 'file' ? state.file : null) }))
-  vi.stubGlobal('readBody', async () => body)
   vi.stubGlobal('blob', blob)
   vi.stubGlobal('ensureBlob', (file: Blob, o: { types?: string[] }) => {
     if (o.types?.length && !o.types.includes(file.type)) {
       throw new Error(`File type is invalid, must be: ${o.types.join(', ')}`)
     }
   })
-  vi.stubGlobal('setResponseHeaders', (_e: unknown, h: Record<string, string>) => Object.assign(headers, h))
-  vi.stubGlobal('setResponseHeader', (_e: unknown, k: string, v: string) => { headers[k] = v })
 })
+
+/** The response headers the route sets, collected into `headers`. */
+const res = { headers: { set: (k: string, v: string) => { headers[k] = v } } }
 
 const upload = async (type: string, name = 'f.bin') => {
   state.file = new File(['x'], name, { type })
   const mod = await import('../../server/api/upload-image.post')
-  return (mod.default as any)({})
+  return (mod.default as any)({ req: { formData: async () => ({ get: (k: string) => (k === 'file' ? state.file : null) }) } })
 }
 const reject = async (p: Promise<unknown>, status: number) => {
   await expect(p).rejects.toMatchObject({ status })
@@ -149,7 +150,7 @@ describe('DELETE upload-image', () => {
 describe('GET images/[...pathname]', () => {
   const get = async () => {
     const mod = await import('../../server/routes/images/[...pathname].get')
-    return (mod.default as any)({ context: { params: { pathname: 'teams/A/x' } } })
+    return (mod.default as any)({ context: { params: { pathname: 'teams/A/x' } }, res })
   }
   it('nosniff, no attachment for png', async () => {
     await get()

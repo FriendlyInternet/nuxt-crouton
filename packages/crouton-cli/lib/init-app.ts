@@ -18,6 +18,8 @@ interface InitAppOptions {
   site?: boolean
   /** `--site` owner e-mail (#5192): only it can sign up without an invitation, and it becomes owner. Asked in a terminal when omitted. */
   ownerEmail?: string
+  /** `--site` sender (#6100): adds crouton-email; with an owner and Cloudflare the owner also goes to `env.staging.vars`. */
+  emailFrom?: string
   dryRun?: boolean
   /** Target directory for the app. Defaults to `apps/<name>` inside the crouton monorepo, `./<name>` elsewhere; pass `pocs/<name>` for a POC. */
   out?: string
@@ -49,6 +51,17 @@ function isInteractiveTerminal(): boolean {
 
 function isEmail(value: unknown): boolean {
   return EMAIL_RE.test(String(value).trim())
+}
+
+/**
+ * `--email-from` (#6100): only together with `--site`, and it must be an address.
+ * Checked before anything is written. Absent → undefined.
+ */
+export function checkEmailFrom(emailFrom: string | undefined, site?: boolean): string | undefined {
+  if (emailFrom === undefined) return undefined
+  if (!site) throw new Error('--email-from needs --site')
+  if (!isEmail(emailFrom)) throw new Error(`Invalid --email-from "${emailFrom}"`)
+  return String(emailFrom).trim()
 }
 
 function checkOwnerEmail(ownerEmail: string): string {
@@ -103,6 +116,7 @@ export async function initApp(name: string, options: InitAppOptions = {}): Promi
   const { features = [], layout = true, theme, dialect = 'sqlite', cf, domain, site, dryRun = false, out } = options
 
   // Before Step 1, so a refusal or a cancelled prompt writes no files (#5192).
+  const emailFrom = checkEmailFrom(options.emailFrom, site)
   const ownerEmail = await resolveOwnerEmail({ site, ownerEmail: options.ownerEmail, dryRun })
 
   console.log(`\n  crouton init — creating ${name}${out ? ` in ${out}` : ''}\n`)
@@ -111,6 +125,7 @@ export async function initApp(name: string, options: InitAppOptions = {}): Promi
   console.log('  Step 1/3 — Scaffolding app...\n')
   let appDir
   let resolvedCf = true
+  let siteOwner: SiteOwnerStaging | undefined
   try {
     const { scaffoldApp } = await import('./scaffold-app.ts')
     // The default layout is only added when the module registry can see crouton-layout —
@@ -124,9 +139,10 @@ export async function initApp(name: string, options: InitAppOptions = {}): Promi
         addLayout = false
       }
     }
-    const result = await scaffoldApp(name, { features: initFeatures(features, addLayout), theme, dialect, cf, domain, site, ownerEmail, dryRun, outDir: out })
+    const result = await scaffoldApp(name, { features: initFeatures(features, addLayout), theme, dialect, cf, domain, site, ownerEmail, emailFrom, dryRun, outDir: out })
     appDir = result.appDir
     resolvedCf = result.cf
+    siteOwner = { inStaging: result.ownerInStaging, stagingUrl: result.stagingUrl }
   } catch (error) {
     consola.error('Step 1/3 — Scaffold failed')
     throw error
@@ -182,8 +198,11 @@ export async function initApp(name: string, options: InitAppOptions = {}): Promi
   }
 
   // ── Summary ───────────────────────────────────────────────────────────
-  printSummary(name, appDir, resolvedCf, needsManualMigrations, site, ownerEmail, generateFailed)
+  printSummary(name, appDir, resolvedCf, needsManualMigrations, site, ownerEmail, generateFailed, siteOwner)
 }
+
+/** #6100: whether the owner address is in `env.staging.vars`, and the staging address ('' without `--domain`). */
+export interface SiteOwnerStaging { inStaging: boolean, stagingUrl: string }
 
 /**
  * Step 2: generate from the app's crouton.config.js. Returns whether migrations should run
@@ -223,14 +242,14 @@ async function runConfigInApp(appPath: string, configPath: string): Promise<unkn
   }
 }
 
-export function printSummary(name: string, appDir: string, cf: boolean, needsManualMigrations = false, site?: boolean, ownerEmail?: string, generateFailed = false): void {
+export function printSummary(name: string, appDir: string, cf: boolean, needsManualMigrations = false, site?: boolean, ownerEmail?: string, generateFailed = false, siteOwner?: SiteOwnerStaging): void {
   console.log('  ─────────────────────────────────────')
   console.log(generateFailed ? `  ${name} is scaffolded — finish the steps below\n` : `  ${name} is ready!\n`)
   console.log('  Next steps:\n')
   nextSteps(appDir, needsManualMigrations, generateFailed).forEach((step, i) => console.log(`  ${i + 1}.  ${step}`))
   console.log()
   printDeployLines(cf)
-  printSiteOwnerLines(site, cf, ownerEmail)
+  printSiteOwnerLines(site, cf, ownerEmail, siteOwner)
   console.log()
 }
 
@@ -259,10 +278,36 @@ function printDeployLines(cf: boolean): void {
  * `--site` only (#5192): printed below `Deploy:`, so the clean room's step comparison
  * ignores them. Invite-only hides the sign-up form unless the URL carries ?email=.
  */
-function printSiteOwnerLines(site: boolean | undefined, cf: boolean, ownerEmail?: string): void {
+function printSiteOwnerLines(site: boolean | undefined, cf: boolean, ownerEmail?: string, siteOwner?: SiteOwnerStaging): void {
   if (!site) return
-  if (ownerEmail) console.log(`       Sign up: open http://localhost:3000/auth/register?email=${encodeURIComponent(ownerEmail)}`)
-  console.log(cf
-    ? '       Owner: set CROUTON_OWNER_EMAIL on the deployed app too (npx wrangler secret put CROUTON_OWNER_EMAIL)'
-    : '       Owner: set CROUTON_OWNER_EMAIL in your host\'s environment')
+  const inStaging = ownerEmail ? printOwnerSignUpLines(ownerEmail, siteOwner) : false
+  console.log(ownerSecretLine(cf, inStaging))
+}
+
+/** The local sign-up link, plus the staging lines when the owner is in the staging settings; returns whether it is. */
+function printOwnerSignUpLines(ownerEmail: string, siteOwner?: SiteOwnerStaging): boolean {
+  console.log(`       Sign up: open http://localhost:3000/auth/register?email=${encodeURIComponent(ownerEmail)}`)
+  if (!siteOwner?.inStaging) return false
+  printStagingOwnerLines(ownerEmail, siteOwner.stagingUrl)
+  return true
+}
+
+/** #6100: with --email-from the owner is in the staging settings — say so, and where to sign up. */
+function printStagingOwnerLines(ownerEmail: string, stagingUrl: string): void {
+  const query = `/auth/register?email=${encodeURIComponent(ownerEmail)}`
+  console.log('       Owner: the address is in the staging settings (wrangler.jsonc env.staging.vars) — it ends up in the repository')
+  console.log(stagingUrl
+    ? `       Staging sign-up: ${stagingUrl}${query}`
+    : `       Staging sign-up: on the staging address at ${query}`)
+}
+
+const OWNER_SECRET_LINES = {
+  host: '       Owner: set CROUTON_OWNER_EMAIL in your host\'s environment',
+  production: '       Owner (production): set CROUTON_OWNER_EMAIL on the deployed app (npx wrangler secret put CROUTON_OWNER_EMAIL)',
+  deployed: '       Owner: set CROUTON_OWNER_EMAIL on the deployed app too (npx wrangler secret put CROUTON_OWNER_EMAIL)'
+} as const
+
+function ownerSecretLine(cf: boolean, inStaging: boolean): string {
+  if (!cf) return OWNER_SECRET_LINES.host
+  return inStaging ? OWNER_SECRET_LINES.production : OWNER_SECRET_LINES.deployed
 }

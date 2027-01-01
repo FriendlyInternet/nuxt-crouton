@@ -1,7 +1,9 @@
 // #5652 — the connector's ask_for_work / start_work rules (server/utils/ask-work-core.ts) with a fake
 // GitHub fetch that records every call. Writes = any non-GET call.
 import { describe, it, expect } from 'vitest'
-import { askForWork, startWork, parseMarker, markerLine, type AskInput } from '../server/utils/ask-work-core'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { askForWork, startWork, parseMarker, markerLine, type AskInput, type NewSiteSettings } from '../server/utils/ask-work-core'
 // The pipeline's own readers (#5698): the ticket text must read right to them, not to a copy.
 import { parseLookAt } from '../../../scripts/signoff-surface.mjs'
 import { signoffRequested } from '../../../scripts/lib/signoff-route.mjs'
@@ -11,6 +13,8 @@ import { blockPreviewApps } from '../server/utils/app-urls'
 const REPO = 'o/r'
 const TOKEN = 'tok'
 const LOGIN = 'pmcp'
+// The status app's new-site settings (#6100, runtimeConfig.newSite*), as on staging.
+const NEW_SITE: NewSiteSettings = { ownerDomain: 'maartenlauwaert.eu', emailFrom: 'noreply@messages.friendlyinter.net', stagingDomain: 'pmcp.dev' }
 
 interface Call { method: string, path: string, body: any }
 type Route = (path: string, call: Call) => { status: number, json?: unknown } | undefined
@@ -295,9 +299,9 @@ function blockRoute(labels: string[], over: { list?: unknown[], search?: unknown
   }
 }
 
-async function made(input: AskInput, labels = ['app:velo']) {
+async function made(input: AskInput, labels = ['app:velo'], newSite: NewSiteSettings = NEW_SITE) {
   const gh = fakeGh(blockRoute(labels))
-  const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input })
+  const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input, newSite })
   expect(r.error).toBeNull()
   const c = creates(gh.calls)
   expect(c).toHaveLength(1)
@@ -509,7 +513,7 @@ describe('askForWork site tickets (#5842)', () => {
     expect(lines.slice(2, 7)).toEqual([lines[2], '', SITE_LOOK, '', '## 👤 For humans'])
     for (const text of [
       'pnpm build:packages',
-      'pnpm crouton init zz-test-site --site --poc --domain pmcp.dev --owner-email zz-test-site@maartenlauwaert.eu',
+      'pnpm crouton init zz-test-site --site --poc --domain pmcp.dev --owner-email zz-test-site@maartenlauwaert.eu --email-from noreply@messages.friendlyinter.net',
       'pocs/zz-test-site/server/db/migrations/sqlite/',
       'gen-app-urls.mjs',
       'gen-db-tool-apps.mjs',
@@ -545,7 +549,7 @@ describe('askForWork site tickets (#5842)', () => {
       const gh = fakeGh(blockRoute([]))
       const input: AskInput = { ...SITE, app }
       if (app === undefined) delete input.app
-      const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input })
+      const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input, newSite: NEW_SITE })
       expect(r.data, String(app)).toBeNull()
       expect(r.error, String(app)).toBeTruthy()
       expect(gh.calls, String(app)).toHaveLength(0)
@@ -556,7 +560,7 @@ describe('askForWork site tickets (#5842)', () => {
   it('a site that already exists is refused with zero GitHub calls', async () => {
     for (const app of ['velo', 'status', 'collection-pages']) {
       const gh = fakeGh(blockRoute([]))
-      const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input: { ...SITE, app } })
+      const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input: { ...SITE, app }, newSite: NEW_SITE })
       expect(r.data, app).toBeNull()
       expect(r.error, app).toBe(`${app} already exists; a site ask is for a new site`)
       expect(gh.calls, app).toHaveLength(0)
@@ -568,13 +572,13 @@ describe('askForWork site tickets (#5842)', () => {
     for (const app of ['zz-test-site', 'velo']) {
       for (const extra of [{ blockId: 'opening-hours' }, { sight: SIGHT }]) {
         const gh = fakeGh(blockRoute([]))
-        const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input: { ...SITE, app, ...extra } })
+        const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input: { ...SITE, app, ...extra }, newSite: NEW_SITE })
         expect(r.error, `${app} ${JSON.stringify(extra)}`).toBe('blockId and sight are only for kind: block')
         expect(gh.calls).toHaveLength(0)
       }
     }
     const gh = fakeGh(blockRoute([]))
-    const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input: { ...SITE, app: 'velo' } })
+    const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input: { ...SITE, app: 'velo' }, newSite: NEW_SITE })
     expect(r.error).toBe('velo already exists; a site ask is for a new site')
     const { body } = await made(BLOCK)
     expect(body).toBe(BLOCK_SNAPSHOT)
@@ -587,13 +591,13 @@ describe('askForWork site tickets (#5842)', () => {
 
     // (a) the same name → the open one, zero writes
     const same = fakeGh(blockRoute([], { list: [open] }))
-    const a = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: same.fetchImpl, input: SITE })
+    const a = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: same.fetchImpl, input: SITE, newSite: NEW_SITE })
     expect(a.data).toMatchObject({ created: false, matches: [{ number: 41 }] })
     expect(same.writes()).toHaveLength(0)
 
     // (b) another name, no title hit → one new ticket for that name
     const fresh = fakeGh(blockRoute([], { list: [open] }))
-    const b = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: fresh.fetchImpl, input: other })
+    const b = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: fresh.fetchImpl, input: other, newSite: NEW_SITE })
     expect(b.data).toMatchObject({ created: true })
     const madeB = creates(fresh.calls)
     expect(madeB).toHaveLength(1)
@@ -604,11 +608,11 @@ describe('askForWork site tickets (#5842)', () => {
     // (c) another name whose title search finds an open ticket → returned; created only with createAnyway
     const hit = issue(52, { title: other.title })
     const titled = fakeGh(blockRoute([], { list: [open], search: [hit] }))
-    const c = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: titled.fetchImpl, input: other })
+    const c = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: titled.fetchImpl, input: other, newSite: NEW_SITE })
     expect(c.data).toMatchObject({ created: false, matches: [{ number: 52 }] })
     expect(titled.writes()).toHaveLength(0)
     const anyway = fakeGh(blockRoute([], { list: [open], search: [hit] }))
-    const c2 = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: anyway.fetchImpl, input: { ...other, createAnyway: true } })
+    const c2 = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: anyway.fetchImpl, input: { ...other, createAnyway: true }, newSite: NEW_SITE })
     expect(c2.data).toMatchObject({ created: true })
     expect(creates(anyway.calls)).toHaveLength(1)
 
@@ -617,6 +621,57 @@ describe('askForWork site tickets (#5842)', () => {
     const s = await startWork({ repo: REPO, token: TOKEN, fetchImpl: st.fetchImpl, number: 900 })
     expect(s.error).toBeNull()
     expect(st.writes().map(w => w.body.labels)).toEqual([['plan-first'], ['work-this']])
+  })
+})
+
+// ---- #6100: a new site's command comes from the status app's settings ----
+describe('askForWork site tickets from settings (#6100)', () => {
+  // covers: T4
+  it('the command, the staging address and the owner sign-up link are built from the three settings', async () => {
+    const { body } = await made(SITE, [])
+    expect(body).toContain('--domain pmcp.dev --owner-email zz-test-site@maartenlauwaert.eu --email-from noreply@messages.friendlyinter.net')
+    expect(body).toContain('https://zz-test-site.pmcp.dev/auth/register?email=zz-test-site@maartenlauwaert.eu')
+    expect(body).not.toContain('in a later step')
+    expect(signoffRequested(body)).toBe(false)
+
+    const other = await made(SITE, [], { ownerDomain: 'owner.example', emailFrom: 'mail@send.example', stagingDomain: 'example.org' })
+    expect(other.body).not.toContain('zz-test-site.pmcp.dev')
+    expect(other.body).toContain('pnpm crouton init zz-test-site --site --poc --domain example.org --owner-email zz-test-site@owner.example --email-from mail@send.example')
+    expect(other.body).toContain('on staging at `https://zz-test-site.example.org`')
+    expect(other.body).toContain('git grep -n -E \'(^|[^a-z0-9-])zz-test-site\\.example\\.org\'')
+    expect(other.body).toContain('https://zz-test-site.example.org/auth/register?email=zz-test-site@owner.example')
+  })
+
+  // covers: T4
+  it('a site ask with an empty setting is refused naming it, with zero GitHub calls; a block ask needs none', async () => {
+    const names = { ownerDomain: 'newSiteOwnerDomain', emailFrom: 'newSiteEmailFrom', stagingDomain: 'newSiteStagingDomain' } as const
+    for (const key of Object.keys(names) as Array<keyof NewSiteSettings>) {
+      const gh = fakeGh(blockRoute([]))
+      const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input: SITE, newSite: { ...NEW_SITE, [key]: '' } })
+      expect(r.data, key).toBeNull()
+      expect(r.error, key).toBe(`the settings for new sites are not complete: ${names[key]}`)
+      expect(gh.calls, key).toHaveLength(0)
+    }
+    const none = fakeGh(blockRoute([]))
+    const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: none.fetchImpl, input: SITE })
+    expect(r.error).toBe('the settings for new sites are not complete: newSiteOwnerDomain, newSiteEmailFrom, newSiteStagingDomain')
+    expect(none.calls).toHaveLength(0)
+
+    const gh = fakeGh(blockRoute(['app:velo']))
+    const b = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input: BLOCK })
+    expect(b.error).toBeNull()
+    expect(creates(gh.calls)).toHaveLength(1)
+  })
+
+  // covers: T4
+  it('the status app\'s code holds no owner mail domain', () => {
+    let out = ''
+    try {
+      out = execFileSync('git', ['grep', '-n', 'maartenlauwaert', '--', 'pocs/status/server', 'pocs/status/app'], { cwd: fileURLToPath(new URL('../../..', import.meta.url)), encoding: 'utf8' })
+    } catch (e: any) {
+      if (e.status !== 1) throw e // 1 = no match
+    }
+    expect(out).toBe('')
   })
 })
 

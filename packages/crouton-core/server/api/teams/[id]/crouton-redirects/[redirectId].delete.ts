@@ -2,11 +2,12 @@ import { deleteCroutonRedirect } from '../../../../database/queries/redirects'
 import { requireCan, can } from '@fyit/crouton-auth/server/utils/team-auth'
 import { invalidateRedirectCache } from '../../../../utils/redirectCache'
 import { readRedirectBefore, recordRedirectActivity } from '../../../../utils/redirectActivity'
+import { createError, defineEventHandler, getRouterParams } from 'nuxt/server'
 
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
 
-  const { redirectId } = getRouterParams(event)
+  const { redirectId } = getRouterParams(event, { decode: true })
   if (!redirectId) {
     throw createError({ status: 400, statusText: 'Missing redirect ID' })
   }

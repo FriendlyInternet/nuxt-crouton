@@ -20,7 +20,7 @@
 import type { LayoutBreakpoint, LayoutCollapseStyle, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { DEFAULT_COLLAPSE_STYLE } from '@fyit/crouton-core/app/types/layout'
 import { isLeafButton, isLeafCollapsed, isSameShape, isSubtreeButtons, layoutBands, prepareTiers, resolveLayoutAtWidth, toEditorBands } from './layout-responsive'
-import { applySizes, getNode, type NodePath } from './layout-edit'
+import { applySizes, getNode, replaceAt, type NodePath } from './layout-edit'
 
 /** The layout as one size draws it. */
 export interface SizeView {
@@ -499,6 +499,116 @@ export function setShownAs(
   const paneId = (k: number) => ids.get(k) ?? leaves[k]!.id
   const copies = copyIds(leaves, tapped, paneId)
   return editAtWidth(t1, width, v => withShownAs(v, leaf.blockId, paneId(tapped)!, copies, as))
+}
+
+/** The leaves under `root` in plan order, not entering nested boxes (a saved block inside stays whole). */
+function ownLeaves(root: LayoutNode): LayoutLeaf[] {
+  if (root.type === 'leaf') return [root]
+  return root.type === 'split' ? root.children.flatMap(ownLeaves) : []
+}
+
+/** A copy of `root` where own leaf `k` (see `ownLeaves`) takes `ids[k]`, or loses its id when that is undefined. */
+function withOwnLeafIds(root: LayoutNode, ids: (string | undefined)[]): LayoutNode {
+  let k = 0
+  const walk = (n: LayoutNode): LayoutNode => {
+    if (n.type === 'split') return { ...n, children: n.children.map(walk) }
+    if (n.type !== 'leaf') return n
+    const { id: _drop, ...rest } = n
+    const id = ids[k++]
+    return id ? { ...rest, id } : rest
+  }
+  return walk(root)
+}
+
+/** `node`'s outer size fields only. */
+function outerSize(node: LayoutNode): { defaultSize?: number, minSize?: number } {
+  return {
+    ...(node.defaultSize !== undefined ? { defaultSize: node.defaultSize } : {}),
+    ...(node.minSize !== undefined ? { minSize: node.minSize } : {}),
+  }
+}
+
+/** Every id a breakpoint names in `buttons`, `collapsed` or as a `variants` key. */
+function namedIds(breakpoints: LayoutBreakpoint[]): Set<string> {
+  return new Set(breakpoints.flatMap(bp => [...(bp.buttons ?? []), ...(bp.collapsed ?? []), ...Object.keys(bp.variants ?? {})]))
+}
+
+/** `list` with each `old` id of `fresh` followed by its new id. */
+function listWithFresh(list: string[], fresh: Map<string, string>): string[] {
+  return list.flatMap(id => [id, ...[fresh.get(id)].filter((x): x is string => !!x)])
+}
+
+/** `variants` where each `old` key of `fresh` also sets its new id to the same variant. */
+function variantsWithFresh(variants: Record<string, string>, fresh: Map<string, string>): Record<string, string> {
+  const added = [...fresh].filter(([old]) => old in variants).map(([old, id]) => [id, variants[old]!] as const)
+  return { ...variants, ...Object.fromEntries(added) }
+}
+
+/** `bp` where every list naming an `old` id of `fresh` also names its new id (next to it). */
+function withFreshIds(bp: LayoutBreakpoint, fresh: Map<string, string>): LayoutBreakpoint {
+  const next = { ...bp }
+  for (const key of ['buttons', 'collapsed'] as const) {
+    const list = next[key]
+    if (list) next[key] = listWithFresh(list, fresh)
+  }
+  if (next.variants) next.variants = variantsWithFresh(next.variants, fresh)
+  return next
+}
+
+/** `tree` with `withFreshIds` run on every breakpoint (same reference when nothing is fresh). */
+function treeWithFreshIds(tree: LayoutTree, fresh: Map<string, string>): LayoutTree {
+  if (!fresh.size || !tree.breakpoints) return tree
+  return { ...tree, breakpoints: tree.breakpoints.map(bp => withFreshIds(bp, fresh)) }
+}
+
+/** Every pane id and block id in `root` outside the node at `path`. */
+function idsOutside(root: LayoutNode, path: NodePath): Set<string> {
+  const outside = replaceAt(root, path, null)
+  return outside ? knownIds(outside) : new Set<string>()
+}
+
+/**
+ * The id each own leaf of an unlinked box takes (see `unlinkNested`): undefined when no list
+ * names it, the same when no leaf outside uses it, else a fresh one recorded in `fresh`.
+ */
+function unlinkedIds(leaves: LayoutLeaf[], named: Set<string>, outsideIds: Set<string>, makeFresh: (old: string) => string): (string | undefined)[] {
+  return leaves.map((leaf) => {
+    if (!leaf.id || !named.has(leaf.id)) return undefined
+    return outsideIds.has(leaf.id) ? makeFresh(leaf.id) : leaf.id
+  })
+}
+
+/** `root` with the nested box at `path` replaced by its sub-root (own leaf ids `ids`, the box's outer size). */
+function unlinkAt(root: LayoutNode, path: NodePath, ids: (string | undefined)[]): LayoutNode {
+  const at = getNode(root, path)
+  if (at?.type !== 'nested') return root
+  const { defaultSize: _d, minSize: _m, ...bare } = withOwnLeafIds(at.layout.root, ids)
+  return replaceAt(root, path, { ...bare, ...outerSize(at) } as LayoutNode) ?? root
+}
+
+/**
+ * Unlink the saved block (nested box) at `path` on this page (#6094): it becomes its
+ * sub-layout's root, with the box's outer size (or none), at every size at once
+ * (`editEverySize`), so the widths set per size survive. The pane ids of its own leaves
+ * (not those inside a saved block it holds, which stays linked) are decided once: an id
+ * no breakpoint names is dropped; a named one is kept; a named one a leaf outside also
+ * uses gets a fresh id, added next to the old one in every `buttons` / `collapsed` /
+ * `variants` that names it. Not a nested box at `path` ⇒ same reference.
+ */
+export function unlinkNested(tree: LayoutTree, path: NodePath, makeId: () => string = randomPaneId): LayoutTree {
+  const node = getNode(tree.root, path)
+  if (node?.type !== 'nested') return tree
+
+  const known = knownIds(tree.root)
+  const fresh = new Map<string, string>()
+  const makeFresh = (old: string) => {
+    const id = uniqueId(known, makeId)
+    fresh.set(old, id)
+    return id
+  }
+  const named = namedIds(prepareTiers(tree).breakpoints ?? [])
+  const ids = unlinkedIds(ownLeaves(node.layout.root), named, idsOutside(tree.root, path), makeFresh)
+  return treeWithFreshIds(editEverySize(tree, root => unlinkAt(root, path, ids))!, fresh)
 }
 
 /** How one child of a dragged row ends: a block, a button, or no state (a sub-split, a nested box, a folded block). */

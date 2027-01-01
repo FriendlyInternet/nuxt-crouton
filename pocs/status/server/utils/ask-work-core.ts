@@ -300,13 +300,16 @@ function blockAgentLines(folder: string, blockId: string): string[] {
  * The fixed lines every site ticket carries (#5842): the one command, the lists a new site must be
  * added to, and the name-clash check. None may hold a SIGNOFF_PATTERN phrase (scripts/lib/signoff-route.mjs).
  */
-function siteAgentLines(name: string): string[] {
+function siteAgentLines(name: string, s: NewSiteSettings): string[] {
+  const host = `${name}.${s.stagingDomain}`
+  const hostPattern = host.replace(/\./g, '\\.')
+  const owner = `${name}@${s.ownerDomain}`
   return [
     '## 🤖 For agents',
     '',
-    `- This makes a brand-new trial site in \`pocs/${name}\`, on staging at \`https://${name}.pmcp.dev\`. It changes no existing site.`,
-    `- Before making anything, on main (skip this when this ticket's own pull request already has \`pocs/${name}\`): if \`apps/${name}\`, \`pocs/${name}\`, \`fixtures/${name}\`, \`workers/${name}\` or \`sandboxes/${name}\` exists, or \`git grep -n -E '(^|[^a-z0-9-])${name}\\.pmcp\\.dev'\` finds anything, or \`git grep -n -E '^  "name": *"${name}"' -- '*package.json'\` finds anything, stop and say so on this ticket. The first deploy would take that address over, and a second package with the same name would make \`pnpm --filter ${name}\` pick up both.`,
-    `- First run \`pnpm build:packages\`. Then, from the repo root, make the site with this one command and nothing else: \`pnpm crouton init ${name} --site --poc --domain pmcp.dev --owner-email ${name}@maartenlauwaert.eu\`. It must end with exit code 0 and "Migrations generated". Without the built packages it stops with an error at its migrations step.`,
+    `- This makes a brand-new trial site in \`pocs/${name}\`, on staging at \`https://${host}\`. It changes no existing site.`,
+    `- Before making anything, on main (skip this when this ticket's own pull request already has \`pocs/${name}\`): if \`apps/${name}\`, \`pocs/${name}\`, \`fixtures/${name}\`, \`workers/${name}\` or \`sandboxes/${name}\` exists, or \`git grep -n -E '(^|[^a-z0-9-])${hostPattern}'\` finds anything, or \`git grep -n -E '^  "name": *"${name}"' -- '*package.json'\` finds anything, stop and say so on this ticket. The first deploy would take that address over, and a second package with the same name would make \`pnpm --filter ${name}\` pick up both.`,
+    `- First run \`pnpm build:packages\`. Then, from the repo root, make the site with this one command and nothing else: \`pnpm crouton init ${name} --site --poc --domain ${s.stagingDomain} --owner-email ${owner} --email-from ${s.emailFrom}\`. It must end with exit code 0 and "Migrations generated". Without the built packages it stops with an error at its migrations step.`,
     '- Do not write or edit by hand any file the command writes. If the result is wrong, stop and say so on this ticket: the fix belongs in the command, not in this site.',
     '- Never run `pnpm poc:scaffold-deploy` for this site: it rewrites `deploy.config.json` and drops the settings Claude\'s page tools need.',
     `- Commit \`pocs/${name}/server/db/migrations/sqlite/\` (the \`.sql\` file and \`meta/\`). Without it the first deploy fails.`,
@@ -321,12 +324,12 @@ function siteAgentLines(name: string): string[] {
     '- What the owner asks for above beyond an empty site (bookings, pages, texts) is not part of this ticket. List it in the pull request as still to do.',
     `- Before the pull request: \`node --test scripts/deploy-order.test.mjs scripts/verify-existing-users-migration.test.mjs\`, \`node scripts/gen-db-tool-apps.mjs --check\`, \`pnpm --filter status test\`, \`pnpm --filter ${name} typecheck\` and \`pnpm --filter ${name} test\` all pass.`,
     '- Plan: end Fix with the "What to look at" line above, copied unchanged. The plan\'s line wins over this one.',
-    `- The pull request says: the staging address, the test-login link \`https://status.pmcp.dev/api/status/login/${name}?key=pr<number>\`, and that the site's own owner account comes in a later step.`,
+    `- The pull request says: the staging address, the test-login link \`https://status.pmcp.dev/api/status/login/${name}?key=pr<number>\`, and that after the merge the owner signs up at \`https://${host}/auth/register?email=${owner}\` and confirms by mail.`,
     ''
   ]
 }
 
-function ticketBody(ask: CheckedAsk, words: string[], counts: { marker: number, title: number }, matches: IssueMatch[]): string {
+function ticketBody(ask: CheckedAsk, words: string[], counts: { marker: number, title: number }, matches: IssueMatch[], newSite?: NewSiteSettings): string {
   const anyway = matches.length ? `, created anyway: ${matches.map(m => `#${m.number}`).join(', ')}` : ''
   const block = ask.kind === 'block' && ask.site && ask.blockId ? { site: ask.site, blockId: ask.blockId } : null
   const site = ask.kind === 'site' && ask.app ? ask.app : null
@@ -347,7 +350,7 @@ function ticketBody(ask: CheckedAsk, words: string[], counts: { marker: number, 
     ask.description,
     '',
     ...(block ? blockAgentLines(block.site.folder, block.blockId) : []),
-    ...(site ? siteAgentLines(site) : []),
+    ...(site && newSite ? siteAgentLines(site, newSite) : []),
     `_Dedup-checked: searched «${words.join(' ')}» → ${counts.marker} open tickets with this marker, ${counts.title} title matches${anyway}_`
   ].join('\n')
 }
@@ -376,10 +379,25 @@ type AskResult =
   | { created: false, matches: IssueMatch[], note: string }
   | { created: true, number: number, url: string, started: false, note: string }
 
+/**
+ * What a new-site ticket's command is built from (#6100): `<name>@<ownerDomain>`, the sender, and
+ * `<name>.<stagingDomain>`. Settings of the status app (runtimeConfig.newSite*), never code.
+ */
+export interface NewSiteSettings { ownerDomain: string, emailFrom: string, stagingDomain: string }
+
+/** The setting names of the empty new-site settings (all three when none are given). */
+function missingNewSite(s: NewSiteSettings | undefined): string[] {
+  const fields: Array<[keyof NewSiteSettings, string]> = [['ownerDomain', 'newSiteOwnerDomain'], ['emailFrom', 'newSiteEmailFrom'], ['stagingDomain', 'newSiteStagingDomain']]
+  return fields.filter(([k]) => !s?.[k]?.trim()).map(([, name]) => name)
+}
+
 /** Checked input + a token → the Gh handle, or the first refusal. */
-function prepareAsk(opts: { repo: string, token: string | undefined, fetchImpl?: typeof fetch, input: AskInput }): GhResult<{ gh: Gh, ask: CheckedAsk }> {
+function prepareAsk(opts: { repo: string, token: string | undefined, fetchImpl?: typeof fetch, input: AskInput, newSite?: NewSiteSettings }): GhResult<{ gh: Gh, ask: CheckedAsk }> {
   const checked = checkAskInput(opts.input)
   if (checked.error !== null) return { data: null, error: checked.error }
+  // #6100: a site ticket's command needs all three settings — refuse before any GitHub call.
+  const missing = checked.data!.kind === 'site' ? missingNewSite(opts.newSite) : []
+  if (missing.length) return { data: null, error: `the settings for new sites are not complete: ${missing.join(', ')}` }
   if (!opts.token) return { data: null, error: 'GITHUB_TOKEN is not configured' }
   return { data: { gh: { repo: opts.repo, token: opts.token, fetchImpl: opts.fetchImpl ?? fetch }, ask: checked.data! }, error: null }
 }
@@ -390,6 +408,8 @@ export async function askForWork(opts: {
   token: string | undefined
   fetchImpl?: typeof fetch
   input: AskInput
+  /** Needed for a site ask only (#6100). */
+  newSite?: NewSiteSettings
 }): Promise<GhResult<AskResult>> {
   const prep = prepareAsk(opts)
   if (prep.error !== null) return { data: null, error: prep.error }
@@ -411,7 +431,7 @@ export async function askForWork(opts: {
 
   const labels = await pickLabels(gh, ask.app, ask.site?.dir)
   if (labels.error !== null) return { data: null, error: labels.error }
-  const body = ticketBody(ask, words, { marker: byMarker.data!.length, title: byTitle.data!.length }, matches)
+  const body = ticketBody(ask, words, { marker: byMarker.data!.length, title: byTitle.data!.length }, matches, opts.newSite)
   const made = await createIssue(gh, { title: ask.title, body, labels: labels.data! })
   if (made.error !== null) return { data: null, error: made.error }
   const note = 'nothing builds until the owner says yes; then call start_work'
