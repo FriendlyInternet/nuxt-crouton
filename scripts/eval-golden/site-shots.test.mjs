@@ -170,7 +170,7 @@ test('targetPage and currentSlug: the LAYOUT_TASKS page, never about; translatio
 
 // covers: T5 (#6075)
 test('targetPage: a keep-the-layout task finds bookings-overview (PICTURE_TASKS), photographed at 390 and 1280', () => {
-  for (const task of ['layout-keep-add', 'layout-keep-text']) {
+  for (const task of ['layout-keep-add', 'layout-keep-text', 'layout-keep-open']) {
     assert.equal(targetPage({ task, site: SITE }).id, 'p-staff', task)
     assert.deepEqual(widthsFor(task), [390, 1280])
   }

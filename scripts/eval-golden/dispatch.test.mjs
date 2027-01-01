@@ -28,7 +28,7 @@ const seedExport = () => ({
   pages: pageEditKey().pages.map((p) => ({ slug: p.slug, title: p.title, unsavedAtEnd: false, blocks: p.seedBlocks })),
 })
 const LAYOUT_IDS = ['layout-visitor', 'layout-staff', 'layout-reception']
-const KEEP_IDS = ['layout-keep-add', 'layout-keep-text']
+const KEEP_IDS = ['layout-keep-add', 'layout-keep-text', 'layout-keep-open']
 const layoutKeyPath = (task) => join(HERE, 'answers', `${task}.json`)
 const layoutKey = (task) => { const t = readFileSync(layoutKeyPath(task), 'utf8'); return JSON.parse(t.slice(t.indexOf('\n') + 1)) }
 /** A layout task's site untouched by a model: the seed pages, no layout block (so no siteBlocks). */
@@ -57,7 +57,7 @@ test('matrix: task=all, runs=1 gives one row per task', () => {
     { task: 'reports-only', run: 1 }, { task: 'small-crud', run: 1 }, { task: 'scaffold', run: 1 },
     { task: 'page-edit', run: 1 },
     { task: 'layout-visitor', run: 1 }, { task: 'layout-staff', run: 1 }, { task: 'layout-reception', run: 1 },
-    { task: 'layout-keep-add', run: 1 }, { task: 'layout-keep-text', run: 1 },
+    { task: 'layout-keep-add', run: 1 }, { task: 'layout-keep-text', run: 1 }, { task: 'layout-keep-open', run: 1 },
   ])
 })
 
@@ -72,8 +72,8 @@ test('matrix CLI prints a strategy matrix and a count for $GITHUB_OUTPUT', () =>
   const r = cli(['matrix', '--task', 'all', '--runs', '2'])
   assert.equal(r.status, 0, r.stderr)
   const m = JSON.parse(r.stdout.match(/^matrix=(.*)$/m)[1])
-  assert.equal(m.include.length, 18)
-  assert.match(r.stdout, /^count=18$/m)
+  assert.equal(m.include.length, 20)
+  assert.match(r.stdout, /^count=20$/m)
 })
 
 // T2
@@ -191,7 +191,7 @@ test('skip_model: untouched artifacts score FAIL on every task and the summary i
     rows.push(rowRecord({ task, run: 1, seconds: 0, usageText: '', modelRan: false }))
   }
   const s = summarize({ matrix: M3, verdicts, rows })
-  assert.equal(s.json.rows.filter((r) => r.verdict === 'FAIL').length, 9)
+  assert.equal(s.json.rows.filter((r) => r.verdict === 'FAIL').length, 10)
   assert.equal(s.failed, true)
 })
 
@@ -603,7 +603,7 @@ test('site command: site tasks answer true with their seed and tools, the others
 })
 
 // covers: T3
-test('matrix: all has the nine golden tasks and no leak-selftest', () => {
+test('matrix: all has the ten golden tasks and no leak-selftest', () => {
   const ids = buildMatrix({ task: 'all', runs: 1 }).map((e) => e.task)
   assert.deepEqual(ids, ['reports-only', 'small-crud', 'scaffold', 'page-edit', ...LAYOUT_IDS, ...KEEP_IDS])
 })

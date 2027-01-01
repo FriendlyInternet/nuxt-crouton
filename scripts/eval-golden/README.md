@@ -19,6 +19,7 @@ throwaway-issue-shaped tasks with **deterministic** pass criteria, scored on
 | `layout-reception` | layout | build one page from the site's existing blocks for a goal (see **The layout tasks**) | as above, plus the list and the form side by side and always visible at 768 px |
 | `layout-keep-add` | layout-keep | a follow-up request on a page a person arranged: add the chart below the list (see **Keep the layout tasks**) | the person's split, phone/width settings and "Screen height" kept exactly, plus the chart directly below the list |
 | `layout-keep-text` | layout-keep | a follow-up request on a page a person arranged: change the sentence (see **Keep the layout tasks**) | the person's layout and "Screen height" kept exactly, plus the new sentence |
+| `layout-keep-open` | layout-keep | a follow-up request on a page a person arranged: add the chart, place not given (see **Keep the layout tasks**) | the list still three times as wide as the locations (±1 point), both still fit side by side on a laptop, phone/width settings and "Screen height" unchanged |
 
 Each task's `check(ctx)` is pure and dependency-free — no LLM judge, same
 gather→verify discipline as the rest of the eval-ledger tooling.
@@ -70,7 +71,7 @@ per run expected; the first run measures it).
 
 | input | values | default |
 |---|---|---|
-| `task` | `all`, `reports-only`, `small-crud`, `scaffold`, `page-edit`, `layout-visitor`, `layout-staff`, `layout-reception`, `layout-keep-add`, `layout-keep-text`, `leak-selftest` (not in `all`; see **Answer keys**) | `all` |
+| `task` | `all`, `reports-only`, `small-crud`, `scaffold`, `page-edit`, `layout-visitor`, `layout-staff`, `layout-reception`, `layout-keep-add`, `layout-keep-text`, `layout-keep-open`, `leak-selftest` (not in `all`; see **Answer keys**) | `all` |
 | `runs` | `1`–`3` runs per task | `1` |
 | `candidate` | an id from `scripts/eval-golden/candidates.json` (a tier candidate resolves via `.claude/pipeline-models.json`; `haiku-5-5` names its model; `mistral-5-flash` names a Mistral model and needs `MISTRAL_API_KEY`); pi and pi-claude-bridge are pinned for this workflow only (see **Test-set pi pair** below) | `build` |
 | `skip_model` | skip setup-pi and pi; every row must then read FAIL (spends nothing) | `false` |
@@ -338,13 +339,14 @@ page tools (`--tools 'site_*'`), a run where the model did nothing is a FAIL.
   Layout tasks: data and pictures) show it, but never score it. Notes at other widths
   never fail a row; they stay in the export for the pictures step.
 
-### Keep the layout tasks (#6075)
+### Keep the layout tasks (#6075, #6095)
 
 The owner's loop goes on after a layout is built: a person moves and resizes things, and the agent
-must carry on from that version. These two tasks start from a page a person already arranged and
+must carry on from that version. These three tasks start from a page a person already arranged and
 give the model a follow-up request. The model is not told that a person arranged it, on purpose.
 
-- **The seeded page** (`site/layout-keep-add.seed.json`, `site/layout-keep-text.seed.json`, identical):
+- **The seeded page** (`site/layout-keep-add.seed.json`, `site/layout-keep-text.seed.json`,
+  `site/layout-keep-open.seed.json`, identical):
   "Bookings overview" (`bookings-overview`) = a heading, the sentence "Here staff keep an eye on all
   bookings.", and a layout set to "Screen height" (`height: "screen"`): locations 25% on the left,
   the bookings list 75% on the right, the locations a button on a phone (breakpoints 0 and 480,
@@ -353,9 +355,14 @@ give the model a follow-up request. The model is not told that a person arranged
   fails the seed step (`site-sign-in.mjs`).
 - **The prompts** (`tasks.mjs KEEP_TASKS`): `layout-keep-add` — add the bookings chart directly
   below the bookings list, in the same column; `layout-keep-text` — change the sentence under the
-  heading to "Staff see every booking here.". Both end "Save the page. Change nothing else."
-- **The rule:** what the person set is kept exactly, the layout's height included. A run that loses
-  any of it fails, however good the model's own change is.
+  heading to "Staff see every booking here."; `layout-keep-open` — add the bookings chart to this
+  page's layout (the place is not given). All end "Save the page. Change nothing else."
+- **The rule:** for `layout-keep-add` and `layout-keep-text`, what the person set is kept exactly,
+  the layout's height included. A run that loses any of it fails, however good the model's own change
+  is. For `layout-keep-open` the chart may go anywhere, so the check compares the balance between the
+  person's two blocks by share (`drawnWidths`: each child's `defaultSize ?? 100 / n` over its split's
+  sum, as the site draws it), not the stored numbers: 25 / 75 / 25 and 20 / 60 / 20 both keep it
+  (owner decision, 1 Jan 2027).
 - **The score**, first reason wins: as `page-edit` up to `pages differ` and `page about was changed`
   → `page bookings-overview unchanged` (the text AND the layout and height equal the seed) →
   `page bookings-overview was not saved` → `: no layout` / `: more than one layout`. Then:
@@ -370,9 +377,21 @@ give the model a follow-up request. The model is not told that a person arranged
   - `layout-keep-text`: `the layout was changed` (layout or height differs from the seed; key order
     does not count) → `the sentence was not changed` → a text reason as `page-edit` → PASS `the
     sentence is changed and the layout is untouched`.
-- **Pictures:** both tasks count as layout tasks (`dispatch.mjs siteInfo` → `layout=true`): bookings
+  - `layout-keep-open`: a text reason as `page-edit` → `no chart on the page` / `the chart is on the
+    page twice` → `the phone or width settings were changed` (`breakpoints` / `exactBreakpoints`
+    differ, a chart button included) → `the layout was changed in another place` (another top-level
+    key differs; not exactly the chart, `locations` and `list` as leaves; either of the person's leaves
+    changed apart from its `defaultSize`; a size 0 above either; a nested layout with more than
+    `renderer` and `root`; the chart with id `locations` or `list`; the locations not left of the list)
+    → `the balance the person set was changed: Locations 25% → <now>% of the two` (more than 1 point
+    off) → `page bookings-overview: the layout check did not run` (no `minWidth` for either block in
+    the export's `siteBlocks`) → `the locations and the list no longer fit side by side` (the nearest
+    split holding both is narrower than their `minWidthOf` in a 998 px laptop layout box) → `the
+    layout height was changed` → PASS `the balance is kept and the chart is on the page`. The
+    shares leave minimum widths out; the pictures show how the site actually draws it.
+- **Pictures:** all three tasks count as layout tasks (`dispatch.mjs siteInfo` → `layout=true`): bookings
   data, pictures at 390 and 1280 under the headings "Keep the layout: add a chart" / "Keep the
-  layout: change the text" (`PICTURE_TASKS`).
+  layout: change the text" / "Keep the layout: add a chart, place not given" (`PICTURE_TASKS`).
 
 ### Layout tasks: data and pictures (#6042)
 

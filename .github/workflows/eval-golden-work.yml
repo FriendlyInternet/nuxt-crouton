@@ -20,7 +20,7 @@ name: Model test set — the model works
 # Workflow-change: a keyed candidate checks its key early, skips the Claude preflights and gets a model preflight (#5866).
 # Workflow-change: removes the answer keys (scripts/eval-golden/answers/) and the git history from the model's copy before anything else, adds the leak-selftest upload (#5909).
 # Workflow-change: the page-edit task starts and seeds a fresh test site, gives the model only its page tools (--tools 'site_*'), reads the pages back and uploads them; the site's token is removed and checked like the key (#5972).
-# Workflow-change: the site tasks (page-edit + the three layout tasks + the two layout-keep-* tasks, #6075) come from one `dispatch.mjs site` output set right after the stash; every seed file is stashed; layout tasks also need add_layout + list_layout_blocks (#6018).
+# Workflow-change: the site tasks (page-edit + the three layout tasks + the three layout-keep-* tasks, #6075, #6095) come from one `dispatch.mjs site` output set right after the stash; every seed file is stashed; layout tasks also need add_layout + list_layout_blocks (#6018).
 # Workflow-change: layout tasks keep the run's own site session in a file (masked, redacted, never given to the model), seed bookings data, install Chromium after the export, photograph the task's page and upload the PNGs behind the existing assert (#6042).
 #
 # Layout tasks (#6042): `--session-file` keeps the sign-up session in $RUNNER_TEMP/site-session. It is

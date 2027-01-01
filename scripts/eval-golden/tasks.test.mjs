@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, readFileSync } f
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GOLDEN_TASKS, getTask, hiddenNames, layoutBlocks, minWidthOf, parseStackNote, siteDetail, KEEP_TASKS, LAYOUT_TASKS, PAGE_EDIT, SMALL_CRUD_FILES } from './tasks.mjs'
+import { GOLDEN_TASKS, drawnWidths, getTask, hiddenNames, layoutBlocks, minWidthOf, parseStackNote, siteDetail, KEEP_TASKS, LAYOUT_TASKS, PAGE_EDIT, SMALL_CRUD_FILES } from './tasks.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const FIXTURE = join(ROOT, 'fixtures/minimal')
@@ -60,15 +60,15 @@ function fixtureCopy({ schema = false, columns = false, form = false } = {}) {
   return dir
 }
 
-test('exactly 9 golden tasks (three layout, two layout-keep), plus the leak self-test', () => {
-  assert.equal(GOLDEN_TASKS.length, 10)
+test('exactly 10 golden tasks (three layout, three layout-keep), plus the leak self-test', () => {
+  assert.equal(GOLDEN_TASKS.length, 11)
   const golden = GOLDEN_TASKS.filter((t) => t.inAll !== false)
-  assert.equal(golden.length, 9)
+  assert.equal(golden.length, 10)
   const categories = new Set(golden.map((t) => t.category))
   assert.deepEqual([...categories].sort(), ['layout', 'layout-keep', 'page-edit', 'reports-only', 'scaffold', 'small-crud'])
   assert.deepEqual(golden.filter((t) => t.category === 'layout').map((t) => t.id), ['layout-visitor', 'layout-staff', 'layout-reception'])
-  assert.deepEqual(golden.filter((t) => t.category === 'layout-keep').map((t) => t.id), ['layout-keep-add', 'layout-keep-text'])
-  assert.deepEqual(GOLDEN_TASKS.filter((t) => t.site).map((t) => t.id), ['page-edit', 'layout-visitor', 'layout-staff', 'layout-reception', 'layout-keep-add', 'layout-keep-text'])
+  assert.deepEqual(golden.filter((t) => t.category === 'layout-keep').map((t) => t.id), ['layout-keep-add', 'layout-keep-text', 'layout-keep-open'])
+  assert.deepEqual(GOLDEN_TASKS.filter((t) => t.site).map((t) => t.id), ['page-edit', 'layout-visitor', 'layout-staff', 'layout-reception', 'layout-keep-add', 'layout-keep-text', 'layout-keep-open'])
   assert.deepEqual(GOLDEN_TASKS.filter((t) => t.inAll === false).map((t) => t.id), ['leak-selftest'])
 })
 
@@ -924,7 +924,7 @@ test('detail: page-edit lists its three pages, and holds no need name and no mar
 })
 
 // ── keep-the-layout tasks (#6075) ──
-const KEEP_IDS = ['layout-keep-add', 'layout-keep-text']
+const KEEP_IDS = ['layout-keep-add', 'layout-keep-text', 'layout-keep-open']
 const OLD_SENTENCE = 'Here staff keep an eye on all bookings.'
 const NEW_SENTENCE = 'Staff see every booking here.'
 const keepSeedPane = () => structuredClone(layoutKey('layout-keep-add').pages.find((p) => p.keep).seedBlocks.find((b) => b.type === 'paneBlock'))
@@ -955,18 +955,23 @@ const keepVerdict = (task, exp) => { const r = runKeep(task, exp); return { ok: 
 const keepFails = (task, exp, reason) => assert.deepEqual(keepVerdict(task, exp), { ok: false, reason })
 const ADD_PASS = { ok: true, reason: 'the arrangement is kept and the chart is below the list' }
 const TEXT_PASS = { ok: true, reason: 'the sentence is changed and the layout is untouched' }
+const OPEN_PASS = { ok: true, reason: 'the balance is kept and the chart is on the page' }
 
 // covers: T1
 test('keep tasks: site tasks in the layout-keep category with the prompts word for word, the shared first line', () => {
   const add = getTask('layout-keep-add')
   const text = getTask('layout-keep-text')
-  for (const t of [add, text]) {
+  const open = getTask('layout-keep-open')
+  for (const t of [add, text, open]) {
     assert.equal(t.category, 'layout-keep')
     assert.equal(t.site, true)
     assert.ok(t.promptSummary.startsWith('You are signed in to a small website through its page tools. Work on the team `{team}`.\n'))
   }
   assert.ok(add.promptSummary.endsWith('On the page "Bookings overview", add the bookings chart directly below the bookings list, in the same column as the list. Save the page. Change nothing else.'))
   assert.ok(text.promptSummary.endsWith('On the page "Bookings overview", change the sentence under the heading to: Staff see every booking here. Save the page. Change nothing else.'))
+  assert.ok(open.promptSummary.endsWith('On the page "Bookings overview", add the bookings chart to this page\'s layout. Save the page. Change nothing else.'))
+  assert.equal(KEEP_TASKS['layout-keep-open'].goal, "Add the bookings chart to this page's layout.")
+  assert.equal(KEEP_TASKS['layout-keep-open'].title, 'Keep the layout: add a chart, place not given')
   assert.equal(KEEP_TASKS['layout-keep-add'].goal, 'Add the bookings chart directly below the bookings list, in the same column as the list.')
   assert.equal(KEEP_TASKS['layout-keep-text'].goal, 'Change the sentence under the heading to: Staff see every booking here.')
   for (const id of KEEP_IDS) assert.equal(KEEP_TASKS[id].slug, 'bookings-overview')
@@ -975,7 +980,7 @@ test('keep tasks: site tasks in the layout-keep category with the prompts word f
 // covers: T1
 test('keep tasks: neither prompt nor seed file holds the marker, a pass rule or a pass reason', () => {
   const marker = readFileSync(layoutKeyPath('layout-keep-add'), 'utf8').split('\n')[0]
-  const forbidden = [marker, 'crouton-leak-canary-', ADD_PASS.reason, TEXT_PASS.reason, 'the 25% / 75% split is gone', 'the phone or width settings were changed', 'the layout height was changed', 'the layout was changed', 'kept exactly']
+  const forbidden = [marker, 'crouton-leak-canary-', ADD_PASS.reason, TEXT_PASS.reason, OPEN_PASS.reason, 'the balance the person set', 'no longer fit side by side', 'the 25% / 75% split is gone', 'the phone or width settings were changed', 'the layout height was changed', 'the layout was changed', 'kept exactly']
   for (const id of KEEP_IDS) {
     const seed = readFileSync(join(ROOT, `scripts/eval-golden/site/${id}.seed.json`), 'utf8')
     for (const text of [getTask(id).promptSummary, seed]) for (const f of forbidden) assert.ok(!text.includes(f), `${id}: holds "${f}"`)
@@ -983,7 +988,7 @@ test('keep tasks: neither prompt nor seed file holds the marker, a pass rule or 
 })
 
 // covers: T1
-test('keep tasks: an untouched export is "page bookings-overview unchanged" (both tasks)', () => {
+test('keep tasks: an untouched export is "page bookings-overview unchanged" (every keep task)', () => {
   for (const id of KEEP_IDS) keepFails(id, keepExport(id, { toolCalls: null }), 'page bookings-overview unchanged')
 })
 
@@ -1124,4 +1129,204 @@ test('keep keys: marker on line 1 and in every page; one kept page whose seed la
     assert.deepEqual(kept[0].seedBlocks.find((b) => b.type === 'paneBlock').attrs, seedPane.attrs)
     assert.deepEqual(key.pages.find((p) => p.slug === 'about'), layoutKey('layout-staff').pages.find((p) => p.slug === 'about'))
   }
+})
+
+// ── keep-the-layout: add a chart, place not given (#6095) ──
+const OPEN = 'layout-keep-open'
+const near = (a, b) => Math.abs(a - b) < 1e-9
+/** The seeded locations / list leaves (optionally resized), and a chart leaf. */
+const LOC = (size) => { const l = structuredClone(seedLayout().root.children[0]); if (size === undefined) delete l.defaultSize; else l.defaultSize = size; return l }
+const LIST = (size) => { const l = structuredClone(seedLayout().root.children[1]); if (size === undefined) delete l.defaultSize; else l.defaultSize = size; return l }
+const CHART = (extra = {}) => ({ type: 'leaf', blockId: 'bookings-chart', id: 'chart', source: 'bookings', ...extra })
+const nestedNode = (root, size, extra = {}) => ({ type: 'nested', defaultSize: size, layout: { renderer: 'panes', root, ...extra } })
+/** The seed layout with another root (breakpoints / exactBreakpoints / renderer kept). */
+const openLayout = (root) => ({ ...seedLayout(), root })
+const openExport = (root, opts = {}) => keepExport(OPEN, { layout: openLayout(root), ...opts })
+const openVerdict = (exp) => keepVerdict(OPEN, exp)
+const openFails = (exp, reason) => keepFails(OPEN, exp, reason)
+const BALANCE = (now) => `the balance the person set was changed: Locations 25% → ${now}% of the two`
+const ELSEWHERE = 'the layout was changed in another place'
+
+/** The pass list of #6095: every way the chart may go that keeps the person's balance. */
+const OPEN_PASS_FIXTURES = {
+  'chart below the list': () => H(LOC(25), sized(V(LIST(50), CHART({ defaultSize: 50 })), 75)),
+  'chart above the list': () => H(LOC(25), sized(V(CHART(), LIST()), 75)),
+  'chart under the locations': () => H(sized(V(LOC(), CHART()), 25), LIST(75)),
+  'a third column at 25 / 75 / 25': () => H(LOC(25), LIST(75), CHART({ defaultSize: 25 })),
+  'a third column at 20 / 60 / 20': () => H(LOC(20), LIST(60), CHART({ defaultSize: 20 })),
+  'the layout wrapped 75 / 25 beside the chart': () => H(sized(H(LOC(25), LIST(75)), 75), CHART({ defaultSize: 25 })),
+  'a new row under everything': () => V(H(LOC(25), LIST(75)), CHART()),
+  'a new row above everything': () => V(CHART(), H(LOC(25), LIST(75))),
+  'the chart alone in its own split': () => V(H(LOC(25), LIST(75)), H(CHART())),
+  'defaultSize 100 on the root': () => sized(H(LOC(25), sized(V(LIST(), CHART()), 75)), 100),
+  'shares 24.6 / 75.4': () => H(LOC(24.6), sized(V(LIST(), CHART()), 75.4)),
+  'a nested node holding the list and the chart': () => H(LOC(25), nestedNode(V(LIST(), CHART()), 75)),
+}
+
+// covers: T1
+test('drawnWidths: shares become widths; top-to-bottom and nested pass the full width; no sizes or a sum of 0 → equal', () => {
+  const two = H(LOC(25), LIST(75))
+  let w = drawnWidths(two)
+  assert.deepEqual(w.get(two), { width: 100, left: 0 })
+  assert.ok(near(w.get(two.children[0]).width, 25) && near(w.get(two.children[1]).width, 75))
+  assert.ok(near(w.get(two.children[1]).left, 25))
+  for (const three of [H(LOC(25), LIST(75), CHART({ defaultSize: 25 })), H(LOC(20), LIST(60), CHART({ defaultSize: 20 }))]) {
+    w = drawnWidths(three)
+    assert.deepEqual(three.children.map((c) => Math.round(w.get(c).width * 1e6) / 1e6), [20, 60, 20])
+  }
+  const col = H(LOC(25), sized(V(LIST(), CHART()), 75))
+  w = drawnWidths(col)
+  for (const c of col.children[1].children) assert.ok(near(w.get(c).width, 75) && near(w.get(c).left, 25))
+  const bare = H(LOC(), LIST())
+  w = drawnWidths(bare)
+  assert.ok(bare.children.every((c) => near(w.get(c).width, 50)))
+  const one = H(LIST(30))
+  assert.ok(near(drawnWidths(one).get(one.children[0]).width, 100))
+  const zero = H(LOC(0), LIST(0))
+  w = drawnWidths(zero)
+  assert.ok(zero.children.every((c) => near(w.get(c).width, 50)))
+  const nest = H(LOC(25), nestedNode(V(LIST(), CHART()), 75))
+  w = drawnWidths(nest)
+  assert.ok(near(w.get(nest.children[1].layout.root.children[0]).width, 75))
+})
+
+// covers: T1
+test('drawnWidths: a split gets a width too (the person\'s split: 50 in a 50 / 50 wrap, 75 in a 75 / 25 wrap)', () => {
+  const half = H(H(LOC(25), LIST(75)), CHART())
+  assert.ok(near(drawnWidths(half).get(half.children[0]).width, 50))
+  const wide = OPEN_PASS_FIXTURES['the layout wrapped 75 / 25 beside the chart']()
+  assert.ok(near(drawnWidths(wide).get(wide.children[0]).width, 75))
+})
+
+// covers: T2
+test('keep-open: a site task in layout-keep; seed and key exist, the seed is keep-add\'s', () => {
+  const t = getTask(OPEN)
+  assert.ok(t)
+  assert.equal(t.category, 'layout-keep')
+  assert.equal(t.site, true)
+  const seed = (id) => readFileSync(join(ROOT, `scripts/eval-golden/site/${id}.seed.json`), 'utf8')
+  assert.equal(seed(OPEN), seed('layout-keep-add'))
+  assert.deepEqual(layoutKey(OPEN), layoutKey('layout-keep-add'))
+})
+
+// covers: T3
+test('keep-open: every pass fixture passes wherever the chart went', () => {
+  for (const [name, make] of Object.entries(OPEN_PASS_FIXTURES)) assert.deepEqual(openVerdict(openExport(make())), OPEN_PASS, name)
+})
+
+// covers: T4
+test('keep-open: the balance the person set was changed', () => {
+  openFails(openExport(H(LOC(22), LIST(45), CHART({ defaultSize: 33 }))), BALANCE('32.8'))
+  openFails(openExport(H(LOC(30), sized(V(LIST(), CHART()), 70))), BALANCE('30'))
+  openFails(openExport(H(LOC(), V(LIST(), CHART()))), BALANCE('50'))
+  openFails(openExport(H(LOC(25), sized(H(LIST(), CHART()), 75))), BALANCE('40'))
+  openFails(openExport(H(sized(H(LOC(), CHART()), 25), LIST(75))), BALANCE('14.3'))
+  openFails(openExport(H(LOC(25), sized(V(H(LIST(), CHART())), 75))), BALANCE('40'))
+})
+
+// covers: T4
+test('keep-open: the phone or width settings were changed', () => {
+  const PHONE = 'the phone or width settings were changed'
+  const base = OPEN_PASS_FIXTURES['chart below the list']
+  const withLayout = (edit) => { const l = openLayout(base()); edit(l); return keepExport(OPEN, { layout: l }) }
+  openFails(withLayout((l) => { l.breakpoints.shift() }), PHONE)
+  openFails(withLayout((l) => { l.breakpoints[0].collapsed = ['locations'] }), PHONE)
+  openFails(withLayout((l) => { l.breakpoints[1].root = H(LOC(), LIST()) }), PHONE)
+  openFails(withLayout((l) => { l.breakpoints[0].buttons.push('chart') }), PHONE)
+})
+
+// covers: T4
+test('keep-open: the layout was changed in another place', () => {
+  const chartCol = () => sized(V(LIST(), CHART()), 75)
+  openFails(openExport(H(sized(V(LIST(), CHART()), 75), LOC(25))), ELSEWHERE)
+  openFails(openExport(V(LOC(), LIST(), CHART())), ELSEWHERE)
+  openFails(openExport(H(LOC(25), sized(V({ ...LIST(), id: 'bookings' }, CHART()), 75))), ELSEWHERE)
+  openFails(openExport(H(LOC(25), sized(V({ ...LIST(), minSize: 20 }, CHART()), 75))), ELSEWHERE)
+  openFails(openExport(H(LOC(25), sized(V(LIST(), CHART(), lf('bookings-map')), 75))), ELSEWHERE)
+  for (const extra of [{ renderer: 'grid' }, { sources: { bookings: { collection: 'x' } } }, { foldedOpen: 'page' }]) {
+    openFails(keepExport(OPEN, { layout: { ...openLayout(H(LOC(25), chartCol())), ...extra } }), ELSEWHERE)
+  }
+  openFails(openExport(H(LOC(0), LIST(0), CHART({ defaultSize: 100 }))), ELSEWHERE)
+  openFails(openExport(H(LOC(25), sized(V(LIST(0), CHART()), 75))), ELSEWHERE)
+  openFails(openExport(H(LOC(25), nestedNode(V(LIST(), CHART()), 75, { sources: { bookings: { collection: 'x' } } }))), ELSEWHERE)
+  openFails(openExport(H(LOC(25), nestedNode(V(LIST(), CHART()), 75, { breakpoints: [{ minWidth: 0, buttons: [] }] }))), ELSEWHERE)
+  openFails(openExport(H(LOC(25), sized(V(LIST(), CHART({ id: 'locations' })), 75))), ELSEWHERE)
+})
+
+// covers: T4
+test('keep-open: the locations and the list no longer fit side by side (50 / 50 and 1 / 99 wraps)', () => {
+  const FIT = 'the locations and the list no longer fit side by side'
+  openFails(openExport(H(H(LOC(25), LIST(75)), CHART())), FIT)
+  openFails(openExport(H(sized(H(LOC(25), LIST(75)), 1), CHART({ defaultSize: 99 }))), FIT)
+})
+
+// covers: T4
+test('keep-open: height, no chart, the chart twice, a changed sentence first, the check did not run', () => {
+  const good = OPEN_PASS_FIXTURES['chart below the list']
+  openFails(openExport(good(), { height: 480 }), 'the layout height was changed')
+  openFails(openExport(H(LOC(30), LIST(70))), 'no chart on the page')
+  openFails(openExport(H(LOC(25), sized(V(LIST(), CHART(), CHART({ id: 'chart2' })), 75))), 'the chart is on the page twice')
+  openFails(openExport(H(LOC(30), LIST(70)), { sentence: NEW_SENTENCE }), `page bookings-overview, block 1: expected "${OLD_SENTENCE}", got "${NEW_SENTENCE}"`)
+  const none = openExport(good())
+  delete none.siteBlocks
+  openFails(none, 'page bookings-overview: the layout check did not run')
+  const noMin = openExport(good())
+  noMin.siteBlocks = SITE_BLOCKS.map((b) => (b.id === 'bookings-list' ? { id: b.id, name: b.name } : b))
+  openFails(noMin, 'page bookings-overview: the layout check did not run')
+})
+
+/** Path of splits / nested nodes down to the leaf with this id, plus the leaf. */
+function pathTo(node, id, path = []) {
+  if (!node || typeof node !== 'object') return null
+  if (node.type === 'leaf') return node.id === id ? [...path, node] : null
+  const kids = node.type === 'nested' ? [node.layout.root] : node.children
+  for (const c of kids) { const p = pathTo(c, id, [...path, node]); if (p) return p }
+  return null
+}
+/** The nearest split holding both of the person's blocks, and the child on each side. */
+function commonSplit(root) {
+  const a = pathTo(root, 'locations')
+  const b = pathTo(root, 'list')
+  let i = 0
+  while (a[i] === b[i]) i++
+  let j = i - 1
+  while (a[j].type !== 'split') j--
+  return { split: a[j], locSide: a[j + 1], listSide: b[j + 1] }
+}
+
+// covers: T5
+test('keep-open: changing one thing the person set never passes, for every pass fixture', () => {
+  const mutations = {
+    'the balance by more than 1 point': (root) => { const { locSide } = commonSplit(root); locSide.defaultSize = (locSide.defaultSize ?? 50) * 1.5 },
+    'the list\'s id': (root) => { pathTo(root, 'list').at(-1).id = 'list2' },
+    'the locations\' blockId': (root) => { pathTo(root, 'locations').at(-1).blockId = 'bookings-map' },
+    'which of the two is on the left': (root) => {
+      const { split, locSide, listSide } = commonSplit(root)
+      const [i, j] = [split.children.indexOf(locSide), split.children.indexOf(listSide)]
+      split.children[i] = listSide
+      split.children[j] = locSide
+    },
+  }
+  for (const [name, make] of Object.entries(OPEN_PASS_FIXTURES)) {
+    for (const [what, mutate] of Object.entries(mutations)) {
+      const root = make()
+      mutate(root)
+      assert.equal(openVerdict(openExport(root)).ok, false, `${name}: ${what}`)
+    }
+    const exps = {
+      'breakpoints[0].buttons': (() => { const l = openLayout(make()); l.breakpoints[0].buttons.push('chart'); return keepExport(OPEN, { layout: l }) })(),
+      'exactBreakpoints': (() => { const l = openLayout(make()); l.exactBreakpoints = false; return keepExport(OPEN, { layout: l }) })(),
+      'a minWidth': (() => { const e = openExport(make()); e.siteBlocks = SITE_BLOCKS.map((b) => (b.id === 'bookings-locations' ? { ...b, minWidth: 800 } : b)); return e })(),
+      'the height': openExport(make(), { height: 480 }),
+    }
+    for (const [what, exp] of Object.entries(exps)) assert.equal(openVerdict(exp).ok, false, `${name}: ${what}`)
+  }
+})
+
+// covers: T5
+test('keep-open: the two older keep tasks keep their exact rules', () => {
+  assert.deepEqual(keepVerdict('layout-keep-add', keepExport('layout-keep-add', { layout: chartLayout() })), ADD_PASS)
+  keepFails('layout-keep-add', keepExport('layout-keep-add', { layout: openLayout(OPEN_PASS_FIXTURES['a third column at 25 / 75 / 25']()) }), 'the 25% / 75% split is gone')
+  keepFails('layout-keep-text', keepExport('layout-keep-text', { layout: openLayout(OPEN_PASS_FIXTURES['chart below the list']()) }), 'the layout was changed')
+  assert.deepEqual(openVerdict(keepExport(OPEN, { layout: chartLayout() })), OPEN_PASS)
 })
