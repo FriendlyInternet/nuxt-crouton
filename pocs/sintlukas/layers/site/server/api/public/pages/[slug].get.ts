@@ -1,5 +1,5 @@
 import { eq, and } from 'drizzle-orm'
-import { pagesPages } from '~~/server/db/schema'
+import { pagesPages } from '@fyit/crouton-pages/collections/pages/server/database/schema'
 
 export default defineEventHandler(async (event) => {
   const slug = getRouterParam(event, 'slug')
