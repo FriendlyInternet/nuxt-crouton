@@ -1,3 +1,5 @@
+import { createError, defineEventHandler, getQuery, getRouterParam } from 'nuxt/server'
+
 /**
  * Get system translations merged with team-specific overrides
  *
@@ -27,7 +29,7 @@
  * ]
  */
 export default defineEventHandler(async (event) => {
-  const teamSlug = getRouterParam(event, 'id') // This is actually the slug from the URL
+  const teamSlug = getRouterParam(event, 'id', { decode: true }) // This is actually the slug from the URL
   if (!teamSlug) {
     throw createError({
       status: 400,

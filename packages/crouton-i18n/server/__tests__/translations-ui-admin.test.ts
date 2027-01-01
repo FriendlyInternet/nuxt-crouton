@@ -11,17 +11,19 @@ vi.mock('@fyit/crouton-auth/server/utils/team-auth', async () => {
   const { teamAuthModule } = await import('./helpers/teamFixture')
   return teamAuthModule()
 })
+vi.mock('nuxt/server', async orig => ({
+  ...(await orig<typeof import('nuxt/server')>()),
+  readBody: async () => ({ keyPath: 'a.b', category: 'ui', values: { en: 'x' } }),
+  useServerHooks: () => ({ callHook: async () => {} })
+}))
 
 installTeamFixture()
 const writes = vi.fn(async () => ({ id: 't1' }))
-vi.stubGlobal('readBody', async () => ({ keyPath: 'a.b', category: 'ui', values: { en: 'x' } }))
 vi.stubGlobal('getSystemTranslationByKeyPath', async () => null)
 vi.stubGlobal('createTranslation', writes)
 vi.stubGlobal('updateTranslation', writes)
 vi.stubGlobal('deleteTranslation', writes)
 vi.stubGlobal('verifyTeamTranslation', async () => ({}))
-vi.stubGlobal('useNitroApp', () => ({ hooks: { callHook: async () => {} } }))
-vi.stubGlobal('getRouterParam', (e: any, n: string) => e.context.params[n])
 
 const routes = {
   POST: '../api/teams/[id]/translations-ui/index.post',

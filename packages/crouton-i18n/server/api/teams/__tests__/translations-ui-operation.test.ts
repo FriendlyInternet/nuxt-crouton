@@ -4,7 +4,7 @@
  * They used to call `useNuxtApp().hooks.callHook('crouton:mutation', …)`. In a
  * server route `useNuxtApp()` throws, the catch swallowed it, and nothing was
  * ever recorded — and `crouton:mutation` only has a browser listener anyway.
- * They now emit `crouton:operation` through `useNitroApp()`, the event every
+ * They now emit `crouton:operation` through `useServerHooks()`, the event every
  * other server emitter uses and the one crouton-events saves.
  *
  * The REAL route handlers and the real team lookup run (helpers/teamFixture);
@@ -22,20 +22,21 @@ vi.mock('@fyit/crouton-auth/server/utils/team-auth', async () => {
   const { teamAuthModule } = await import('../../../__tests__/helpers/teamFixture')
   return teamAuthModule()
 })
+const { callHook } = vi.hoisted(() => ({ callHook: vi.fn(async (..._a: any[]) => {}) }))
+vi.mock('nuxt/server', async orig => ({
+  ...(await orig<typeof import('nuxt/server')>()),
+  readBody: async () => ({ keyPath: 'a.b', category: 'ui', values: { en: 'x' } }),
+  useServerHooks: () => ({ callHook })
+}))
 
 installTeamFixture()
 const writes = vi.fn(async (..._a: any[]) => ({ id: 't1' }))
-const callHook = vi.fn(async (..._a: any[]) => {})
 
-vi.stubGlobal('readBody', async () => ({ keyPath: 'a.b', category: 'ui', values: { en: 'x' } }))
 vi.stubGlobal('getSystemTranslationByKeyPath', async () => null)
 vi.stubGlobal('createTranslation', writes)
 vi.stubGlobal('updateTranslation', writes)
 vi.stubGlobal('deleteTranslation', writes)
 vi.stubGlobal('verifyTeamTranslation', async () => ({ id: 't1', keyPath: 'a.b' }))
-vi.stubGlobal('useNitroApp', () => ({ hooks: { callHook } }))
-vi.stubGlobal('getRouterParam', (e: any, n: string) => e.context.params[n])
-vi.stubGlobal('getRouterParams', (e: any) => e.context.params)
 
 const routes = {
   created: '../[id]/translations-ui/index.post',

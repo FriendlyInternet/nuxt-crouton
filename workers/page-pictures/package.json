@@ -1,9 +1,0 @@
-{
-  "name": "@fyit/page-pictures",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "npx --yes wrangler@4 dev",
-    "deploy": "npx --yes wrangler@4 deploy"
-  }
-}

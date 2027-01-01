@@ -60,7 +60,6 @@ import {
   pruneOrphanSources,
   setLeafSource,
   LAYOUT_GROUPS_KEY,
-  type SavedLayoutBlock,
   type StoreFeeds,
 } from '../utils/layout-groups'
 import { layoutStoreId } from '../composables/useLayoutStoreScope'
@@ -76,6 +75,7 @@ import {
   layoutAddTarget,
 } from '../composables/useActiveLayoutInserter'
 import { touchDragGhost } from '../composables/useLayoutTouchDrag'
+import { useSavedLayoutBlocks } from '../composables/useSavedLayoutBlocks'
 
 const props = withDefaults(
   defineProps<{
@@ -105,17 +105,8 @@ const storeFeeds: StoreFeeds = (storeId, blockId) => !!storeRegistry.get(storeId
 
 // The team's saved blocks (#5426): listed first in the inserter, placed as a `nested`
 // copy. Client-only, and only while editing — a read-only (signed-out) page never asks.
-const { getTeamId } = useTeamContext()
-const savedTeam = getTeamId()
-const { data: savedRows, refresh: refreshSaved } = useFetch<SavedLayoutBlock[]>(
-  `/api/teams/${savedTeam}/crouton-layouts`,
-  {
-    key: `crouton-saved-blocks:${savedTeam}`,
-    server: false,
-    immediate: props.editable && !!savedTeam,
-    default: () => [],
-  },
-)
+// One shared read (`useSavedLayoutBlocks`, #6081) — also used by crouton-pages' editor block.
+const { rows: savedRows, refresh: refreshSaved } = useSavedLayoutBlocks({ immediate: props.editable })
 const savedById = computed(() => new Map((savedRows.value ?? []).map(r => [r.id, r])))
 
 // Local working copy of the root; synced from v-model, emitted on every edit.

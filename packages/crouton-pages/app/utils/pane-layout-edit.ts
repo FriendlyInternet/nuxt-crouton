@@ -11,11 +11,20 @@
  * `isSameLayout` lets Done skip the write when nothing changed (so the page does
  * not turn "changed"). It is a key-order-insensitive deep-equal: the sanitizer
  * rebuilds leaves with its own key order, so a string compare would lie.
+ *
+ * `followPaneLayout` (#6081) is the browser half of #6054: the editor block and the
+ * preview show each saved block on the page at its CURRENT version (the team's
+ * saved-block rows), not the copy the page holds. Display only — never written back.
+ * Nothing to bring up to date → the SAME input object (a drag in the inline box ends
+ * when `modelValue` is not the object it last emitted); otherwise a deep plain copy,
+ * so no row object leaks into the document.
  */
 import { toRaw } from 'vue'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import { sanitizeLayoutTree } from '@fyit/crouton-core/app/utils/layout-tree'
 import { foldsToButtons } from '@fyit/crouton-layout/app/utils/layout-folds'
+import { followSavedBlocks } from '@fyit/crouton-layout/app/utils/layout-saved-blocks'
 
 /** A validated deep copy of a pane block's layout, or `null` when there is none to edit. */
 export function seedPaneLayout(input: unknown): LayoutTree | null {
@@ -61,4 +70,41 @@ function deepEqual(a: unknown, b: unknown): boolean {
 /** True when two layouts hold the same data, regardless of key order. */
 export function isSameLayout(a: LayoutTree | null | undefined, b: LayoutTree | null | undefined): boolean {
   return deepEqual(a ?? null, b ?? null)
+}
+
+/** One row of the team's saved blocks (`layout-groups` is not an exported subpath of crouton-layout). */
+type SavedLayoutBlock = Parameters<typeof followSavedBlocks>[1][number]
+
+/**
+ * A pane block's layout with each saved block it holds brought up to date from `rows`
+ * (see the top of this file). The input itself when there is nothing to change.
+ */
+export function followPaneLayout(
+  layout: unknown,
+  rows: readonly SavedLayoutBlock[],
+  blocks: CroutonLayoutBlockRegistry,
+): unknown {
+  if (!rows.length) return layout
+  return followedCopy(plainValidCopy(layout), rows, blocks) ?? layout
+}
+
+/** A plain copy of `clean` with its saved blocks followed, or `null` when nothing changes. */
+function followedCopy(
+  clean: LayoutTree | null,
+  rows: readonly SavedLayoutBlock[],
+  blocks: CroutonLayoutBlockRegistry,
+): LayoutTree | null {
+  if (!clean) return null
+  const next = followSavedBlocks(clean, rows, blocks)
+  return isSameLayout(next, clean) ? null : plainCopy(next)
+}
+
+/** A deep plain copy (JSON reads through Vue Proxies at any depth). */
+function plainCopy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+/** A validated plain copy of an untrusted layout, or `null` when there is none. */
+function plainValidCopy(layout: unknown): LayoutTree | null {
+  return layout == null ? null : sanitizeLayoutTree(plainCopy(toRaw(layout)))
 }

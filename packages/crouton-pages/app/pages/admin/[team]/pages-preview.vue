@@ -7,7 +7,12 @@
  * The page arrives over same-origin postMessage (unsaved edits included): once mounted
  * this route posts PREVIEW_READY_TYPE to its parent, and re-renders on every page message.
  */
+import { provide } from 'vue'
+import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
+import { useSavedLayoutBlocks } from '@fyit/crouton-layout/app/composables/useSavedLayoutBlocks'
 import { PREVIEW_READY_TYPE, acceptPreviewMessage, previewChrome, previewLayout } from '../../../utils/preview-frame'
+import { followPaneLayout } from '../../../utils/pane-layout-edit'
+import { PANE_LAYOUT_FOLLOW_KEY } from '../../../utils/pane-layout-follow-key'
 
 definePageMeta({
   layout: 'public',
@@ -16,6 +21,12 @@ definePageMeta({
 })
 
 useSeoMeta({ robots: 'noindex, nofollow' })
+
+// Saved blocks follow (#6081): each pane block shows the team's current saved blocks.
+// Reading `rows.value` inside the function lets PaneBlock re-render when the rows arrive.
+const { rows: savedRows } = useSavedLayoutBlocks({ immediate: true })
+const appConfig = useAppConfig() as { croutonLayoutBlocks?: CroutonLayoutBlockRegistry }
+provide(PANE_LAYOUT_FOLLOW_KEY, layout => followPaneLayout(layout, savedRows.value, appConfig.croutonLayoutBlocks ?? {}))
 
 const page = ref<Record<string, any> | null>(null)
 const locale = ref<string | undefined>(undefined)

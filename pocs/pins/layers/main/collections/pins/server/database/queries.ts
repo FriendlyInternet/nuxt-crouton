@@ -4,18 +4,22 @@ import { alias } from 'drizzle-orm/sqlite-core'
 import * as tables from './schema'
 import type { MainPin, NewMainPin } from '../../types'
 import { user } from '~~/server/db/schema'
+import { createError } from 'nuxt/server'
 
 // Overload order matters: the paginated signature (required `limit`) must come
 // first so non-paginated calls fall through to the array overload.
-export async function getAllMainPins(teamId: string, opts: { limit: number; offset?: number }): Promise<{ items: any[]; total: number }>
-export async function getAllMainPins(teamId: string, opts?: {}): Promise<any[]>
-export async function getAllMainPins(teamId: string, opts: { limit?: number; offset?: number } = {}) {
+export async function getAllMainPins(teamId: string, opts: { owner?: string; createdBy?: string; updatedBy?: string; limit: number; offset?: number }): Promise<{ items: any[]; total: number }>
+export async function getAllMainPins(teamId: string, opts?: { owner?: string; createdBy?: string; updatedBy?: string }): Promise<any[]>
+export async function getAllMainPins(teamId: string, opts: { owner?: string; createdBy?: string; updatedBy?: string; limit?: number; offset?: number } = {}) {
   const db = useDB()
 
   const ownerUser = alias(user as any, 'ownerUser')
   const createdByUser = alias(user as any, 'createdByUser')
   const updatedByUser = alias(user as any, 'updatedByUser')
   const conditions = [eq(tables.mainPins.teamId, teamId)]
+  if (opts.owner) conditions.push(eq(tables.mainPins.owner, opts.owner))
+  if (opts.createdBy) conditions.push(eq(tables.mainPins.createdBy, opts.createdBy))
+  if (opts.updatedBy) conditions.push(eq(tables.mainPins.updatedBy, opts.updatedBy))
   const whereExpr = and(...conditions)
 
   let listQuery = (db as any)
@@ -124,16 +128,16 @@ export async function updateMainPin(
   teamId: string,
   userId: string,
   updates: Partial<MainPin>,
-  options?: { role?: string }
+  options?: { seesAll?: boolean }
 ) {
   const db = useDB()
-  const isAdmin = options?.role === 'admin' || options?.role === 'owner'
+  const seesAll = options?.seesAll === true
 
   const conditions = [
     eq(tables.mainPins.id, recordId),
     eq(tables.mainPins.teamId, teamId),
   ]
-  if (!isAdmin) {
+  if (!seesAll) {
     conditions.push(eq(tables.mainPins.owner, userId))
   }
 
@@ -160,16 +164,16 @@ export async function deleteMainPin(
   recordId: string,
   teamId: string,
   userId: string,
-  options?: { role?: string }
+  options?: { seesAll?: boolean }
 ) {
   const db = useDB()
-  const isAdmin = options?.role === 'admin' || options?.role === 'owner'
+  const seesAll = options?.seesAll === true
 
   const conditions = [
     eq(tables.mainPins.id, recordId),
     eq(tables.mainPins.teamId, teamId),
   ]
-  if (!isAdmin) {
+  if (!seesAll) {
     conditions.push(eq(tables.mainPins.owner, userId))
   }
 
@@ -179,7 +183,7 @@ export async function deleteMainPin(
     .returning()
 
   if (!deleted) {
-    if (!isAdmin) {
+    if (!seesAll) {
       const [existing] = await (db as any)
         .select({ id: tables.mainPins.id })
         .from(tables.mainPins)

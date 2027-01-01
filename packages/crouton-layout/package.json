@@ -23,6 +23,7 @@
     "./server/utils/saved-blocks": "./server/utils/saved-blocks.ts",
     "./app/composables/useCroutonComposeGestures": "./app/composables/useCroutonComposeGestures.ts",
     "./app/composables/useActiveLayoutInserter": "./app/composables/useActiveLayoutInserter.ts",
+    "./app/composables/useSavedLayoutBlocks": "./app/composables/useSavedLayoutBlocks.ts",
     "./app/composables/useLayoutTouchDrag": "./app/composables/useLayoutTouchDrag.ts"
   },
   "scripts": {
