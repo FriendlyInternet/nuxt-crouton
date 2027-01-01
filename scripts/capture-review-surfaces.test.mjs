@@ -350,6 +350,52 @@ test('pickSurfaces: the marker read from the API is the declared surface; a fail
   await assert.rejects(pickSurfaces({ env, args, manifest: {}, fetchFn: stubFetch({ ok: false, status: 404 }).fn }), /404/)
 })
 
+// #6098: only script code or comments changed in the app's own screen files (UI_TOUCHED=0).
+const PINS_LIST = 'pocs/pins/layers/main/collections/pins/app/components/List.vue'
+const SCRIPT_ONLY = 'start page — only script code or comments changed in the screen files'
+const NO_PAGE = /^no screenshot of the changed screen/
+
+// covers: T1
+test('#6098 resolveSurfaces: own screen file, no marker, uiTouched 0 → the start page', () => {
+  const s = resolveSurfaces({ manifest: {}, prBody: 'Closes #1', app: 'pins', changedFiles: [PINS_LIST], uiTouched: '0' })
+  assert.deepEqual(s.surfaces, [{ name: 'preview', path: '/', do: [] }])
+  assert.equal(s.reason, SCRIPT_ONLY)
+})
+
+// covers: T2
+test('#6098 resolveSurfaces: uiTouched 1, undefined or empty keeps today\'s red reason', () => {
+  for (const uiTouched of ['1', undefined, '']) {
+    const s = resolveSurfaces({ manifest: {}, prBody: 'Closes #1', app: 'pins', changedFiles: [PINS_LIST], uiTouched })
+    assert.deepEqual(s.surfaces, [], String(uiTouched))
+    assert.match(s.reason, NO_PAGE)
+  }
+})
+
+// covers: T3
+test('#6098 resolveSurfaces: uiTouched 0 does not change the earlier rules or other apps\' files', () => {
+  const base = { manifest: {}, app: 'pins', changedFiles: [PINS_LIST], uiTouched: '0' }
+  assert.equal(resolveSurfaces({ ...base, prBody: '<!-- review-surface: pins /x -->' }).reason, 'declared on the PR')
+  const none = resolveSurfaces({ ...base, prBody: '<!-- review-surface-none: only a script -->' })
+  assert.equal(none.surfaces[0].name, 'no-screen-preview')
+  const pkg = ['packages/crouton-core/app/components/X.vue']
+  const velo = resolveSurfaces({ manifest: {}, prBody: 'Closes #1', app: 'velo', changedFiles: pkg, uiTouched: '0' })
+  assert.deepEqual(velo.surfaces, [])
+  assert.match(velo.reason, NO_PAGE)
+  const gallery = resolveSurfaces({ manifest: {}, prBody: 'Closes #1', app: 'gallery', changedFiles: pkg, uiTouched: '0' })
+  assert.equal(gallery.surfaces[0].path, '/__review?file=packages%2Fcrouton-core%2Fapp%2Fcomponents%2FX.vue')
+  const held = resolveSurfaces({ ...base, prBody: 'Closes #1<!-- deploy-preview: full-watch -->' })
+  assert.deepEqual(held.surfaces, [])
+  assert.match(held.reason, /declares no review-surface/)
+})
+
+// covers: T4
+test('#6098 pickSurfaces: passes env UI_TOUCHED on to resolveSurfaces', async () => {
+  const env = { PR_BODY: 'Closes #1', CHANGED_FILES: PINS_LIST, UI_TOUCHED: '0' }
+  const r = await pickSurfaces({ env, args: { pr: '1', app: 'pins' }, manifest: {} })
+  assert.deepEqual(r, resolveSurfaces({ manifest: {}, prBody: 'Closes #1', app: 'pins', changedFiles: [PINS_LIST], uiTouched: '0' }))
+  assert.equal(r.reason, SCRIPT_ONLY)
+})
+
 // #4141: the screenshot job checks out MAIN, so a reviewTeam the PR adds is missing from its
 // manifest. The team the deploy seeded travels in preview-meta and arrives as --team.
 test('#4141 pickSurfaces: metadata team kdm wins over a checked-out manifest with no reviewTeam', async () => {
