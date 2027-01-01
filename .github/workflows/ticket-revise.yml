@@ -113,8 +113,10 @@ jobs:
           if ! echo "$OUT" | grep -q 'OK'; then
             echo "$OUT" | tail -n 20
             echo "::error::review model $MODEL did not answer on provider claude-bridge — tickets NOT rewritten, no fallback to another model (#3787)"
+            # #6120: the hidden mark says what the epic's status:blocked is for (the ticket, else all)
+            MARK="$( [[ "${SUBJECT:-}" =~ ^[0-9]+$ ]] && echo "$SUBJECT" || echo all )"
             # allowed to fail: the step still exits 1 below, so a lost note never hides the failure
-            gh issue comment "$EPIC" --body "$(printf '<!-- pipeline-note -->\n<!-- ticket-revise-failed -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_\n\n🔴 **Ticket rewrite could not run** — the preflight probe to review model `%s` failed (see the [run log](%s/%s/actions/runs/%s)). No ticket was changed.\n**Needs:** action — check the run log, then re-run this workflow.' "$MODEL" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")" || true
+            gh issue comment "$EPIC" --body "$(printf '<!-- pipeline-note -->\n<!-- ticket-revise-failed -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_\n\n🔴 **Ticket rewrite could not run** — the preflight probe to review model `%s` failed (see the [run log](%s/%s/actions/runs/%s)). No ticket was changed.\n**Needs:** action — check the run log, then re-run this workflow.\n\n<!-- epic-held-by:%s -->' "$MODEL" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$MARK")" || true
             # allowed to fail: the label may already be set; the exit 1 below still fails the run
             gh issue edit "$EPIC" --add-label "status:blocked" || true
             exit 1
@@ -188,8 +190,10 @@ jobs:
           set -uo pipefail
           D="$RUNNER_TEMP/ticket-revise"
           PROV='> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_\n\n'
+          # #6120: the hidden mark says what the epic's status:blocked is for (the ticket, else all)
+          MARK="$( [[ "${SUBJECT:-}" =~ ^[0-9]+$ ]] && echo "$SUBJECT" || echo all )"
           hold() { # $1 headline · $2 needs · $3 detail · $4 optional reply-record line (#4957) — edits nothing, holds the epic
-            REST="$(printf "${PROV}"'## 🔀 Blocked — %s\n**Needs:** %s\n\n@pmcp — no ticket was changed; the review stops here until you reply.\n\n<details><summary>Details</summary>\n\n%s\n\n[run log](%s)\n\n</details>' "$1" "$2" "$3" "$RUN_URL")"
+            REST="$(printf "${PROV}"'## 🔀 Blocked — %s\n**Needs:** %s\n\n@pmcp — no ticket was changed; the review stops here until you reply.\n\n<details><summary>Details</summary>\n\n%s\n\n[run log](%s)\n\n</details>\n\n<!-- epic-held-by:%s -->' "$1" "$2" "$3" "$RUN_URL" "$MARK")"
             # The record goes through %s, never the format string, and sits in the leading marker block.
             BODY="$(printf '%s\n' '<!-- pipeline-note -->'; if [ -n "${4:-}" ]; then printf '%s\n' "$4"; fi; printf '%s' "$REST")"
             # allowed to fail: a failed comment must not skip the status:blocked label added after it

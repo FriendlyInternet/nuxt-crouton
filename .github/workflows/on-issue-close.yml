@@ -25,6 +25,7 @@ name: On issue close
 #   scripts/traffic-control.mjs releaseOne      queue (traffic wait)
 #   scripts/lib/pr-merge-gate-io.mjs finish     review hold (owner-ok gate merge)
 #   scripts/plan-held.mjs (owner override)      owner park / plan-review hold
+#   scripts/epic-hold-release.mjs  ticket review hold on an epic (#6120)
 # plus two close-time strippers of every `status:*` label: `strip-status` below and
 # scripts/epic-auto-close.mjs. scripts/status-blocked-removers.test.mjs fails if a new remover
 # lacks the `status:blocked remover (#3086)` marker.
@@ -251,6 +252,13 @@ jobs:
             const { releaseReady } = await import(`${ws}/scripts/wave-release.mjs`)
             core.info(`Completed workstream: #${context.payload.issue.number}`)
             await releaseReady({ github, context, core }, { onlyBlockedBy: context.payload.issue.number })
+      # #6120: the closed ticket may be the last one its epic was held for by a ticket review.
+      - name: Release the epic's ticket-review hold
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/epic-hold-release.mjs --ticket "${{ github.event.issue.number }}" || echo "::warning::epic hold release failed"
       - name: Save GitHub call count
         if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
         continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)

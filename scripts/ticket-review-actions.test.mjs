@@ -247,7 +247,7 @@ test('7. an epic without tickets:rolling keeps today\'s whole-epic flow', () => 
     unapprove, { kind: 'dispatch', issue: 9, workflow: 'ticket-revise.yml', inputs: { epic: '9' } },
   ])
   const legacy = bot('<!-- ticket-review:v1 -->\n<!-- ticket-review-verdict:no-go -->')
-  assert.deepEqual(reviewActions({ epic: 9, labels: ['epic'], decision: nogo, comments: [legacy, legacy], tickets: subs }), [unapprove, { kind: 'block', issue: 9 }])
+  assert.deepEqual(reviewActions({ epic: 9, labels: ['epic'], decision: nogo, comments: [legacy, legacy], tickets: subs }), [unapprove, { kind: 'block', issue: 9 }, { kind: 'note', text: 'The whole epic is held for your answer. <!-- epic-held-by:all -->' }])
 })
 
 // covers: T5
@@ -545,4 +545,37 @@ test('T4 (#4771): the verdict step runs only after a good gather, and both verdi
   const calls = t.split('\n').filter((l) => /node scripts\/lib\/ticket-verdict\.mjs/.test(l))
   assert.equal(calls.length, 2)
   for (const l of calls) assert.ok(l.includes('--comments "$D/comments.json"'), l)
+})
+
+// ── #6120: every hold note carries the mark that says what the epic's status:blocked is for ──
+// covers: T9 (#6120) — the marks epic-hold-release.mjs reads
+test('T9 (#6120): round-cap and needs-owner notes carry epic-held-by:<n>, a step-list no-go plan, a whole-epic hold all', () => {
+  const notes = (lines) => lines.filter((l) => l.kind === 'note').map((l) => l.text)
+  // round cap: the third bot verdict for #2
+  const subs = [sub(1, 0), sub(2, 1)]
+  const old = (s) => bot(`<!-- ticket-review:v1 -->\n<!-- ticket-review-verdict:no-go -->\n<!-- ticket-review-subject:${s} -->`)
+  const cap = decide(subs, verdictFile(ticketSection(1), ticketSection(2, 'no-go', '4')))
+  const capNotes = notes(reviewActions({ epic: 9, labels: ROLLING, decision: cap, comments: [old('2'), old('2')], tickets: subs, subIssues: subs, steps: null }))
+  assert.ok(capNotes.some((t) => /#2 is held \(third review round\).*<!-- epic-held-by:2 -->$/.test(t)), JSON.stringify(capNotes))
+  // needs-owner on one ticket
+  const t = sub(3394, 0, { body: 'Rule: x. Test: y.' })
+  const ask = decide([t], verdictFile(ticketSection(3394, 'plan-wrong')), { subject: '3394', comments: [] })
+  const askNotes = notes(reviewActions({ epic: 3391, subject: '3394', labels: ['epic'], decision: ask, comments: [], tickets: [t], subIssues: [t], steps: null }))
+  assert.ok(askNotes.some((x) => /needs your answer.*<!-- epic-held-by:3394 -->$/.test(x)), JSON.stringify(askNotes))
+  // step-list no-go
+  const steps = normalizeSteps([STEP(0, { ticket: 11 }), STEP(1)])
+  const s11 = [sub(11, 0)]
+  const planNo = decide(s11, verdictFile(planSection('no-go', 'P2'), ticketSection(11)), { subject: 'plan' })
+  const planNotes = notes(reviewActions({ epic: 9, subject: 'plan', labels: ROLLING, decision: planNo, comments: [], tickets: s11, subIssues: s11, steps }))
+  assert.ok(planNotes.some((x) => /not approved.*<!-- epic-held-by:plan -->$/.test(x)), JSON.stringify(planNotes))
+  // plan-wrong
+  const sw = [sub(11, 0, { labels: ['type:feat', 'work-this'] }), sub(12, 1)]
+  const wrong = decide([sw[1]], verdictFile(ticketSection(12, 'plan-wrong')), { subject: '12' })
+  const wrongNotes = notes(reviewActions({ epic: 9, subject: '12', labels: [...ROLLING, 'steps:approved'], decision: wrong, comments: [bot(renderSteps(steps))], tickets: [sw[1]], subIssues: sw, steps }))
+  assert.ok(wrongNotes.some((x) => /step list is wrong.*<!-- epic-held-by:plan -->$/.test(x)), JSON.stringify(wrongNotes))
+  // whole-epic hold
+  const legacy = bot('<!-- ticket-review:v1 -->\n<!-- ticket-review-verdict:no-go -->')
+  const nogo = decide(subs, verdictFile(ticketSection(1), ticketSection(2, 'no-go', '3')))
+  const allNotes = notes(reviewActions({ epic: 9, labels: ['epic'], decision: nogo, comments: [legacy, legacy], tickets: subs }))
+  assert.deepEqual(allNotes, ['The whole epic is held for your answer. <!-- epic-held-by:all -->'])
 })
