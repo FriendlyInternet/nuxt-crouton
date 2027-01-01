@@ -57,8 +57,8 @@ const INITIATIVES = [
   'initiative:pipeline-hands-off',
   'initiative:cheaper-models',
   'initiative:velo-launch',
-  'initiative:music-tagging',
   'initiative:kassa-production-ready',
+  'initiative:the-loop',
   'initiative:maintenance',
 ]
 
@@ -71,10 +71,10 @@ test('every listed initiative label exists with a description (#5803)', () => {
   }
 })
 
-// covers: T2
+// covers: T2, T3
 test('every initiative:* name is lower case letters, digits and dashes (#5803)', () => {
   const found = labels.filter(l => l.name.startsWith('initiative:'))
-  assert.ok(found.length >= INITIATIVES.length, `only ${found.length} initiative:* labels found`)
+  assert.deepEqual(found.map(l => l.name).sort(), [...INITIATIVES].sort(), 'the initiative:* labels in labels.yml and INITIATIVES must be the same set')
   const bad = found.map(l => l.name).filter(n => !/^initiative:[a-z0-9-]+$/.test(n))
   assert.deepEqual(bad, [])
 })
