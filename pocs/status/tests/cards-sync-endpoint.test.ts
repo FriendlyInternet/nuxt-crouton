@@ -79,13 +79,28 @@ describe('POST /api/cards/sync', () => {
     // waitUntil; the throttle stamp is already set, so a lost sync stores nothing for 60 s.
     const { response } = await start()
     response.catch(() => {}) // nobody reads the response: the page was reloaded
-    await vi.waitFor(() => expect(waited).toHaveLength(1))
+    // the sync itself, then the Changes list write it hands over at the end (#6124)
+    await vi.waitFor(() => expect(waited.length).toBeGreaterThanOrEqual(1))
+    await Promise.all(waited)
     await Promise.all(waited)
     expect(createInboxCard).toHaveBeenCalledTimes(2)
     // The reloaded page's sync is throttled, and the cards are already stored for it to list.
     fetchSpy.mockClear()
     expect((await run()).body).toMatchObject({ throttled: true })
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  // covers: T4
+  it('#6124: answers while the Changes list write is still held, and hands that write to waitUntil', async () => {
+    let release!: () => void
+    gh.holdClosedPulls = new Promise<void>((r) => { release = r })
+    const out = await run()
+    expect(out.body).toMatchObject({ created: 2 })
+    expect(waited).toHaveLength(2) // the sync, then the Changes list write
+    expect(await kv.getItem('status-changelog:team1')).toBeNull()
+    release()
+    await Promise.all(waited)
+    expect(await kv.getItem('status-changelog:team1')).toBeTruthy()
   })
 
   // covers: T1
@@ -127,7 +142,8 @@ describe('POST /api/cards/sync', () => {
     const out = await run()
     expect(out.body.stuck).toEqual({ quiet: 0, draft: 100 })
     expect(out.body.created).toBe(102)
-    const pages = fetchSpy.mock.calls.map(c => new URL(String(c[0]))).filter(u => u.pathname.endsWith('/pulls')).map(u => u.searchParams.get('page'))
+    const pages = fetchSpy.mock.calls.map(c => new URL(String(c[0])))
+      .filter(u => u.pathname.endsWith('/pulls') && u.searchParams.get('state') === 'open').map(u => u.searchParams.get('page'))
     expect(pages).toEqual(['1', '2'])
   })
 

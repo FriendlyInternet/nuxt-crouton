@@ -471,3 +471,50 @@ describe('runCardsSync records when GitHub was read (#5736)', () => {
     expect(await failing.getItem(KEY)).toBeNull()
   })
 })
+
+// T3 (#6124): at the end every run with a store also stores the Changes list copy (KV
+// `status-changelog:<team>`); it never changes the sync's answer or its read-time record.
+describe('runCardsSync stores the Changes list copy (#6124)', () => {
+  const CHANGELOG = 'status-changelog:team1'
+  const FINISHED = 'cards-sync:finished:team1'
+  let kv: Storage
+  beforeEach(() => { kv = createStorage({ driver: memory() }) })
+
+  // covers: T3
+  it('a run with a store leaves a snapshot under the changelog key', async () => {
+    gh.closedPulls = [{ number: 5, title: 'feat: x', html_url: 'u', merged_at: new Date().toISOString(), labels: [], body: '' }]
+    await (await runCardsSync())({ token: 't', teamId: 'team1', userId: 'u1', store: kv })
+    const snap = await kv.getItem<any>(CHANGELOG)
+    expect(snap.readAt.ok).toBe(true)
+    expect(snap.rows.map((r: any) => r.number)).toEqual([5])
+  })
+
+  // covers: T3
+  it('failing changelog reads leave the answer and the read-time record as without them', async () => {
+    const strip = (r: any) => ({ ...r, at: 'x', lastOkAt: 'x' })
+    const good = await (await runCardsSync())({ token: 't', teamId: 'team1', userId: 'u1', store: kv })
+    const goodRecord = strip(await kv.getItem(FINISHED))
+    resetGh()
+    created = []
+    const kv2 = createStorage({ driver: memory() })
+    gh.failClosedPulls = true
+    const failed = await (await runCardsSync())({ token: 't', teamId: 'team1', userId: 'u1', store: kv2 })
+    expect(failed).toEqual(good)
+    expect(strip(await kv2.getItem(FINISHED))).toEqual(goodRecord)
+    expect((await kv2.getItem<any>(CHANGELOG)).readAt.ok).toBe(false)
+  })
+
+  // covers: T3
+  it('with waitUntil it hands over the changelog write and resolves without awaiting it', async () => {
+    let release!: () => void
+    gh.holdClosedPulls = new Promise<void>((r) => { release = r })
+    const handed: Promise<unknown>[] = []
+    const out = await (await runCardsSync())({ token: 't', teamId: 'team1', userId: 'u1', store: kv, waitUntil: p => handed.push(p) })
+    expect(out.created).toBe(2)
+    expect(handed).toHaveLength(1)
+    expect(await kv.getItem(CHANGELOG)).toBeNull() // the write is still held
+    release()
+    await Promise.all(handed)
+    expect(await kv.getItem(CHANGELOG)).toBeTruthy()
+  })
+})

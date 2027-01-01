@@ -1,8 +1,41 @@
 import { describe, it, expect } from 'vitest'
-import { stripTitle, deriveArea, deriveKind, buildChangelog, issueNumber, issueSearchPath, issueLabelMap } from '../server/utils/changelog-core'
+import { stripTitle, deriveArea, deriveKind, buildChangelog, issueNumber, issueSearchPath, issueLabelMap, nextSnapshot, changelogKey } from '../server/utils/changelog-core'
 import { dayHeader, groupByDay } from '../app/utils/dashboard'
 
 const L = (...n: string[]) => n.map(name => ({ name }))
+
+// T1 (#6124): the stored Changes list copy — its KV key and how one read turns into the next copy.
+describe('nextSnapshot / changelogKey (#6124)', () => {
+  const row = (n: number) => ({ date: '2026-12-20', mergedAt: '2026-12-20T10:00:00Z', number: n, title: 't', area: 'a', kind: 'change' as const, url: 'u' })
+  const T0 = '2026-12-20T10:00:00.000Z'
+  const T1 = '2026-12-20T10:30:00.000Z'
+  const good = { rows: [row(1)], readAt: { at: T0, ok: true, problems: null, lastOkAt: T0 } }
+
+  // covers: T1
+  it('changelogKey is status-changelog:<team>', () => {
+    expect(changelogKey('t1')).toBe('status-changelog:t1')
+  })
+  // covers: T1
+  it('(a) no earlier copy + a good read → its rows, ok, lastOkAt = at', () => {
+    expect(nextSnapshot(null, { rows: [row(2)], error: null }, T1))
+      .toEqual({ rows: [row(2)], readAt: { at: T1, ok: true, problems: null, lastOkAt: T1 } })
+  })
+  // covers: T1
+  it('(b) a good copy + a good read → rows replaced, lastOkAt = the new at', () => {
+    expect(nextSnapshot(good, { rows: [row(3)], error: null }, T1))
+      .toEqual({ rows: [row(3)], readAt: { at: T1, ok: true, problems: null, lastOkAt: T1 } })
+  })
+  // covers: T1
+  it('(c) a good copy + a failed read → rows kept, ok false, the error as problems, lastOkAt kept', () => {
+    expect(nextSnapshot(good, { rows: null, error: 'GitHub 502' }, T1))
+      .toEqual({ rows: [row(1)], readAt: { at: T1, ok: false, problems: 'GitHub 502', lastOkAt: T0 } })
+  })
+  // covers: T1
+  it('(d) no earlier copy + a failed read → no rows, lastOkAt null', () => {
+    expect(nextSnapshot(null, { rows: null, error: 'GitHub 502' }, T1))
+      .toEqual({ rows: [], readAt: { at: T1, ok: false, problems: 'GitHub 502', lastOkAt: null } })
+  })
+})
 
 describe('stripTitle', () => {
   it('removes conventional-commit prefixes', () => {
