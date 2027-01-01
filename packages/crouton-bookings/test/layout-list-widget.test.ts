@@ -8,16 +8,18 @@
  * the server's UTC clock never decides which day is today (hydration-safe).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import { createSSRApp, defineComponent, h, ref } from 'vue'
+import { computed, createSSRApp, defineComponent, h, ref } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { mount } from '@vue/test-utils'
 import ListWidget from '../app/components/Layout/ListWidget.vue'
+import DateBadge from '../app/components/DateBadge.vue'
 
 const SkeletonStub = defineComponent({
   name: 'USkeleton',
   setup: () => () => h('div', { 'data-stub': 'skeleton' }),
 })
-const stubs = { USkeleton: SkeletonStub }
+// The real date badge (not a stub), so a row shows what the user sees.
+const stubs = { USkeleton: SkeletonStub, CroutonBookingsDateBadge: DateBadge }
 
 beforeAll(() => {
   // `useT` is a Nuxt auto-import; the stub echoes the key and the count.
@@ -25,6 +27,9 @@ beforeAll(() => {
     t: (k: string, o?: { count?: number }) => (o?.count !== undefined ? `${k}:${o.count}` : k),
     locale: ref('en'),
   })
+  // DateBadge uses the Nuxt auto-imports `computed` and `useI18n`.
+  ;(globalThis as any).computed = computed
+  ;(globalThis as any).useI18n = () => ({ locale: ref('en') })
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2027, 0, 15, 12))
 })
@@ -70,6 +75,12 @@ describe('the Bookings list widget (#6112)', () => {
     expect(rows).toHaveLength(3)
     expect(rows[0]!.text()).toContain('Court 0')
     expect(rows[0]!.text()).toContain('Person 0')
+    // each row shows the booking's day (weekday, day, month) via the shared date badge
+    expect(rows[0]!.text()).toContain('Fri')
+    expect(rows[0]!.text()).toContain('15')
+    expect(rows[0]!.text()).toContain('Jan')
+    expect(rows[1]!.text()).toContain('16')
+    expect(rows[2]!.text()).toContain('18')
     expect(rows[2]!.text()).toContain('Court 3')
     expect(w.find('[data-part="count"]').text()).toBe('bookings.list.upcomingCount:5')
     // opens nothing: no links, no buttons

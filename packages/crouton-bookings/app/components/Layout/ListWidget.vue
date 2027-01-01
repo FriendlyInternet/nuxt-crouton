@@ -47,14 +47,6 @@ function bookerName(booking: Booking): string {
   if (owner) return owner
   return booking.createdByUser?.name?.trim() || ''
 }
-
-function dayParts(value: Booking['date']) {
-  const date = new Date(value)
-  return {
-    day: date.getDate(),
-    month: date.toLocaleDateString(locale?.value, { month: 'short' }),
-  }
-}
 </script>
 
 <template>
@@ -81,10 +73,7 @@ function dayParts(value: Booking['date']) {
           class="flex min-w-0 items-center gap-3 py-2"
           data-part="row"
         >
-          <div class="flex w-10 shrink-0 flex-col items-center rounded-md bg-primary/10 py-1 text-primary">
-            <span class="text-base font-bold leading-tight">{{ dayParts(booking.date).day }}</span>
-            <span class="text-[10px] font-medium uppercase">{{ dayParts(booking.date).month }}</span>
-          </div>
+          <CroutonBookingsDateBadge :date="booking.date" size="sm" />
           <div class="flex min-w-0 flex-col">
             <span class="truncate text-sm font-medium text-highlighted">{{ locationTitle(booking.locationData) }}</span>
             <span v-if="bookerName(booking)" class="truncate text-xs text-muted">{{ bookerName(booking) }}</span>
