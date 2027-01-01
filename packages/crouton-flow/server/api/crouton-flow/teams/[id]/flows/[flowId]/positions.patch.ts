@@ -1,3 +1,4 @@
+import { createError, defineEventHandler, getRouterParam, readBody } from 'nuxt/server'
 import { eq, and } from 'drizzle-orm'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { flowConfigs } from '../../../../../../database/schema'
@@ -5,7 +6,7 @@ import { flowConfigs } from '../../../../../../database/schema'
 export default defineEventHandler(async (event) => {
   const { team } = await resolveTeamAndCheckMembership(event)
   const db = useDB()
-  const flowId = getRouterParam(event, 'flowId')!
+  const flowId = getRouterParam(event, 'flowId', { decode: true })!
 
   const [existing] = await db
     .select()

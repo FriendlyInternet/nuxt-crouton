@@ -182,7 +182,7 @@ Query events with filters and export as JSON/CSV.
 ## Dependencies
 
 - **Extends**: `@fyit/crouton-core` (required)
-- **Peer deps**: `nuxt ^4.0.0`, `@nuxt/ui ^4.0.0`
+- **Peer deps**: `nuxt ^4.7.0`, `@nuxt/ui ^4.0.0`
 
 ## Storage Estimate
 

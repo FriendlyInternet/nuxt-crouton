@@ -39,7 +39,7 @@ listener that throws → 409 'Could not check whether this product is still in u
 nothing is deleted in either case.
 POST / PATCH / DELETE record one Activité entry each after a successful save (`crouton:activity`, `collection: 'catalogProducts'`,
 before = plain table row read after the before-delete check, awaited; a hook failure is logged, never fails the save; nothing on a
-refusal; bare global `useNitroApp()`, no nitropack import, #4785). Tests: `test/product-activity.test.ts`.
+refusal; `useServerHooks().callHook` imported from `nuxt/server`, #4785, #6123). Tests: `test/product-activity.test.ts`.
 No public query registry and no plugin: products are not offered to public pages.
 
 ## How a consuming package uses it

@@ -12,6 +12,7 @@
  *   "targetLanguage": "nl"
  * }
  */
+import { createError, defineEventHandler, readBody, useServerHooks } from 'nuxt/server'
 import { z } from 'zod'
 import { generateText } from 'ai'
 
@@ -249,7 +250,8 @@ ${targetLang} translations:`
     // Apply translations to content
     const translatedContent = applyTranslations(body.content, translations)
 
-    useNitroApp().hooks.callHook('crouton:operation', {
+    // Not awaited; `callHook` may return nothing, hence the Promise.resolve (#6123).
+    Promise.resolve(useServerHooks().callHook('crouton:operation', {
       type: 'ai:translate',
       source: 'crouton-ai',
       metadata: {
@@ -259,7 +261,7 @@ ${targetLang} translations:`
         model,
         duration,
       },
-    }).catch(() => {})
+    })).catch(() => {})
 
     return {
       content: translatedContent,

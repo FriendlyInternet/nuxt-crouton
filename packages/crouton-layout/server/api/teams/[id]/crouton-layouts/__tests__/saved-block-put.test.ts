@@ -46,11 +46,13 @@ vi.mock('@fyit/crouton-auth/server/utils/team-auth', () => ({
 let db: ReturnType<typeof drizzle>
 let body: unknown
 
-vi.stubGlobal('defineEventHandler', (fn: unknown) => fn)
-vi.stubGlobal('readBody', async () => body)
+// The real `nuxt/server` module (#6123); only the body and the route param are steered.
+vi.mock('nuxt/server', async orig => ({
+  ...(await orig<typeof import('nuxt/server')>()),
+  readBody: async () => body,
+  getRouterParam: (e: Ev) => e.layoutId
+}))
 vi.stubGlobal('useDB', () => db)
-vi.stubGlobal('getRouterParam', (e: Ev) => e.layoutId)
-vi.stubGlobal('createError', mocks.createErr)
 
 type Handler = (event: Ev) => Promise<any>
 const handler = async () => (await import('../[layoutId].put')).default as unknown as Handler

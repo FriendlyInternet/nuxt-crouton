@@ -23,7 +23,12 @@
 import { createOpenAI } from '@ai-sdk/openai'
 import { createAnthropic } from '@ai-sdk/anthropic'
 import type { H3Event } from 'h3'
-import { useRuntimeConfig } from '#imports'
+import type { RequestEvent } from 'nuxt/server'
+// Nitro's own useRuntimeConfig, not nuxt/server's (#6123): on Cloudflare the Worker's own
+// settings are only sure to be there when the request event is passed, and the default
+// model (`aiDefaultModel`) has no process.env fallback below. nuxt/server's version takes
+// no event.
+import { useRuntimeConfig } from 'nitropack/runtime'
 
 export interface AIProviderFactory {
   /**
@@ -76,11 +81,13 @@ export interface AIProviderFactory {
  * const claudeModel = ai.model('claude-sonnet-4-20250514')
  * ```
  */
-export function createAIProvider(event?: H3Event): AIProviderFactory {
+export function createAIProvider(event?: H3Event | RequestEvent): AIProviderFactory {
   // On CF Workers, useRuntimeConfig() without event returns the module-init
   // snapshot where CF secrets aren't yet available. Fall back to process.env
   // for API keys since Nitro copies worker bindings to process.env per-request.
-  const config = useRuntimeConfig(event)
+  // Nitro's useRuntimeConfig only types h3's H3Event; on Nuxt 4 every server event is an
+  // H3Event at run time (the same narrowing as crouton-auth's asH3Event, #6123).
+  const config = useRuntimeConfig(event as H3Event | undefined)
   const anthropicKey = (config.anthropicApiKey as string)
     || process.env.NUXT_ANTHROPIC_API_KEY
     || process.env.NITRO_ANTHROPIC_API_KEY

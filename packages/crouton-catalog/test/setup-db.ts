@@ -1,6 +1,8 @@
 // Shared harness for the product route/query tests: an in-memory SQLite with the
-// `user` and `catalog_products` tables, and the Nitro globals the handlers use.
+// `user` and `catalog_products` tables, and the request the handlers read.
 // Set up the way packages/crouton-bookings/test/booking-authz.test.ts does.
+// The handlers import their helpers from `nuxt/server` (#6123); a test file mocks that
+// module with `vi.mock('nuxt/server', async orig => (await import('./setup-db')).nuxtServerModule(orig))`.
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 
@@ -20,18 +22,30 @@ export interface RequestState {
   query: Record<string, string>
 }
 
-/** Listeners the `useNitroApp().hooks.callHook` stand-in runs, in order. Tests fill and clear it. */
+/** Listeners the `useServerHooks().callHook` stand-in runs, in order. Tests fill and clear it. */
 export const listeners: Array<(p: any) => any> = []
 
+const current: { req: RequestState } = { req: { params: {}, body: undefined, query: {} } }
+
+/**
+ * The real `nuxt/server` with only what the tests steer replaced: the request (params,
+ * query, body) comes from the `req` given to installGlobals, and the hooks run `listeners`.
+ */
+export async function nuxtServerModule(orig: () => Promise<typeof import('nuxt/server')>) {
+  return {
+    ...(await orig()),
+    useServerHooks: () => ({ callHook: async (_name: string, p: any) => { for (const fn of listeners) await fn(p) } }),
+    getRouterParam: (_e: any, k: string) => current.req.params[k],
+    getRouterParams: () => current.req.params,
+    getQuery: () => current.req.query,
+    readBody: async () => current.req.body,
+    readValidatedBody: async (_e: any, parse: any) => parse(current.req.body)
+  }
+}
+
+/** `useDB` is still a global (the package's own helper, auto-imported); the request feeds nuxtServerModule. */
 export function installGlobals(db: any, req: RequestState) {
   const g = globalThis as any
-  g.useNitroApp = () => ({ hooks: { callHook: async (_name: string, p: any) => { for (const fn of listeners) await fn(p) } } })
   g.useDB = () => db
-  g.defineEventHandler = (fn: any) => fn
-  g.createError = (e: any) => Object.assign(new Error(e.statusText), e)
-  g.getRouterParam = (_e: any, k: string) => req.params[k]
-  g.getRouterParams = () => req.params
-  g.getQuery = () => req.query
-  g.readBody = async () => req.body
-  g.readValidatedBody = async (_e: any, parse: any) => parse(req.body)
+  current.req = req
 }

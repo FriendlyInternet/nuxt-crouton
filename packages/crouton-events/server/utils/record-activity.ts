@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { useRuntimeConfig } from 'nuxt/server'
 import { getServerSession } from '@fyit/crouton-auth/server/utils/useServerAuth'
 import { croutonEvents } from '../database/schema'
 import { buildActivityChanges, type ActivityOperation } from './activity-changes'

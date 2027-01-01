@@ -1,4 +1,5 @@
 // Any member of the team may read its products.
+import { defineEventHandler, getQuery } from 'nuxt/server'
 import { getAllCatalogProducts, getCatalogProductsByIds } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 

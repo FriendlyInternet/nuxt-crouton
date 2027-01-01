@@ -1,6 +1,7 @@
 // Team-scoped queries for catalog products. Every read and write carries a
 // `teamId` condition, so no request can see or touch another team's product.
 import { eq, and, desc, inArray } from 'drizzle-orm'
+import { createError } from 'nuxt/server'
 import { alias } from 'drizzle-orm/sqlite-core'
 import * as tables from './schema'
 import type { CatalogProduct, NewCatalogProduct } from '../../types'

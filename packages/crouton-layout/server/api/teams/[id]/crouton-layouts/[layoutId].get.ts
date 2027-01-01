@@ -1,3 +1,4 @@
+import { defineEventHandler, getRouterParam } from 'nuxt/server'
 import { eq, and } from 'drizzle-orm'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { layoutConfigs } from '../../../../database/schema/layoutConfigs'
@@ -9,7 +10,7 @@ import { layoutConfigs } from '../../../../database/schema/layoutConfigs'
 export default defineEventHandler(async (event) => {
   const { team } = await resolveTeamAndCheckMembership(event)
   const db = useDB()
-  const layoutId = getRouterParam(event, 'layoutId')!
+  const layoutId = getRouterParam(event, 'layoutId', { decode: true })!
 
   const [row] = await db
     .select()

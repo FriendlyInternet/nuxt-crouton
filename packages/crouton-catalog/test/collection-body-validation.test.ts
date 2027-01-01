@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const hoisted = vi.hoisted(() => ({
   member: { team: { id: 't1' }, user: { id: 'u1' }, membership: { role: 'admin' } },
-  create: vi.fn(async (d: any) => d)
+  create: vi.fn(async (d: any) => d),
+  body: undefined as unknown
 }))
 
 vi.mock('@fyit/crouton-auth/server/utils/team', () => ({
@@ -11,12 +12,14 @@ vi.mock('@fyit/crouton-auth/server/utils/team', () => ({
 }))
 vi.mock('../collections/products/server/database/queries', () => ({ createCatalogProduct: hoisted.create, updateCatalogProduct: vi.fn(), getCatalogProductsByIds: vi.fn() }))
 
-let body: unknown
+// The real `nuxt/server` module (#6123); only the body is steered.
+vi.mock('nuxt/server', async orig => ({
+  ...(await orig<typeof import('nuxt/server')>()),
+  readValidatedBody: async (_e: any, parse: (b: unknown) => unknown) => parse(hoisted.body)
+}))
 
 beforeEach(() => {
   hoisted.create.mockClear()
-  vi.stubGlobal('defineEventHandler', (fn: any) => fn)
-  vi.stubGlobal('readValidatedBody', async (_e: any, parse: (b: unknown) => unknown) => parse(body))
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -24,13 +27,13 @@ const run = async () => (await import('../collections/products/server/api/teams/
 
 describe('catalog products body validation (#3377)', () => {
   it('rejects a body without a title before the query runs', async () => {
-    body = { description: 'no title', active: true }
+    hoisted.body = { description: 'no title', active: true }
     await expect(run()).rejects.toThrow()
     expect(hoisted.create).not.toHaveBeenCalled()
   })
 
   it('overwrites a client-supplied teamId with the route team', async () => {
-    body = { title: 'A', teamId: 'other' }
+    hoisted.body = { title: 'A', teamId: 'other' }
     await run()
     const arg = hoisted.create.mock.calls[0]![0]
     expect(arg.teamId).toBe('t1')

@@ -14,9 +14,15 @@ vi.mock('@fyit/crouton-auth/server/utils/team-auth', async () => {
   return teamAuthModule()
 })
 
+// The real `nuxt/server` module (#6123); the routes import getQuery from it, so the
+// query and the runtime config are steered there.
+vi.mock('nuxt/server', async orig => ({
+  ...(await orig<typeof import('nuxt/server')>()),
+  useRuntimeConfig: () => ({ public: { croutonEvents: { snapshotUserName: true } } }),
+  getQuery: () => ({})
+}))
+
 installTeamFixture()
-vi.stubGlobal('useRuntimeConfig', () => ({ public: { croutonEvents: { snapshotUserName: true } } }))
-vi.stubGlobal('getQuery', () => ({}))
 
 describe('events read routes are admin-only', () => {
   const routes = [

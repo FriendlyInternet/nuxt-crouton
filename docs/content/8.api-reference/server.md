@@ -223,7 +223,7 @@ _Source: `packages/crouton-core/server/utils/tiptap-renderer.ts`_
 Require authentication
 
 ```ts
-requireAuth(event: H3Event): Promise<User>
+requireAuth(event: ServerEvent): Promise<User>
 ```
 
 _Source: `packages/crouton-auth/server/utils/auth.ts`_

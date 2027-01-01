@@ -14,7 +14,9 @@ const h = vi.hoisted(() => ({
   callHook: vi.fn(async (..._a: any[]) => {}),
   create: vi.fn(async (d: any) => ({ id: 'a-new', ...d })),
   update: vi.fn(async (id: string, _t: string, _u: string, d: any) => ({ id, ...d })),
-  remove: vi.fn(async () => ({ success: true }))
+  remove: vi.fn(async () => ({ success: true })),
+  body: undefined as unknown,
+  params: {} as Record<string, string>
 }))
 
 vi.mock('@fyit/crouton-auth/server/utils/team', () => ({ resolveTeamAndCheckMembership: async () => h.member }))
@@ -31,13 +33,16 @@ vi.mock('drizzle-orm', () => ({
   and: (...a: any[]) => ({ op: 'and', a })
 }))
 vi.mock('../collections/assets/server/database/schema', () => ({ croutonAssets: { id: 'id', teamId: 'teamId' } }))
-vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: h.callHook } }) }))
+// The real `nuxt/server` module (#6123); only the body, the route params and the server hooks are steered.
+vi.mock('nuxt/server', async orig => ({
+  ...(await orig<typeof import('nuxt/server')>()),
+  readValidatedBody: async (_e: any, parse: (b: unknown) => unknown) => parse(h.body),
+  getRouterParams: () => h.params,
+  useServerHooks: () => ({ callHook: h.callHook })
+}))
 
 /** The plain row: only the table's own columns. */
 const ROW = { id: 'a1', teamId: 't1', userId: 'u1', filename: 'old.png', pathname: 'old.png', owner: 'u1' }
-
-let body: unknown
-let params: Record<string, string>
 
 beforeEach(() => {
   h.callHook.mockReset()
@@ -45,12 +50,8 @@ beforeEach(() => {
   h.create.mockClear()
   h.update.mockClear()
   h.remove.mockClear()
-  body = undefined
-  params = {}
-  vi.stubGlobal('defineEventHandler', (fn: any) => fn)
-  vi.stubGlobal('readValidatedBody', async (_e: any, parse: (b: unknown) => unknown) => parse(body))
-  vi.stubGlobal('getRouterParams', () => params)
-  vi.stubGlobal('createError', (e: any) => Object.assign(new Error(e?.statusText || 'error'), e))
+  h.body = undefined
+  h.params = {}
   vi.stubGlobal('useDB', () => ({
     select: () => ({ from: () => ({ where: async () => [{ ...ROW }] }) })
   }))
@@ -59,16 +60,16 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const EVENT = {}
 const create = async () => {
-  body = { filename: 'a.png', pathname: 'a.png', size: 10 }
+  h.body = { filename: 'a.png', pathname: 'a.png', size: 10 }
   return (await import('../collections/assets/server/api/teams/[id]/crouton-assets/index.post')).default(EVENT as any)
 }
 const update = async () => {
-  params = { assetId: 'a1' }
-  body = { alt: 'A kayak' }
+  h.params = { assetId: 'a1' }
+  h.body = { alt: 'A kayak' }
   return (await import('../collections/assets/server/api/teams/[id]/crouton-assets/[assetId].patch')).default(EVENT as any)
 }
 const remove = async () => {
-  params = { assetId: 'a1' }
+  h.params = { assetId: 'a1' }
   return (await import('../collections/assets/server/api/teams/[id]/crouton-assets/[assetId].delete')).default(EVENT as any)
 }
 
