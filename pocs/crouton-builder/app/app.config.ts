@@ -95,13 +95,14 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     sizing: { width: 'fill', height: 'fill' },
     defaultConfig: { collection: 'builderBookings', heading: 'Bookings' },
     // @fyit/crouton-bookings registers its own `bookings-list` (#2559) and app config
-    // merges with defu, which CONCATENATES arrays. The package's list has no options
-    // since #3651 (it is fed by the `bookings` layout store), so a plain array is safe.
-    // It used the function form (replace the lower layer's array) while the package
-    // had a `scope` field; that form only runs when the lower layer has the key, so
-    // with none it would stay a function. If the package registers list options
-    // again, bookings-blocks.test.ts ("no package scope leaking in") fails.
-    configSchema: BUILDER_BOOKINGS_LIST_FIELDS,
+    // merges with defu, which CONCATENATES arrays. Since #6112 the package's list has a
+    // `variant` setting (full | widget) and `variants`, so both use the function form:
+    // it replaces the lower layer's array, and it runs because the package has the key
+    // (with no key it would stay a function). The demo list renders a collection, not
+    // bookings, so it must not get the package's `variant` field. If that leaks in,
+    // bookings-blocks.test.ts ("no package scope leaking in") fails.
+    configSchema: (() => BUILDER_BOOKINGS_LIST_FIELDS) as unknown as CroutonLayoutBlockRegistry[string]['configSchema'],
+    variants: (() => []) as unknown as string[],
   },
   // ── @fyit/crouton-bookings blocks (#2559) ──
   // The package's calendar / filters / locations come straight from its app.config

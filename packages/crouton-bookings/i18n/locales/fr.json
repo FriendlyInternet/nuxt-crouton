@@ -93,7 +93,9 @@
       "failedToLoad": "Échec du chargement des réservations",
       "tryAgain": "Réessayer",
       "noMatching": "Aucune réservation correspondante",
-      "adjustFilters": "Essayez d'ajuster vos filtres"
+      "adjustFilters": "Essayez d'ajuster vos filtres",
+      "upcomingCount": "{count} à venir",
+      "noUpcoming": "Aucune réservation à venir"
     },
     "email": {
       "resendConfirmation": "Renvoyer la Confirmation",

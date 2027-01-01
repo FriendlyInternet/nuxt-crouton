@@ -108,6 +108,8 @@ describe('bookings blocks in the Builder block row (#2559)', () => {
     expect(demo.name).toBe('Gigs · List')
     expect(demo.defaultConfig).toEqual({ collection: 'builderBookings', heading: 'Bookings' })
     expect((demo.configSchema ?? []).map(f => f.name)).toEqual(['collection', 'heading'])
+    // #6112: nor the package list's `full | widget` forms
+    expect(demo.variants ?? []).toEqual([])
     expect(paletteBlocksOf(Object.values(registry)).some(b => b.id === 'bookings-list')).toBe(true)
   })
 })

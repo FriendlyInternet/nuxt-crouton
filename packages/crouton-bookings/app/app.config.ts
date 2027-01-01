@@ -88,7 +88,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
   'bookings-list': {
     id: 'bookings-list',
     name: 'Bookings list',
-    description: 'Live list of bookings (fed by the bookings store)',
+    description: 'Live list of bookings; widget: the next three and a count',
     icon: 'i-lucide-list',
     component: 'CroutonBookingsLayoutList',
     kind: 'atomic',
@@ -100,6 +100,21 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     defaultSize: 40,
     // No `source` on purpose (#5264); the page tools join it to the tree's bookings group (#6011).
     joinsStore: 'bookings',
+    // #6112: two forms. `full` = today's list; `widget` = the next three and a count.
+    // No `defaultConfig`: the field's `default` covers it.
+    variants: ['full', 'widget'],
+    configSchema: [
+      {
+        name: 'variant',
+        type: 'select',
+        label: 'Form',
+        default: 'full',
+        options: [
+          { label: 'Full view', value: 'full' },
+          { label: 'Widget', value: 'widget' },
+        ],
+      },
+    ],
   },
   // Atomic: the location picker (drives the shared location filter).
   'bookings-locations': {
