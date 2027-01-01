@@ -1,4 +1,4 @@
-import { pagesPages } from '~~/server/db/schema'
+import { pagesPages } from '@fyit/crouton-pages/collections/pages/server/database/schema'
 import { eq, and } from 'drizzle-orm'
 
 export default defineEventHandler(async (event) => {
