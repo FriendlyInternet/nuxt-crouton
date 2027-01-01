@@ -147,10 +147,11 @@ test('seedBookings: a refused call throws naming the call and status', async () 
 })
 
 // covers: T2
-test('widths and names per task: 768 only for layout-reception; names match the result-page pattern', () => {
+test('widths and names per task: 768 for layout-reception and layout-keep-open; names match the result-page pattern', () => {
   assert.deepEqual(widthsFor('layout-staff'), [390, 1280])
   assert.deepEqual(widthsFor('layout-visitor'), [390, 1280])
   assert.deepEqual(widthsFor('layout-reception'), [390, 768, 1280])
+  assert.deepEqual(widthsFor('layout-keep-open'), [390, 768, 1280])
   assert.equal(shotName('layout-staff', 1, 390), 'layout-staff-1-390.png')
   assert.match(shotName('layout-reception', 3, 768), SHOT_NAME)
 })
@@ -169,11 +170,11 @@ test('targetPage and currentSlug: the LAYOUT_TASKS page, never about; translatio
 })
 
 // covers: T5 (#6075)
-test('targetPage: a keep-the-layout task finds bookings-overview (PICTURE_TASKS), photographed at 390 and 1280', () => {
+test('targetPage: a keep-the-layout task finds bookings-overview (PICTURE_TASKS); keep-add and keep-text photographed at 390 and 1280', () => {
   for (const task of ['layout-keep-add', 'layout-keep-text', 'layout-keep-open']) {
     assert.equal(targetPage({ task, site: SITE }).id, 'p-staff', task)
-    assert.deepEqual(widthsFor(task), [390, 1280])
   }
+  for (const task of ['layout-keep-add', 'layout-keep-text']) assert.deepEqual(widthsFor(task), [390, 1280], task)
 })
 
 // covers: T3

@@ -176,7 +176,7 @@ test('T1.7 the --dry-run CLI prints letters only, and refuses with one plain lin
   const out = join(tmp, 'pub', 'pictures')
   const r = cli(['accept', '--runs', '101,202', '--run-index', '1', '--in', inDir, '--out', out, '--dry-run'])
   assert.equal(r.code, 0, r.err)
-  assert.match(r.err, /accepted 26 picture\(s\), ignored \d+ file\(s\)/)
+  assert.match(r.err, /accepted 28 picture\(s\), ignored \d+ file\(s\)/)
   assert.match(r.out, /<th>A<\/th><th>B<\/th>/)
   assert.match(r.out, /0{40}\/layout-staff-390-[AB]\.png/)
   assert.match(r.out, /\| letter \| candidate \| model \| run id \|/)
