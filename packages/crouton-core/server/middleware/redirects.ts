@@ -15,6 +15,7 @@
  * - A `/<slug>/…` request keeps the prefix on same-site targets.
  * - Only same-site targets are followed.
  */
+import { defineEventHandler, sendRedirect, useRuntimeConfig } from 'nuxt/server'
 import { findRedirect, getRedirectMap } from '../utils/redirectCache'
 import { isSafeRedirectPath } from '../utils/redirectValidation'
 
@@ -55,7 +56,7 @@ async function resolveTeam(event: any, pathWithoutQuery: string): Promise<{ team
   }
   if (!teamId) {
     // Single-team app: no team segment in the URL, use the default team
-    const defaultSlug = (useRuntimeConfig(event).public as any)?.crouton?.auth?.teams?.defaultTeamSlug as string | undefined
+    const defaultSlug = (useRuntimeConfig().public as any)?.crouton?.auth?.teams?.defaultTeamSlug as string | undefined
     if (defaultSlug) {
       teamId = await getTeamIdForSlug(defaultSlug, event)
       matchPath = pathWithoutQuery
@@ -76,7 +77,9 @@ function applyRedirect(event: any, path: string, redirect: { toPath: string, sta
 }
 
 export default defineEventHandler(async (event) => {
-  const path = getRequestPath(event)
+  // `event.req.url` is the address as sent; `event.url` is re-encoded and would miss saved redirects
+  const url = new URL(event.req.url)
+  const path = (url.pathname + url.search).replace(/[/\\]{2,}/g, '/')
   if (isSkippedPath(path)) return
 
   // Nothing configured => skip the team lookup entirely

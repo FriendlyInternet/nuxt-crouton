@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { fakeRedirectEvent } from './helpers/nuxtEventUrl'
 
 // Teams: slug -> id (mutable so a test can rename a slug)
 const slugs: Record<string, string> = { a: 'A', b: 'B' }
@@ -36,27 +37,25 @@ vi.mock('@fyit/crouton-auth/server/utils/team-auth', () => {
   }
 })
 
-// The save handlers ask for an Activité entry through the Nitro hook (#4831);
+// The real `nuxt/server` module (#6104); only the helpers a test steers are replaced.
+// The save handlers ask for an Activité entry through the server hooks (#4831);
 // recording is proven in redirects-activity.test.ts, so here it is a no-op.
-vi.mock('nitropack/runtime', () => ({
-  useNitroApp: () => ({ hooks: { callHook: async () => {} } })
+vi.mock('nuxt/server', async orig => ({
+  ...(await orig<typeof import('nuxt/server')>()),
+  useRuntimeConfig: () => ({ public: {} }),
+  sendRedirect: (_e: any, to: string, code: number) => ({ redirected: to, code }),
+  readBody: async (e: any) => e.body,
+  useServerHooks: () => ({ callHook: async () => {} })
 }))
 
 import { invalidateRedirectCache } from '../server/utils/redirectCache'
 
 const g = globalThis as any
-g.defineEventHandler = (fn: any) => fn
-g.getRequestPath = (e: any) => e.path
-g.useRuntimeConfig = () => ({ public: {} })
-g.sendRedirect = (_e: any, to: string, code: number) => ({ redirected: to, code })
-g.createError = (e: any) => Object.assign(new Error(e.statusText), e)
 g.useServerTiming = () => ({ start: () => ({ end: () => {} }) })
-g.getRouterParams = (e: any) => ({ redirectId: 'r1', ...(e.params || {}) })
-g.readBody = async (e: any) => e.body
 
 const mw = async (path: string, ctx: Record<string, any> = {}) => {
   const handler = (await import('../server/middleware/redirects')).default as any
-  return handler({ path, context: ctx })
+  return handler(fakeRedirectEvent(path, ctx))
 }
 
 beforeEach(() => {
@@ -110,7 +109,7 @@ describe('redirect review findings', () => {
 })
 
 describe('redirect endpoints (real handlers)', () => {
-  const base = { body: { fromPath: '/x', toPath: '/y' } }
+  const base = { body: { fromPath: '/x', toPath: '/y' }, context: { params: { redirectId: 'r1' } } }
   const load = async () => ({
     post: (await import('../server/api/teams/[id]/crouton-redirects/index.post')).default as any,
     patch: (await import('../server/api/teams/[id]/crouton-redirects/[redirectId].patch')).default as any,

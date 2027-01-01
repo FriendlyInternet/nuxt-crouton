@@ -7,9 +7,10 @@
  */
 import { useDB, eq } from '@fyit/crouton-auth/server/utils/database'
 import { teamSettings, organization } from '@fyit/crouton-auth/server/database/schema/auth'
+import { createError, defineEventHandler, getRouterParam } from 'nuxt/server'
 
 export default defineEventHandler(async (event) => {
-  const teamParam = getRouterParam(event, 'id')
+  const teamParam = getRouterParam(event, 'id', { decode: true })
   if (!teamParam) {
     throw createError({ status: 400, statusText: 'Team ID or slug is required' })
   }

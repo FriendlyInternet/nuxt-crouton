@@ -92,7 +92,7 @@
     "uqr": "^0.1.2"
   },
   "peerDependencies": {
-    "nuxt": "^4.0.0"
+    "nuxt": "^4.7.0"
   },
   "devDependencies": {
     "@fyit/crouton-cli": "workspace:*",

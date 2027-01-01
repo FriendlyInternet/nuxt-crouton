@@ -3,6 +3,7 @@ import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 import { validateRedirectInput } from '../../../../utils/redirectValidation'
 import { invalidateRedirectCache } from '../../../../utils/redirectCache'
 import { recordRedirectActivity } from '../../../../utils/redirectActivity'
+import { defineEventHandler, readBody } from 'nuxt/server'
 
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)

@@ -1,5 +1,6 @@
 import { getAllCroutonRedirects, getCroutonRedirectsByIds } from '../../../../database/queries/redirects'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
+import { defineEventHandler, getQuery } from 'nuxt/server'
 
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
