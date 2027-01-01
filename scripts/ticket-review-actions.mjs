@@ -57,6 +57,11 @@ import {
 } from './lib/epic-steps.mjs'
 
 const names = (ls) => (ls || []).map((l) => (typeof l === 'string' ? l : l?.name)).filter(Boolean)
+/**
+ * #6120: the hidden mark a hold note carries — what the epic's status:blocked is for (`<n>` a ticket,
+ * `plan` the step list, `all` the whole epic). epic-hold-release.mjs reads it to take the label off.
+ */
+export const heldByMark = (s) => `<!-- epic-held-by:${s} -->`
 // Instruction TEXT for the orchestrator (a note in the verdict comment) — this file never dispatches.
 const reviewCmd = (epic, subject) => `\`gh workflow ${'run'} ticket-review.yml -f epic=${epic} -f subject=${subject}\``
 
@@ -74,7 +79,7 @@ export function legacyActions({ epic, decision, comments, tickets }) {
   if (v === 'no-go' && route(decision, legacyRounds(comments)) === 'revise') {
     return [unapprove, { kind: 'dispatch', issue: epic, workflow: 'ticket-revise.yml', inputs: { epic: String(epic) } }]
   }
-  return [unapprove, { kind: 'block', issue: epic }]
+  return [unapprove, { kind: 'block', issue: epic }, { kind: 'note', text: `The whole epic is held for your answer. ${heldByMark('all')}` }]
 }
 
 /** PURE. The epic's state after this review, in the shape nextAction() reads. */
@@ -203,10 +208,10 @@ function planLines(a, { epic, approvedLabel }) {
   if (a.reason !== 'plan-wrong') {
     const why = a.reason === 'unreadable' ? `the step-list comment cannot be read: ${a.detail}` : a.reason
     return [...(approvedLabel ? [{ kind: 'unlabel', issue: epic, label: STEPS_APPROVED_LABEL }] : []),
-      { kind: 'hold', text: `The step list was not approved (${why}). Fix the step-list comment by hand, then run ${reviewCmd(epic, 'plan')}.` }]
+      { kind: 'hold', text: `The step list was not approved (${why}). Fix the step-list comment by hand, then run ${reviewCmd(epic, 'plan')}. ${heldByMark('plan')}` }]
   }
   return [{ kind: 'unlabel', issue: epic, label: STEPS_APPROVED_LABEL },
-    { kind: 'hold', text: `The step list is wrong. Fix the step-list comment by hand, then run ${reviewCmd(epic, 'plan')}. Tickets already started keep running.` }]
+    { kind: 'hold', text: `The step list is wrong. Fix the step-list comment by hand, then run ${reviewCmd(epic, 'plan')}. Tickets already started keep running. ${heldByMark('plan')}` }]
 }
 
 /** Only tickets this review graded are touched; others are reported by a later review. */
@@ -219,7 +224,7 @@ function ticketLines(a, { epic, graded, hold }) {
     return [{ kind: 'note', text: `#${n} is go but parked until ${on} closes — then run ${reviewCmd(epic, n)} to start it.` }]
   }
   if (a.type === 'revise') return [{ kind: 'dispatch', issue: epic, workflow: 'ticket-revise.yml', inputs: { epic: String(epic), subject: String(n) } }]
-  if (a.type === 'hold') return [{ kind: 'hold', text: `#${n} is held (${a.reason === 'round-cap' ? 'third review round' : 'needs your answer'}); tickets that are go are not affected.` }]
+  if (a.type === 'hold') return [{ kind: 'hold', text: `#${n} is held (${a.reason === 'round-cap' ? 'third review round' : 'needs your answer'}); tickets that are go are not affected. ${heldByMark(n)}` }]
   return []
 }
 

@@ -25,6 +25,7 @@ name: On PR close
 #   scripts/traffic-control.mjs releaseOne      queue (traffic wait)
 #   scripts/lib/pr-merge-gate-io.mjs finish     review hold (owner-ok gate merge)
 #   scripts/plan-held.mjs (owner override)      owner park / plan-review hold
+#   scripts/epic-hold-release.mjs  ticket review hold on an epic (#6120)
 # plus two close-time strippers of every `status:*` label: on-issue-close.yml `strip-status` and
 # scripts/epic-auto-close.mjs. scripts/status-blocked-removers.test.mjs fails if a new remover
 # lacks the `status:blocked remover (#3086)` marker.

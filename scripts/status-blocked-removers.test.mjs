@@ -47,8 +47,9 @@ function removers() {
 
 // covers: T4
 // The title keeps its old wording so the removed-test check sees the same case; the list now has
-// eight removers — the seventh (#4957) is on-comment.yml's ticket rewrite answer step, the eighth
-// (#5038) its worker-question restart (the owner's `ok` with no PR yet).
+// nine removers — the seventh (#4957) is on-comment.yml's ticket rewrite answer step, the eighth
+// (#5038) its worker-question restart (the owner's `ok` with no PR yet), the ninth (#6120)
+// scripts/epic-hold-release.mjs (a ticket review hold on an epic, once every held ticket is done).
 test('exactly six status:blocked removers, each marked with its kind of hold', () => {
   const hits = removers()
   const unmarked = hits.filter((h) => !h.above.includes(MARKER)).map((h) => `${h.file}:${h.line}`)
@@ -59,6 +60,7 @@ test('exactly six status:blocked removers, each marked with its kind of hold', (
     '.github/workflows/on-comment.yml',
     '.github/workflows/on-comment.yml',
     '.github/workflows/on-pr-close.yml',
+    'scripts/epic-hold-release.mjs',
     'scripts/lib/pr-merge-gate-io.mjs',
     'scripts/plan-held.mjs',
     'scripts/traffic-control.mjs',
