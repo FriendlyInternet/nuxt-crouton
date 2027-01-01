@@ -42,6 +42,22 @@ test('clean status refusal + canMergeNow: merges once', async () => {
     assert.equal(m.calls.merge.length, 1)
     assert.equal(auto, 'merged')
   })
+test('#6119 T1: unstable status refusal + answer merge + CI Gate success + nothing red: merges once', async () => {
+    const m = mk({ graphqlError: new Error('Pull request is in unstable status') })
+    const { answer: a, auto } = await runV1(base(m, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }), checkState: 'success', red: false }))
+    assert.equal(a.merge, true)
+    assert.equal(m.calls.merge.length, 1)
+    assert.equal(auto, 'merged')
+  })
+// guard (ticket T2): unstable refusal never merges without a green CI Gate
+test('#6119 guard: unstable status refusal with CI Gate pending, or anything red, never merges', async () => {
+    for (const extra of [{ checkState: 'pending' }, { red: true }]) {
+      const m = mk({ graphqlError: new Error('Pull request is in unstable status') })
+      const { auto } = await runV1(base(m, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }), ...extra }))
+      assert.equal(m.calls.merge.length, 0, JSON.stringify(extra))
+      assert.deepEqual(auto, { notEnabled: 'Pull request is in unstable status' }, JSON.stringify(extra))
+    }
+  })
 test('#5129: a non-clean refusal reports { notEnabled: <message> }; a failed clean merge reports merge-failed', async () => {
     const m = mk({ graphqlError: new Error('Auto merge is not allowed for this repository') })
     const { answer: a, auto, reviewSt } = await runV1(base(m, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }) }))

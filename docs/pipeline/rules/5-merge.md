@@ -79,7 +79,7 @@ One job decides whether a work PR may merge. It looks again whenever something c
 An optional way of merging for one epic. The label `pipeline:v1`, or a repo setting, picks it when the branch is made.
 
 - **GitHub does the waiting.** On by default for such branches; the repo setting `PIPELINE_V1=off` stops it. Our job only writes a check called Merge decision. GitHub merges when that check and CI Gate are green. Who must say yes stays the same. Why: most merge bugs sat in deciding when to look again. ([#3458](https://github.com/FriendlyInternet/nuxt-crouton/issues/3458), [#3501](https://github.com/FriendlyInternet/nuxt-crouton/issues/3501), v1-merge-io.mjs)
-- **The pipeline app may pass these branch rules.** It merges by itself only when GitHub refuses auto-merge because the PR is already clean, and then it checks CI first. Why: the app must push straight to epic branches. ([#3501](https://github.com/FriendlyInternet/nuxt-crouton/issues/3501), v1-merge-io.mjs)
+- **The pipeline app may pass these branch rules.** It merges by itself only when GitHub refuses auto-merge because the PR is already clean, or "unstable" (a check that isn't required is still running), and then it checks that CI Gate is green and nothing is red. Why: the app must push straight to epic branches. ([#3501](https://github.com/FriendlyInternet/nuxt-crouton/issues/3501), [#6119](https://github.com/FriendlyInternet/nuxt-crouton/issues/6119), v1-merge-io.mjs)
 
 ## The epic PR opens by itself
 
