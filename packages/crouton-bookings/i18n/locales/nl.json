@@ -93,7 +93,9 @@
       "failedToLoad": "Boekingen laden mislukt",
       "tryAgain": "Opnieuw proberen",
       "noMatching": "Geen overeenkomende boekingen",
-      "adjustFilters": "Probeer je filters aan te passen"
+      "adjustFilters": "Probeer je filters aan te passen",
+      "upcomingCount": "{count} aankomend",
+      "noUpcoming": "Geen aankomende boekingen"
     },
     "email": {
       "resendConfirmation": "Bevestiging Opnieuw Verzenden",

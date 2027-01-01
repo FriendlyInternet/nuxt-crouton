@@ -28,6 +28,11 @@ const ListStub = defineComponent({
   emits: ['date-click', 'new-booking', 'created', 'cancel-create'],
   setup: () => () => h('div', { 'data-stub': 'list' }),
 })
+const ListWidgetStub = defineComponent({
+  name: 'CroutonBookingsLayoutListWidget',
+  props: ['bookings', 'loading', 'error'],
+  setup: () => () => h('div', { 'data-stub': 'list-widget' }),
+})
 const FiltersStub = defineComponent({
   name: 'CroutonBookingsPanelFilters',
   props: ['locations', 'selectedLocations', 'showCancelled', 'canManageLocations', 'viewToggles'],
@@ -111,6 +116,7 @@ const ModalStub = defineComponent({
 // Stubs declare their props, so a test reads exactly what the block passed down.
 const stubs = {
   CroutonBookingsList: ListStub,
+  CroutonBookingsLayoutListWidget: ListWidgetStub,
   CroutonBookingsPanelFilters: FiltersStub,
   CroutonBookingsListToggles: ListTogglesStub,
   CroutonBookingsLocationTabs: LocationTabsStub,
@@ -612,5 +618,57 @@ describe('List tells the store it is there; no block loads data (#3652)', () => 
       const src = readFileSync(resolve(__dirname, '../app/components/Layout', file), 'utf8')
       expect(src, file).not.toMatch(/useBookingsList\(|useBookingsLayoutFilters\(|useCrouton\(|useTeam\(/)
     }
+  })
+})
+
+describe('the Bookings list block has a widget form (#6112)', () => {
+  // covers: T2 — no variant, 'full' or unknown draws exactly today's list
+  it.each([undefined, 'full', 'nonsense'])('variant %s draws the full list, not the widget', (variant) => {
+    const w = mount(LayoutList, { props: { bookings, ...(variant ? { variant } : {}) }, global: { stubs } })
+    expect(w.findComponent(ListStub).exists()).toBe(true)
+    expect(w.findComponent(ListWidgetStub).exists()).toBe(false)
+  })
+
+  // covers: T2
+  it('variant widget draws the widget with the store state, not the list', () => {
+    const w = mount(LayoutList, { props: { bookings, loading: true, variant: 'widget' }, global: { stubs } })
+    expect(w.findComponent(ListStub).exists()).toBe(false)
+    const widget = w.findComponent(ListWidgetStub)
+    expect(widget.exists()).toBe(true)
+    expect(widget.props('bookings')).toEqual(bookings)
+    expect(widget.props('loading')).toBe(true)
+  })
+
+  const track = (props: Record<string, unknown>) => {
+    const calls: string[] = []
+    const w = mount(LayoutList, {
+      props: { ...props, onAttach: () => calls.push('attach'), onDetach: () => calls.push('detach') } as any,
+      global: { stubs },
+    })
+    return { w, calls }
+  }
+
+  // covers: T3 — a widget never counts as a list
+  it('widget: mount + unmount emits no attach and no detach', () => {
+    const { w, calls } = track({ variant: 'widget' })
+    w.unmount()
+    expect(calls).toEqual([])
+  })
+
+  // covers: T3
+  it('no variant: mount + unmount emits one attach and one detach', () => {
+    const { w, calls } = track({})
+    w.unmount()
+    expect(calls).toEqual(['attach', 'detach'])
+  })
+
+  // covers: T3
+  it('switching full → widget → full emits detach, then attach', async () => {
+    const { w, calls } = track({ variant: 'full' })
+    await w.setProps({ variant: 'widget' })
+    await w.setProps({ variant: 'full' })
+    expect(calls).toEqual(['attach', 'detach', 'attach'])
+    w.unmount()
+    expect(calls).toEqual(['attach', 'detach', 'attach', 'detach'])
   })
 })
