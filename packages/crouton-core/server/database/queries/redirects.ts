@@ -1,4 +1,5 @@
 import { eq, and, desc, inArray } from 'drizzle-orm'
+import { createError } from 'nuxt/server'
 import { croutonRedirects } from '../schema/redirects'
 import type { CroutonRedirect, NewCroutonRedirect } from '../../../types/redirects'
 

@@ -1,4 +1,4 @@
-import { useNitroApp } from 'nitropack/runtime'
+import { createError, defineEventHandler, readBody, useServerHooks } from 'nuxt/server'
 import { requireServerSession } from '@fyit/crouton-auth/server/utils/useServerAuth'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 
@@ -34,13 +34,12 @@ export default defineEventHandler(async (event) => {
   try {
     await blob.delete(pathname)
 
-    const nitroApp = useNitroApp()
-    nitroApp.hooks.callHook('crouton:operation', {
+    Promise.resolve(useServerHooks().callHook('crouton:operation', {
       type: 'asset:deleted',
       source: 'crouton-assets',
       userId,
       metadata: { pathname },
-    }).catch(() => {})
+    })).catch(() => {})
 
     return { success: true, pathname }
   } catch (error: unknown) {
