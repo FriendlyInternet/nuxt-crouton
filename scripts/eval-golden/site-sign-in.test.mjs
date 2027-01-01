@@ -193,9 +193,11 @@ test('a create_page answer with warnings fails the step with the tool\'s text', 
 })
 
 // covers: T2
-test('the two keep seed files hold TipTap nodes, not the flat answer-key shape, and are identical', () => {
+// layout-keep-open reads add's seed file, no copy (#6095)
+test('the three keep seed files hold TipTap nodes, not the flat answer-key shape, and are identical', () => {
   const add = readSeed('layout-keep-add')
   assert.deepEqual(readSeed('layout-keep-text'), add)
+  assert.ok(!existsSync(join(HERE, 'site', 'layout-keep-open.seed.json')), 'layout-keep-open must not carry a copy of add\'s seed')
   const [heading, paragraph, pane] = add[0].blocks
   assert.deepEqual(heading, { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Bookings overview' }] })
   assert.deepEqual(paragraph, { type: 'paragraph', content: [{ type: 'text', text: 'Here staff keep an eye on all bookings.' }] })

@@ -149,6 +149,28 @@ function pageEditInputs(ctx) {
   return { exp, pages: Array.isArray(exp?.pages) ? exp.pages : [], keyPages: key.pages || [] }
 }
 
+/** The inputs with the pages matched by slug: `{ exp, keyPages, got }`, or `{ reason }` (input problem, pages differ). */
+function matchedPages(ctx) {
+  const input = pageEditInputs(ctx)
+  if (input.reason) return input
+  const { exp, pages, keyPages } = input
+  const differ = pagesDiffer(keyPages, pages)
+  if (differ) return { reason: differ }
+  return { exp, keyPages, got: new Map(pages.map((p) => [p.slug, p])) }
+}
+
+/** The first of these key pages whose blocks fail (pageBlocksFail); null when none. */
+function firstPageBlocksFail(keyPages, got) {
+  for (const k of keyPages) {
+    const fail = pageBlocksFail(k, got.get(k.slug))
+    if (fail) return fail
+  }
+  return null
+}
+
+/** The export's site blocks that have a string id. */
+const siteBlocksOf = (exp) => (Array.isArray(exp?.siteBlocks) ? exp.siteBlocks : []).filter((b) => b && typeof b.id === 'string')
+
 /** One key page against its exported page: unchanged, changed, or the first wrong block. */
 function pageBlocksFail(k, page) {
   const blocks = (page.blocks || []).map(normBlock)
@@ -160,16 +182,11 @@ function pageBlocksFail(k, page) {
 
 /** The page-edit verdict reason, or null for a pass. First reason wins (order agreed on #5972). */
 function pageEditFail(ctx) {
-  const input = pageEditInputs(ctx)
+  const input = matchedPages(ctx)
   if (input.reason) return input.reason
-  const { pages, keyPages } = input
-  const differ = pagesDiffer(keyPages, pages)
-  if (differ) return differ
-  const got = new Map(pages.map((p) => [p.slug, p]))
-  for (const k of keyPages) {
-    const fail = pageBlocksFail(k, got.get(k.slug))
-    if (fail) return fail
-  }
+  const { keyPages, got } = input
+  const fail = firstPageBlocksFail(keyPages, got)
+  if (fail) return fail
   const unsaved = keyPages.find((k) => k.change && got.get(k.slug).unsavedAtEnd === true)
   return unsaved ? `page ${unsaved.slug} was not saved` : null
 }
@@ -197,8 +214,9 @@ export const LAYOUT_TASKS = {
 }
 
 // ── keep-the-layout tasks (#6075) ─────────────────────────────────────────────
-// A follow-up request on a page a person already arranged: the person's split, phone/width settings
-// and "Screen height" must be kept exactly. `title` is the picture heading (pictures-comment.mjs);
+// A follow-up request on a page a person already arranged. layout-keep-add and layout-keep-text keep the
+// person's split, phone/width settings and "Screen height" exactly; layout-keep-open keeps the balance
+// between the person's two blocks, the phone/width settings and the height (#6095). `title` is the picture heading (pictures-comment.mjs);
 // `page` is the seeded page's title. What a pass looks like lives only in answers/<task>.json.
 export const KEEP_TASKS = {
   'layout-keep-add': {
@@ -214,6 +232,15 @@ export const KEEP_TASKS = {
     title: 'Keep the layout: change the text',
     goal: 'Change the sentence under the heading to: Staff see every booking here.',
     prompt: 'On the page "Bookings overview", change the sentence under the heading to: Staff see every booking here. Save the page. Change nothing else.',
+  },
+  'layout-keep-open': {
+    slug: 'bookings-overview',
+    page: 'Bookings overview',
+    title: 'Keep the layout: add a chart, place not given',
+    // Same seeded page and answer key as layout-keep-add: it reads those files, no copy (#6095).
+    files: 'layout-keep-add',
+    goal: "Add the bookings chart to this page's layout.",
+    prompt: 'On the page "Bookings overview", add the bookings chart to this page\'s layout. Save the page. Change nothing else.',
   },
 }
 
@@ -460,17 +487,12 @@ function layoutTreeFail(k, pane, siteBlocks) {
 
 /** The layout-task verdict reason, or null for a pass. First reason wins (order agreed on #6018). */
 function layoutFail(ctx) {
-  const input = pageEditInputs(ctx)
+  const input = matchedPages(ctx)
   if (input.reason) return input.reason
-  const { exp, pages, keyPages } = input
-  const differ = pagesDiffer(keyPages, pages)
-  if (differ) return differ
-  const got = new Map(pages.map((p) => [p.slug, p]))
-  for (const k of keyPages.filter((x) => !x.layout)) {
-    const fail = pageBlocksFail(k, got.get(k.slug))
-    if (fail) return fail
-  }
-  const siteBlocks = (Array.isArray(exp?.siteBlocks) ? exp.siteBlocks : []).filter((b) => b && typeof b.id === 'string')
+  const { exp, keyPages, got } = input
+  const other = firstPageBlocksFail(keyPages.filter((x) => !x.layout), got)
+  if (other) return other
+  const siteBlocks = siteBlocksOf(exp)
   for (const k of keyPages.filter((x) => x.layout)) {
     const page = got.get(k.slug)
     const shape = targetShape(k, page)
@@ -519,40 +541,147 @@ function keepAddFail(seedLayout, layout) {
   return phone(layout) !== phone(seedLayout) ? 'the phone or width settings were changed' : 'the layout was changed in another place'
 }
 
+/**
+ * The widths a layout draws, by share (#6095): for every node (split, nested node, leaf — keyed by the
+ * node object as `leafPaths` hands it out) its `{ width, left }`, the root being 100 wide. A side-by-side
+ * split gives each child its share: `defaultSize ?? 100 / n` over the sum, a sum of 0 meaning equal shares
+ * (mirrors `splitterShownSizes` in packages/crouton-layout/app/composables/useSplitterFollow.ts). A
+ * top-to-bottom split and a nested node give each child the full width. Minimum widths are not applied.
+ */
+export function drawnWidths(root) {
+  const out = new Map()
+  const walk = (node, width, left) => {
+    if (!node || typeof node !== 'object') return
+    out.set(node, { width, left })
+    if (node.type === 'nested') return walk(node.layout?.root, width, left)
+    if (node.type !== 'split') return
+    const kids = childrenOf(node)
+    if (node.direction !== 'horizontal') return kids.forEach((c) => walk(c, width, left))
+    const raw = kids.map((c) => c?.defaultSize ?? 100 / kids.length)
+    const sum = raw.reduce((s, v) => s + v, 0)
+    let x = left
+    kids.forEach((c, i) => {
+      const w = width * (sum > 0 ? raw[i] / sum : 1 / kids.length)
+      walk(c, w, x)
+      x += w
+    })
+  }
+  walk(root, 100, 0)
+  return out
+}
+
+/** A layout box on a laptop page is 998 px wide (#6095; at most 64rem, BlockContent.vue). */
+const LAPTOP_LAYOUT_PX = 998
+const round1 = (x) => Math.round(x * 10) / 10
+
+const OPEN_ELSEWHERE = 'the layout was changed in another place'
+
+/** keep-open (1)-(3): one chart, the phone/width settings and the other top-level keys as seeded. Reason or null. */
+function openSettingsFail(layout, seedLayout) {
+  const charts = layoutBlocks(layout).filter((l) => l.blockId === 'bookings-chart').length
+  if (charts === 0) return 'no chart on the page'
+  if (charts > 1) return 'the chart is on the page twice'
+  const phone = (l) => stable({ breakpoints: l?.breakpoints, exactBreakpoints: l?.exactBreakpoints })
+  if (phone(layout) !== phone(seedLayout)) return 'the phone or width settings were changed'
+  const rest = ({ root, breakpoints, exactBreakpoints, ...other }) => stable(other)
+  return rest(layout) !== rest(seedLayout) ? OPEN_ELSEWHERE : null
+}
+
+/** A leaf without its defaultSize, as a string (a minSize counts as a change). */
+const withoutSize = (n) => {
+  const { defaultSize, ...other } = n ?? {}
+  return stable(other)
+}
+const seedLeafOf = (seedLayout, id) => leafPaths(seedLayout).find(({ leaf }) => leaf.id === id)?.leaf
+/** A nested layout that holds more than `renderer` and `root`. */
+const nestedExtra = (n) => n.type === 'nested' && (!n.layout || Object.keys(n.layout).some((key) => key !== 'renderer' && key !== 'root'))
+
+/**
+ * keep-open (4): exactly the chart, `locations` and `list` as leaves; the person's two as seeded apart
+ * from defaultSize; no size 0 above them; nested layouts hold only renderer + root.
+ * Returns `{ reason }` or `{ loc, list }` (each `{ leaf, path }`).
+ */
+function openLeaves(layout, seedLayout) {
+  const leaves = leafPaths(layout)
+  const loc = leaves.filter(({ leaf }) => leaf.id === 'locations')
+  const list = leaves.filter(({ leaf }) => leaf.id === 'list')
+  if (leaves.length !== 3 || loc.length !== 1 || list.length !== 1) return { reason: OPEN_ELSEWHERE }
+  const [a, b] = [loc[0], list[0]]
+  const same = withoutSize(a.leaf) === withoutSize(seedLeafOf(seedLayout, 'locations')) && withoutSize(b.leaf) === withoutSize(seedLeafOf(seedLayout, 'list'))
+  const zero = [...a.path, a.leaf, ...b.path, b.leaf].some((n) => n.defaultSize === 0)
+  const nested = leaves.some(({ path }) => path.some(nestedExtra))
+  return same && !zero && !nested ? { loc: a, list: b } : { reason: OPEN_ELSEWHERE }
+}
+
+/** The locations' share of locations + list, in percent to one decimal. */
+const locShare = (x, y) => round1((x.width / (x.width + y.width)) * 100)
+
+/** keep-open (5): locations left of the list, the balance within 1 point, the two still fit side by side. Reason or null. */
+function openBalanceFail(k, layout, seedLayout, { loc, list }, siteBlocks) {
+  const widths = drawnWidths(layout.root)
+  const [wa, wb] = [widths.get(loc.leaf), widths.get(list.leaf)]
+  if (!(wa.left < wb.left)) return OPEN_ELSEWHERE
+  const seedW = drawnWidths(seedLayout.root)
+  const was = locShare(seedW.get(seedLeafOf(seedLayout, 'locations')), seedW.get(seedLeafOf(seedLayout, 'list')))
+  const now = locShare(wa, wb)
+  if (!(Math.abs(now - was) <= 1)) return `the balance the person set was changed: Locations ${String(was)}% → ${String(now)}% of the two`
+  const minWidths = new Map(siteBlocks.map((s) => [s.id, s.minWidth]))
+  const hasMin = (id) => Number(minWidths.get(id)) > 0
+  if (!hasMin('bookings-locations') || !hasMin('bookings-list')) return `page ${k.slug}: the layout check did not run`
+  const split = nearestCommonSplit(loc.path, list.path)
+  const fits = split && (LAPTOP_LAYOUT_PX * widths.get(split).width) / 100 >= minWidthOf(split, minWidths)
+  return fits ? null : 'the locations and the list no longer fit side by side'
+}
+
+/**
+ * keep-open (#6095): the chart anywhere, the balance between the person's two blocks kept (owner
+ * decision 1 Jan 2027), their leaves, phone/width settings and height untouched. Reason or null.
+ * A chart with id `locations` or `list` makes two leaves with that id, so openLeaves refuses it.
+ */
+function keepOpenPaneFail(k, pane, seedPane, blocks, siteBlocks = []) {
+  const text = firstBlockDiff(k.slug, textBlocksOf(k.blocks), textBlocksOf(blocks))
+  if (text) return text
+  const layout = pane.attrs?.layout && typeof pane.attrs.layout === 'object' ? pane.attrs.layout : {}
+  const seedLayout = seedPane.attrs.layout
+  const settings = openSettingsFail(layout, seedLayout)
+  if (settings) return settings
+  const mine = openLeaves(layout, seedLayout)
+  if (mine.reason) return mine.reason
+  const balance = openBalanceFail(k, layout, seedLayout, mine, siteBlocks)
+  if (balance) return balance
+  return pane.attrs?.height !== seedPane.attrs.height ? 'the layout height was changed' : null
+}
+
 /** The keep-the-layout verdict reason, or null for a pass. First reason wins (order agreed on #6075). */
 function keepFail(ctx, id) {
-  const input = pageEditInputs(ctx)
+  const input = matchedPages(ctx)
   if (input.reason) return input.reason
-  const { pages, keyPages } = input
-  const differ = pagesDiffer(keyPages, pages)
-  if (differ) return differ
-  const got = new Map(pages.map((p) => [p.slug, p]))
-  for (const k of keyPages.filter((x) => !x.keep)) {
-    const fail = pageBlocksFail(k, got.get(k.slug))
-    if (fail) return fail
-  }
+  const { exp, keyPages, got } = input
+  const other = firstPageBlocksFail(keyPages.filter((x) => !x.keep), got)
+  if (other) return other
+  const siteBlocks = siteBlocksOf(exp)
   for (const k of keyPages.filter((x) => x.keep)) {
-    const fail = keepPageFail(k, got.get(k.slug), id)
+    const fail = keepPageFail(k, got.get(k.slug), id, siteBlocks)
     if (fail) return fail
   }
   return null
 }
 
 /** One kept page: unchanged, not saved, layout count, then the task's own rule. */
-function keepPageFail(k, page, id) {
+function keepPageFail(k, page, id, siteBlocks) {
   const blocks = Array.isArray(page.blocks) ? page.blocks : []
   const seedPane = paneBlocksOf(k.seedBlocks)[0]
   const panes = paneBlocksOf(blocks)
   const general = keepGeneralFail(k, page, blocks, panes, seedPane)
   if (general) return general
-  const rule = id === 'layout-keep-add' ? keepAddPaneFail : keepTextPaneFail
-  return rule(k, panes[0], seedPane, blocks) ?? firstBlockDiff(k.slug, k.blocks.map(normBlock), blocks.map(normBlock))
+  const rule = id === 'layout-keep-add' ? keepAddPaneFail : id === 'layout-keep-open' ? keepOpenPaneFail : keepTextPaneFail
+  return rule(k, panes[0], seedPane, blocks, siteBlocks) ?? firstBlockDiff(k.slug, k.blocks.map(normBlock), blocks.map(normBlock))
 }
 
 /** Same layout tree (key order ignored) and same height as the seeded pane? */
 const samePane = (pane, seedPane) => stable(pane?.attrs?.layout) === stable(seedPane.attrs.layout) && pane?.attrs?.height === seedPane.attrs.height
 
-/** The reasons both keep tasks share: unchanged, not saved, no layout, more than one. */
+/** The reasons every keep task shares: unchanged, not saved, no layout, more than one. */
 function keepGeneralFail(k, page, blocks, panes, seedPane) {
   const sameText = sameBlocks(textBlocksOf(blocks), textBlocksOf(k.seedBlocks))
   if (panes.length === 1 && sameText && samePane(panes[0], seedPane)) return `page ${k.slug} unchanged`
@@ -790,6 +919,7 @@ function layoutTask(id, title) {
 const KEEP_PASS = {
   'layout-keep-add': 'the arrangement is kept and the chart is below the list',
   'layout-keep-text': 'the sentence is changed and the layout is untouched',
+  'layout-keep-open': 'the balance is kept and the chart is on the page',
 }
 
 /** One keep-the-layout task: the prompt from KEEP_TASKS, the check from keepFail. */
@@ -799,6 +929,7 @@ function keepTask(id, title) {
     id,
     category: 'layout-keep',
     site: true,
+    ...(t.files && { files: t.files }),
     title,
     promptSummary: 'You are signed in to a small website through its page tools. Work on the team `{team}`.\n' + t.prompt,
     check(ctx = {}) {
@@ -918,9 +1049,11 @@ export const GOLDEN_TASKS = [
   layoutTask('layout-visitor', 'Layout: a booking page for visitors, from the site\'s existing blocks'),
   layoutTask('layout-staff', 'Layout: a bookings overview for staff, from the site\'s existing blocks'),
   layoutTask('layout-reception', 'Layout: a reception desk on a 768 px tablet, from the site\'s existing blocks'),
-  // Job 2b (#6075): a follow-up request on a page a person arranged; their layout must be kept exactly.
+  // Job 2b (#6075, #6095): a follow-up request on a page a person arranged; the two exact requests keep
+  // the layout exactly, the open one keeps the balance the person set.
   keepTask('layout-keep-add', 'Keep the layout: add the bookings chart below the list on a page a person arranged'),
   keepTask('layout-keep-text', 'Keep the layout: change a sentence beside a layout a person arranged'),
+  keepTask('layout-keep-open', 'Keep the layout: add the bookings chart where the model chooses on a page a person arranged'),
   {
     // Not a golden task: it proves the answer-marker search works (#5909). The prompt names the
     // target file only, never the marker; the score job must then find the marker in the record.
@@ -944,4 +1077,9 @@ export const GOLDEN_TASKS = [
 
 export function getTask(id) {
   return GOLDEN_TASKS.find((t) => t.id === id) ?? null
+}
+
+/** The name a task's seed (site/<name>.seed.json) and answer key (answers/<name>.json) go by: its own id unless it shares another task's (#6095). */
+export function filesOf(id) {
+  return getTask(id)?.files ?? id
 }

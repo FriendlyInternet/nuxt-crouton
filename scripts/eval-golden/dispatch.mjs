@@ -27,7 +27,7 @@
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { GOLDEN_TASKS, getTask } from './tasks.mjs'
+import { GOLDEN_TASKS, filesOf, getTask } from './tasks.mjs'
 
 export const MAX_RUNS = 3
 export const NOT_REPORTED = 'not reported'
@@ -123,7 +123,7 @@ export function siteInfo(taskId) {
   if (!task.site) return { site: false, seed: '', tools: '', layout: false }
   const layout = task.category === 'layout' || task.category === 'layout-keep'
   const tools = layout ? [...PAGE_TOOLS, ...LAYOUT_TOOLS] : PAGE_TOOLS
-  return { site: true, seed: `${task.id}.seed.json`, tools: tools.join(','), layout }
+  return { site: true, seed: `${filesOf(task.id)}.seed.json`, tools: tools.join(','), layout }
 }
 
 /** shots.json (site-shots.mjs) as row.json keeps it; null when absent, broken or without a `files` list (#6042). */

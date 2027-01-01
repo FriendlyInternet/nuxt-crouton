@@ -121,8 +121,9 @@ test('T1.3b the body shape: provenance header, one review brief with one @pmcp, 
   assert.equal(body.match(/@pmcp/g).length, 1)
   assert.ok(body.indexOf('<details>') > body.indexOf('**Needs:**'))
   for (const t of Object.values(PICTURE_TASKS)) { assert.ok(body.includes(`#### ${t.title}`)); assert.ok(body.includes(`> ${t.goal}`)) }
-  // the keep tasks (#6075) get their own headings, never layout-staff's "Bookings overview"
+  // the keep tasks (#6075, #6095) get their own headings, never layout-staff's "Bookings overview"
   assert.ok(body.includes('#### Keep the layout: add a chart') && body.includes('#### Keep the layout: change the text'))
+  assert.ok(body.includes('#### Keep the layout: add a chart, place not given'))
   assert.equal(new Set(Object.values(PICTURE_TASKS).map((t) => t.title)).size, Object.keys(PICTURE_TASKS).length)
   for (const t of Object.values(KEEP_TASKS)) assert.notEqual(t.title, 'Bookings overview')
   assert.match(body, /tablet 768/)
@@ -175,7 +176,7 @@ test('T1.7 the --dry-run CLI prints letters only, and refuses with one plain lin
   const out = join(tmp, 'pub', 'pictures')
   const r = cli(['accept', '--runs', '101,202', '--run-index', '1', '--in', inDir, '--out', out, '--dry-run'])
   assert.equal(r.code, 0, r.err)
-  assert.match(r.err, /accepted 22 picture\(s\), ignored \d+ file\(s\)/)
+  assert.match(r.err, /accepted 26 picture\(s\), ignored \d+ file\(s\)/)
   assert.match(r.out, /<th>A<\/th><th>B<\/th>/)
   assert.match(r.out, /0{40}\/layout-staff-390-[AB]\.png/)
   assert.match(r.out, /\| letter \| candidate \| model \| run id \|/)
