@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveApp, readLanding, findDevUrl, waitFor, seedCommand, devSpawnEnv, makeReadyProbe, isDbReady, planSteps, loginSummary, seedSummary, loginTeamFromOutput, packagesNeedingBuild } from './app-preview.mjs'
 import { buildLoginUrl } from './seed-review-login.mjs'
+// #6102: a namespace import, so a missing helper is a failing case, not a broken file.
+import * as preview from './app-preview.mjs'
 
 test('resolveApp finds an app in either workspace, apps/ first', () => {
   const exists = p => ['apps/kassa/package.json', 'pocs/notes/package.json'].includes(p)
@@ -289,4 +291,82 @@ test('#4538 planSteps gates the db wait, seed and login', () => {
   assert.deepEqual(planSteps({ ready: true, dbReady: true, seed: false, login: true }), { waitDb: true, seed: false, login: true })
   assert.deepEqual(planSteps({ ready: true, dbReady: true, seed: true, login: true }), { waitDb: true, seed: true, login: true })
   assert.equal(planSteps({ ready: true, seed: false, login: true }).waitDb, true, 'not probed yet still asks for the db wait')
+})
+
+// ── #6102 --check: the verdict and its helpers (T2) ──
+
+const SEEDED_LOGIN = { exitCode: 0, stdout: 'attached\nset seeded team active for the session.\n' }
+const GOOD = { answered: true, status: 200, body: '<html>', logLines: [], dbReady: true, seed: { ok: true, team: 'test1' }, seedOptOut: false, login: SEEDED_LOGIN, expectedTeam: 'test1' }
+
+test('#6102 T2 checkVerdict: all stages good → ok, no stage, no reason', () => {
+  assert.deepEqual(preview.checkVerdict(GOOD), { ok: true, stage: null, reason: null })
+})
+
+test('#6102 T2 checkVerdict: never answered → boot', () => {
+  const v = preview.checkVerdict({ ...GOOD, answered: false, status: undefined, body: undefined })
+  assert.equal(v.ok, false)
+  assert.equal(v.stage, 'boot')
+  assert.equal(v.reason, 'never answered')
+})
+
+test('#6102 T2 checkVerdict: a 500 with a JSON { message } body → boot with that message', () => {
+  const body = JSON.stringify({ statusCode: 500, message: "Cannot find module '/scripts/lib/cf-logs-core.mjs'" })
+  const v = preview.checkVerdict({ ...GOOD, status: 500, body })
+  assert.deepEqual(v, { ok: false, stage: 'boot', reason: "Cannot find module '/scripts/lib/cf-logs-core.mjs'" })
+})
+
+test('#6102 T2 checkVerdict: a nitro build-error line → boot, even with a 200', () => {
+  const line = '[error] [nitro] RollupError: layers/site/server/api/public/pages/[slug].get.ts (2:0): "pagesPages" is not exported'
+  const v = preview.checkVerdict({ ...GOOD, logLines: [line] })
+  assert.equal(v.stage, 'boot')
+  assert.equal(v.reason, line)
+})
+
+test('#6102 T2 checkVerdict: a Failed to apply migration line → migrations', () => {
+  const line = 'Failed to apply migration 0003_add_role.sql'
+  assert.deepEqual(preview.checkVerdict({ ...GOOD, logLines: [line] }), { ok: false, stage: 'migrations', reason: line })
+  assert.equal(preview.checkVerdict({ ...GOOD, dbReady: false }).stage, 'migrations')
+})
+
+test('#6102 T2 checkVerdict: no content without an opt-out → seed; "seed": false is not a failure', () => {
+  const v = preview.checkVerdict({ ...GOOD, seed: { ok: false, reason: 'crouton-seed failed (exit 1)' } })
+  assert.deepEqual(v, { ok: false, stage: 'seed', reason: 'crouton-seed failed (exit 1)' })
+  assert.equal(preview.checkVerdict({ ...GOOD, seed: { ok: false, reason: 'opted out' }, seedOptOut: true }).ok, true)
+})
+
+test('#6102 T2 checkVerdict: login exit 1 or another team → login', () => {
+  assert.equal(preview.checkVerdict({ ...GOOD, login: { exitCode: 1, stdout: '' } }).stage, 'login')
+  const other = preview.checkVerdict({ ...GOOD, login: { exitCode: 0, stdout: 'created team "x"\n' } })
+  assert.equal(other.stage, 'login')
+  assert.match(other.reason, /"x"/)
+})
+
+test('#6102 T2 isBuildErrorLine / isMigrationErrorLine match both nitro formats and nothing else', () => {
+  assert.equal(preview.isBuildErrorLine('[error] [nitro] RollupError: x'), true)
+  assert.equal(preview.isBuildErrorLine(' ERROR  [nitro] ERROR Cannot resolve'), true)
+  assert.equal(preview.isBuildErrorLine('[nitro] ✔ Nuxt Nitro server built in 900ms'), false)
+  assert.equal(preview.isMigrationErrorLine('Failed to apply migration 0001'), true)
+  assert.equal(preview.isMigrationErrorLine('Applied migration 0001'), false)
+})
+
+test('#6102 T2 bootReason: JSON message, else last build-error line, else never answered', () => {
+  assert.equal(preview.bootReason({ body: '{"message":"boom"}', logLines: [] }), 'boom')
+  assert.equal(preview.bootReason({ body: '<html>', logLines: ['[error] [nitro] a', 'noise', '[error] [nitro] b'] }), '[error] [nitro] b')
+  assert.equal(preview.bootReason({ body: undefined, logLines: [] }), 'never answered')
+})
+
+test('#6102 T2 localDbFiles returns only sqlite.db*', () => {
+  const readdir = (p) => {
+    assert.equal(p, 'pocs/x/.data/db')
+    return ['sqlite.db', 'sqlite.db-wal', 'sqlite.db-shm', 'migrations', 'other.db']
+  }
+  assert.deepEqual(preview.localDbFiles('pocs/x', readdir), ['pocs/x/.data/db/sqlite.db', 'pocs/x/.data/db/sqlite.db-wal', 'pocs/x/.data/db/sqlite.db-shm'])
+  assert.deepEqual(preview.localDbFiles('pocs/none', () => { throw new Error('ENOENT') }), [])
+})
+
+test('#6102 T2 resultLine prints exactly { app, ok, seconds, stage, reason }', () => {
+  assert.deepEqual(JSON.parse(preview.resultLine({ app: 'notes', ok: true, seconds: 31, stage: null, reason: null })), { app: 'notes', ok: true, seconds: 31, stage: null, reason: null })
+  const bad = JSON.parse(preview.resultLine({ app: 'status', ok: false, seconds: 82, stage: 'boot', reason: 'x', extra: 1 }))
+  assert.deepEqual(Object.keys(bad), ['app', 'ok', 'seconds', 'stage', 'reason'])
+  assert.equal(bad.stage, 'boot')
 })

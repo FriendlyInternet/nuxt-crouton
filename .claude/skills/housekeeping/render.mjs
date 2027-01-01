@@ -14,6 +14,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { renderStuckSections } from './stuck-render.mjs'
 import { renderDriftLines } from '../../../scripts/app-collection-drift.mjs'
+import { renderStartLines } from '../../../scripts/app-start-report.mjs'
 // Brand identity SSOT — shared with crouton-email. Plain ESM, no install needed.
 import { BRAND_NAME, BRAND_URL } from '../../../packages/crouton-email/brand/email-brand.mjs'
 
@@ -161,6 +162,10 @@ if (sf && (sf.flagged?.length || sf.malformed?.length)) {
 // 🧬 Generated collections behind the generator (#3407) — report-only.
 const driftLines = renderDriftLines(data.appCollectionDrift)
 if (driftLines) sections.push(['🧬 Generated collections behind the generator', driftLines])
+
+// 🚦 Apps that start and sign in (#6102) — report-only; the counts line is always there.
+const startLines = renderStartLines(data.appStartReport)
+if (startLines) sections.push(['🚦 Apps that start and sign in', startLines])
 
 if (data.retiredProjects?.length) {
   // Past-threshold entries get a direct link to the teardown-app workflow_dispatch

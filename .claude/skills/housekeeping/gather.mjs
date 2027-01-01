@@ -26,6 +26,7 @@ import { staleWorkThisLabels as collectStaleWorkThis } from '../../../scripts/li
 import { epicNoCi, okButConflicting } from '../../../scripts/lib/stuck-prs.mjs'
 import { fetchAllPages } from '../../../scripts/lib/gh-paginate.mjs'
 import { readDriftReport } from '../../../scripts/app-collection-drift.mjs'
+import { readStartReport } from '../../../scripts/app-start-report.mjs'
 import { loopStationReadout } from '../../../scripts/lib/loop-station-budget.mjs'
 
 const REPO = process.env.DIGEST_REPO || 'FriendlyInternet/nuxt-crouton'
@@ -190,6 +191,19 @@ function appCollectionDrift() {
   if (!file) return null
   try {
     return readDriftReport(file)
+  } catch {
+    return null
+  }
+}
+
+// ── Apps that start and sign in (#6102) ────────────────────────────────────
+// Same shape as appCollectionDrift: unset env → null (no section); set → the report, or
+// { error } when the step wrote nothing, rendered as "could not run".
+function appStartReport() {
+  const file = process.env.APP_START_REPORT_FILE
+  if (!file) return null
+  try {
+    return readStartReport(file)
   } catch {
     return null
   }
@@ -503,6 +517,7 @@ const data = {
   loopStation: loopStationBudget(),
   skillFreshness: skillFreshness(),
   appCollectionDrift: appCollectionDrift(),
+  appStartReport: appStartReport(),
   retiredProjects: retiredProjects(),
   ...drift
 }
