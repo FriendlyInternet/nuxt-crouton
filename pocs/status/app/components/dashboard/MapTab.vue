@@ -128,7 +128,7 @@ watch(() => props.inbox, (after, before) => {
 </script>
 
 <template>
-  <div class="space-y-3 py-4">
+  <div class="flex flex-1 flex-col gap-3">
     <DashboardLoadState :error="error" :pending="pending && !nodes" :empty="pending || error || layout.nodes.length ? null : 'Nothing on the map right now.'" />
     <template v-if="nodes">
       <DashboardMapWaitsStrip :pills="pills" :state="inboxState" @pick="onPick" />
@@ -136,7 +136,7 @@ watch(() => props.inbox, (after, before) => {
         <p class="text-xs text-muted">{{ counts }}</p>
         <USwitch v-model="showParked" label="Show parked" size="sm" />
       </div>
-      <div ref="canvas" class="relative h-[calc(100dvh-19rem)] min-h-80 overflow-hidden rounded-md [contain:layout]">
+      <div ref="canvas" class="relative min-h-80 flex-1 overflow-hidden rounded-md [contain:layout]">
         <CroutonFlow
           :rows="rows"
           :additional-edges="edges"

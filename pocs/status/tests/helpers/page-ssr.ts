@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { compileScript, parse } from '@vue/compiler-sfc'
-import { computed, createSSRApp, defineComponent, h, onMounted, reactive, ref, resolveComponent, watch, type Component } from 'vue'
+import { computed, createSSRApp, defineComponent, h, inject, onMounted, provide, reactive, ref, resolveComponent, watch, type Component } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { loginHrefFor } from '../../app/utils/walk'
 
@@ -215,6 +215,8 @@ export async function renderPage(path: string, fixtures: Record<string, unknown>
   vi.stubGlobal('loginHrefFor', loginHrefFor)
   vi.stubGlobal('definePageMeta', () => {})
   vi.stubGlobal('watch', watch)
+  vi.stubGlobal('provide', provide)
+  vi.stubGlobal('inject', inject)
   vi.stubGlobal('onMounted', options.onMounted ?? onMounted)
   vi.stubGlobal('resolveComponent', resolveComponent)
   vi.stubGlobal('useIntervalFn', () => {})

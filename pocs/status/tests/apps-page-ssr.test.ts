@@ -138,6 +138,10 @@ describe('apps dashboard page server render', () => {
     expect(card).toContain('<span class="flex items-center gap-1 text-xs text-muted">#502</span>')
     expect(card).not.toContain('<UIcon')
     expect(card).not.toContain('Waits on you')
+    // #6097: the map's flex column and chat dot stay off the Pipeline tab (no `fill`, empty `#trail`).
+    expect(html.slice(start, html.indexOf('>', start))).toMatch(/class="[^"]*\bblock\b[^"]*"/)
+    expect(html.slice(start, html.indexOf('>', start))).not.toContain('flex-col')
+    expect(card).not.toContain('role="img"')
   })
 
   // covers: T3 (#5895) — the Pipeline-card half; the map half lives in map-page-ssr.test.ts (#5960)

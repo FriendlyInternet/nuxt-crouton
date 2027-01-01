@@ -13,6 +13,9 @@
 // instead of `node`: its number and title, no status badge, no "Waits on" lines, just the question.
 // The map shows a status as a bare icon (#6071); here each keeps its word with its icon in front, from the
 // same `status` list, so this is where an icon is explained.
+// The title shows once (#6097): the panel provides its title as `mapPanelTitle`; a question card (cards/Body.vue)
+// with the same title hides its <h3> from the eye. Each question card keeps its own GitHub link, so the panel's
+// own "Open on GitHub" shows only when no question is shown.
 import { tapLine } from '~/utils/map-open'
 import { chatHex } from '~/utils/chat-colors'
 import { statusTone } from '~/utils/map-layout'
@@ -38,17 +41,23 @@ const props = withDefaults(defineProps<{
 }>(), { node: null, loose: null, error: null, waits: () => [] })
 const emit = defineEmits<{ close: [], show: [number] }>()
 
-const dot = computed(() => props.node ? chatHex(props.node.chat) : null)
 const tone = computed(() => props.node ? statusTone(props.node) : null)
 const head = computed(() => props.node ?? props.loose ?? { number: 0, title: '' })
-// The status words with their icons (#6071): "Waits on you" (yellow, hand) first, then one per `status` entry.
-const badges = computed(() => {
-  const you = tone.value === 'you' ? [{ key: 'you', color: 'warning' as const, icon: 'i-lucide-hand', label: 'Waits on you' }] : []
-  const rest = (props.node?.status ?? []).map(s => ({ key: s.kind, color: s.kind === 'test' ? 'success' as const : 'neutral' as const, icon: s.icon ?? undefined, label: s.label }))
-  return [...you, ...rest]
+provide('mapPanelTitle', computed(() => head.value.title))
+// The status words with their icons (#6071): "Waits on you" (yellow, with the dot, #6097) first, then one per `status`
+// entry, then the chat's name with a dot in its colour (#6097). A badge with `dot` draws that dot before its word.
+type Badge = { key: string, color: 'warning' | 'success' | 'neutral', icon?: string, label: string, dot?: { class?: string, style?: { backgroundColor?: string } } }
+const badges = computed<Badge[]>(() => {
+  const you: Badge[] = tone.value === 'you' ? [{ key: 'you', color: 'warning', label: 'Waits on you', dot: { class: 'bg-warning' } }] : []
+  const rest: Badge[] = (props.node?.status ?? []).map(s => ({ key: s.kind, color: s.kind === 'test' ? 'success' : 'neutral', icon: s.icon ?? undefined, label: s.label }))
+  const chat = props.node?.chat
+  const chatBadge: Badge[] = chat ? [{ key: 'chat', color: 'neutral', label: chat, dot: { style: { backgroundColor: chatHex(chat) ?? undefined } } }] : []
+  return [...you, ...rest, ...chatBadge]
 })
 // "Open on GitHub": the node's url, or the loose question's own link.
 const url = computed(() => props.node?.url ?? props.cards[0]?.link ?? '')
+// Each question card has its own GitHub link, so the panel's shows only without one (#6097).
+const showLink = computed(() => !!url.value && !props.cards.length)
 // The one grey/red line above the questions: nothing asked here, still loading, or the load error.
 const note = computed<{ text: string, error: boolean } | null>(() => {
   if (props.node && props.node.cards.length === 0) {
@@ -138,9 +147,8 @@ function showOn(n: number) {
           <div class="flex flex-wrap items-center gap-1 text-xs">
             <span class="font-medium text-muted">#{{ head.number }}</span>
             <template v-if="node">
-              <UBadge v-for="b in badges" :key="b.key" :color="b.color" variant="subtle" size="sm" :icon="b.icon">{{ b.label }}</UBadge>
-              <UBadge v-if="node.chat" color="neutral" variant="outline" size="sm">
-                <span class="size-2 rounded-full" :style="{ backgroundColor: dot ?? undefined }" />{{ node.chat }}
+              <UBadge v-for="b in badges" :key="b.key" :color="b.color" variant="subtle" size="sm" :icon="b.icon">
+                <span v-if="b.dot" class="size-2 rounded-full" :class="b.dot.class" :style="b.dot.style" />{{ b.label }}
               </UBadge>
             </template>
           </div>
@@ -153,7 +161,7 @@ function showOn(n: number) {
             <CardsCard :card="card" :send="sendFor(card)" />
             <p v-if="tapLine(card)" class="text-xs text-muted">{{ tapLine(card) }}</p>
           </div>
-          <a :href="url" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+          <a v-if="showLink" :href="url" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
             Open on GitHub
             <UIcon name="i-lucide-external-link" class="size-4" />
           </a>
