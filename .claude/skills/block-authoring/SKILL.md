@@ -1,7 +1,7 @@
 ---
 name: block-authoring
 layer: stack
-description: Author a layout block that fits ANY pane size — size to the pane with container queries, never the viewport, and declare the sizing contract (minWidth). Use when adding a croutonLayoutBlocks block or one overflows a narrow pane.
+description: Author a layout block that fits ANY pane size and any amount of data — container queries, never the viewport; minWidth; its forms (button, widget, full view). Use when adding a croutonLayoutBlocks block or one overflows a narrow pane.
 allowed-tools: Read, Grep, Glob, Edit, Write
 ---
 
@@ -79,6 +79,77 @@ alone, with its default settings and its default `source` — a page button row'
 (`CroutonLayoutBlockPanel`). A block that needs a collection or a sibling to be useful
 leaves it out.
 
+## Forms: smallest to biggest
+
+Build a block from the smallest size to the biggest (owner, 31 Dec). A block has
+up to three forms:
+
+- **Button** — the smallest (the owner's "cog" and "button"). The layout draws
+  it, not the block: a block named in a layout's `buttons` list at a width is
+  drawn by `CroutonLayoutBlockButton`
+  (`packages/crouton-layout/app/components/LayoutBlockButton.vue`) with the
+  registry's `icon` and `name`, and a tap opens the block. The block's part: a
+  clear `icon` and a short `name`. The button always shows both — there is no
+  icon-only form today. Any registered block can be a button this way.
+  `openable` is something else: it offers the block in a page button row (see
+  above).
+- **Widget** — a small summary: one number, or the few rows that matter most,
+  and a way to the full view. A block that has one declares it **twice, with
+  the same values**: in `variants` on its `CroutonLayoutBlockDefinition`
+  (`packages/crouton-core/app/types/layout-block.ts`), and as a `configSchema`
+  select named `variant` with a `default`:
+
+  ```ts
+  variants: ['full', 'widget'],
+  configSchema: [
+    { name: 'variant', type: 'select', label: 'Form', default: 'full', options: [
+      { label: 'Full view', value: 'full' },
+      { label: 'Widget', value: 'widget' }
+    ] }
+  ]
+  ```
+
+  Without the select, a saved `variant` setting is dropped and the block never
+  gets the prop on a page. A block that already has several looks adds
+  `widget` to that list. The component reads the `variant` prop and draws the
+  full view when it is missing or unknown.
+  Today the form is **one choice for all widths**, saved in the block's own
+  settings. A breakpoint can store `variants`, but published pages and the page
+  editor ignore them, so do not build on a widget at one width only. A button
+  can be set per width.
+- **Full view** — the default.
+
+Not every block has all three. A block with nothing worth summarising has no
+widget — say so by declaring no `variants`.
+
+**Who picks the form.** The owner (in the block's settings; dragging a block
+past its minimum makes it a button, never a widget) and the agent while it
+builds or changes a page: a button through a breakpoint's `buttons`, a widget
+through the block's `config.variant`. The owner's choice wins over the agent's.
+**A block never switches form by itself.** Inside one form the block still
+reflows with container queries (columns collapse, table becomes cards): that is
+the same form at another width, not another form.
+
+**Tell the agent what each form is for.** The agent reads `name` and
+`description` (the page tools' `list_layout_blocks` returns them). So
+`description` says in a few words what the full view shows and, when there is a
+widget, what the widget shows — e.g. `'Live list of bookings; widget: the next
+three and a count'` (example only: the Bookings list has no widget yet).
+
+**`minWidth` stays one number** — the floor of the full view in its narrowest
+container state, whatever form is chosen. Never lower it to the widget's width;
+the widget must also fit at that width. The button plays no part in choosing the
+number.
+
+**Don't copy:** `bookings-filters` (Options) turns into a ⚙︎ by itself below a
+width. That breaks the rule above; do not copy it in a new block (changing it is
+separate work).
+
+**Today:** no bookings block declares `variants`; `list_layout_blocks` returns
+the names of a block's settings (so `variant` shows up) but not their options,
+which is why `description` must name the widget; published pages ignore a
+widget chosen per width.
+
 ## List playbook
 
 - **Column priority + collapse order:** decide which columns drop first as the
@@ -136,6 +207,25 @@ leaves it out.
   or zooms (a map) scrolls the page; panning takes two fingers or a held
   gesture. (owner report 16 Dec; #5256 / PR #5276)
 
+## Data: from nothing to far too much
+
+- Build and check every form at four amounts: **0 rows, 1 row, about 25 rows,
+  1000 rows** — and with one very long name or title. (The amounts are test
+  sizes, not limits.)
+- **Never draw an unbounded number of rows.** A block that loads its own rows
+  asks the server for one page and offers more (generated collections:
+  `useCollectionQuery` with `pagination`, which also gives the total). A block
+  fed by a layout store loads nothing itself: the limit belongs in the store,
+  and the block still draws a limited number and offers more.
+  `CroutonLayoutCollection` and the bookings store load everything today; do
+  not copy that in a new block.
+- Long text is cut with `truncate` or `line-clamp-*`, never allowed to push the
+  pane wider.
+- A list widget shows a fixed small number of rows and the total, whatever the
+  amount.
+- A count or number stays readable at 1000 and above (no overflow out of its
+  box).
+
 ## Check your work
 
 1. Drop the block into a wide pane, then drag it narrow — it should reflow
@@ -148,3 +238,9 @@ leaves it out.
 4. Reload the page with a slow network (DevTools throttling, or Playwright
    `page.route` delaying `/api/**`) — the block shows its loading state, never
    its empty state.
+5. Draw the block as a button (put its id in the layout's `buttons` at a
+   width): the icon and name say what it is.
+6. If it declares a widget: choose it in the block's settings, and check both
+   the widget and the full view at the block's `minWidth`.
+7. Load it with 0, 1, about 25 and 1000 rows and one very long name: no
+   sideways scroll, no endless list, loading never shown as empty.
