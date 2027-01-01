@@ -162,6 +162,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.target.outputs.pr }}
           FAILED: ${{ steps.target.outputs.failed }}
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
         run: |
           # Changed files drive which page is shot when the PR declares no review-surface (#2698).
           # A failed lookup must not kill the run, but it changes which apps are shot (an empty diff or
@@ -177,6 +178,8 @@ jobs:
           D="EOF_$(openssl rand -hex 8)"
           { echo "CHANGED_FILES<<$D"; printf '%s\n' "$CHANGED_FILES"; echo "$D"; } >> "$GITHUB_ENV"
           [ -z "$PR_BODY" ] || { echo "PR_BODY<<$D"; printf '%s\n' "$PR_BODY"; echo "$D"; } >> "$GITHUB_ENV"
+          # Script-only/comment-only screen changes give the start page, not red (#6098); fails toward 1.
+          node scripts/lib/pr-ui-touched.mjs --pr "$PR" --head "$HEAD_SHA" || echo "UI_TOUCHED=1" >> "$GITHUB_ENV"
 
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
         if: ${{ steps.select.outputs.count != '0' && steps.select.outputs.count != '' }}
