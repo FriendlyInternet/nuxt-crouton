@@ -1,6 +1,6 @@
 {
   "as_of": "2027-01-01T13:20:27Z",
-  "data_commit": "2a28179248abe2ce41ae1cc9830b42f62c7cd595",
+  "data_commit": "277a916592ab033d5b549fad8628db4e7338e540",
   "gh_calls": {
     "by_hour": {
       "2026-12-26T00": {
@@ -2791,21 +2791,34 @@
       },
       "2027-01-01T18": {
         "by_workflow": {
-          "automerge-epic-subpr": 112,
-          "build-review": 38,
+          "automerge-epic-subpr": 141,
+          "build-review": 80,
           "deploy-apps": 0,
           "deploy-pocs": 0,
+          "on-comment": 0,
           "on-issue-close": 15,
           "on-pr-close": 5,
-          "preview-screenshot": 12,
+          "pipeline-metrics": 6,
+          "preview-screenshot": 30,
+          "schedule-waves": 3,
           "verify-fix-evidence": 1,
           "work-issue-pidev": 59
         },
-        "core": 212,
+        "core": 300,
         "graphql": 1,
-        "other": 28,
-        "search": 1,
-        "total": 242
+        "other": 37,
+        "search": 2,
+        "total": 340
+      },
+      "2027-01-01T19": {
+        "by_workflow": {
+          "automerge-epic-subpr": 35
+        },
+        "core": 35,
+        "graphql": 0,
+        "other": 0,
+        "search": 0,
+        "total": 35
       }
     },
     "by_week": {
@@ -3842,25 +3855,25 @@
       },
       "2026-W53": {
         "automerge-epic-subpr": {
-          "core": 9947,
+          "core": 10011,
           "graphql": 9,
-          "jobs": 1114,
+          "jobs": 1121,
           "other": 0,
           "paged": 32,
           "refused": 0,
           "search": 0,
-          "total": 9956,
+          "total": 10020,
           "w": 0
         },
         "build-review": {
-          "core": 3487,
+          "core": 3522,
           "graphql": 1,
-          "jobs": 341,
-          "other": 816,
-          "paged": 835,
+          "jobs": 344,
+          "other": 823,
+          "paged": 843,
           "refused": 0,
           "search": 0,
-          "total": 4304,
+          "total": 4346,
           "w": 0
         },
         "decompose-on-issue-pidev": {
@@ -3877,7 +3890,7 @@
         "deploy-apps": {
           "core": 0,
           "graphql": 0,
-          "jobs": 486,
+          "jobs": 489,
           "other": 0,
           "paged": 0,
           "refused": 0,
@@ -3888,7 +3901,7 @@
         "deploy-pocs": {
           "core": 0,
           "graphql": 0,
-          "jobs": 1207,
+          "jobs": 1209,
           "other": 0,
           "paged": 0,
           "refused": 0,
@@ -3954,7 +3967,7 @@
         "on-comment": {
           "core": 4011,
           "graphql": 30,
-          "jobs": 553,
+          "jobs": 554,
           "other": 498,
           "paged": 663,
           "refused": 0,
@@ -3996,14 +4009,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 10296,
+          "core": 10302,
           "graphql": 0,
-          "jobs": 114,
+          "jobs": 115,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 10296,
+          "total": 10302,
           "w": 0
         },
         "postmortem": {
@@ -4018,15 +4031,15 @@
           "w": 0
         },
         "preview-screenshot": {
-          "core": 1465,
+          "core": 1481,
           "graphql": 0,
-          "jobs": 305,
-          "other": 153,
-          "paged": 132,
+          "jobs": 307,
+          "other": 155,
+          "paged": 134,
           "refused": 0,
           "search": 0,
-          "total": 1618,
-          "w": 1525
+          "total": 1636,
+          "w": 1545
         },
         "release": {
           "core": 0,
@@ -4040,14 +4053,14 @@
           "w": 0
         },
         "schedule-waves": {
-          "core": 15,
+          "core": 17,
           "graphql": 0,
-          "jobs": 3,
+          "jobs": 4,
           "other": 0,
           "paged": 0,
           "refused": 0,
-          "search": 3,
-          "total": 18,
+          "search": 4,
+          "total": 21,
           "w": 0
         },
         "teardown-app": {
