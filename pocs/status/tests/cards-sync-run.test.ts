@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStorage, type Storage } from 'unstorage'
 import memory from 'unstorage/drivers/memory'
 import { EPIC_BRANCH, OLD, boardMock, boardQueries, fetchSpy, gh, resetGh } from './helpers/gh-routes'
+import { CLOCK_JOBS } from '../server/utils/clock-jobs'
 
 // T2 (#4234): runCardsSync — the sync with no request, as the clock calls it — reads GitHub with the
 // token it is given and writes the same cards as POST /api/cards/sync. It drives the REAL GitHub
@@ -516,5 +517,59 @@ describe('runCardsSync stores the Changes list copy (#6124)', () => {
     release()
     await Promise.all(handed)
     expect(await kv.getItem(CHANGELOG)).toBeTruthy()
+  })
+})
+
+// T5 (#6132): beside the Changes list copy, every run with a store also stores the Clock list copy
+// (KV `status-clock:<team>`) in the same promise; it never changes the sync's answer or its read-time record.
+describe('runCardsSync stores the Clock list copy (#6132)', () => {
+  const CLOCK = 'status-clock:team1'
+  const CHANGELOG = 'status-changelog:team1'
+  const FINISHED = 'cards-sync:finished:team1'
+  let kv: Storage
+  beforeEach(() => { kv = createStorage({ driver: memory() }) })
+
+  // covers: T5
+  it('a run with a store leaves a clock copy and a changelog copy for the team', async () => {
+    gh.workflows = true
+    await (await runCardsSync())({ token: 't', teamId: 'team1', userId: 'u1', store: kv })
+    const clock = await kv.getItem<any>(CLOCK)
+    expect(clock.readAt.ok).toBe(true)
+    expect(clock.rows).toHaveLength(11)
+    expect(await kv.getItem(CHANGELOG)).toBeTruthy()
+  })
+
+  // covers: T5
+  it('failing clock reads leave the answer and the read-time record as without them', async () => {
+    const strip = (r: any) => ({ ...r, at: 'x', lastOkAt: 'x' })
+    gh.workflows = true
+    const good = await (await runCardsSync())({ token: 't', teamId: 'team1', userId: 'u1', store: kv })
+    const goodRecord = strip(await kv.getItem(FINISHED))
+    expect((await kv.getItem<any>(CLOCK)).readAt.ok).toBe(true)
+    resetGh()
+    created = []
+    const kv2 = createStorage({ driver: memory() })
+    gh.workflows = true
+    for (const j of CLOCK_JOBS) gh.failWorkflow[j.workflow] = 403
+    const failed = await (await runCardsSync())({ token: 't', teamId: 'team1', userId: 'u1', store: kv2 })
+    expect(failed).toEqual(good)
+    expect(strip(await kv2.getItem(FINISHED))).toEqual(goodRecord)
+    expect((await kv2.getItem<any>(CLOCK)).readAt).toMatchObject({ ok: false, problems: 'the status token needs Actions: read' })
+  })
+
+  // covers: T5
+  it('with waitUntil it hands over one promise covering both writers and resolves before it', async () => {
+    gh.workflows = true
+    let release!: () => void
+    gh.holdClosedPulls = new Promise<void>((r) => { release = r })
+    const handed: Promise<unknown>[] = []
+    const out = await (await runCardsSync())({ token: 't', teamId: 'team1', userId: 'u1', store: kv, waitUntil: p => handed.push(p) })
+    expect(out.created).toBe(2)
+    expect(handed).toHaveLength(1)
+    expect(await kv.getItem(CHANGELOG)).toBeNull() // the changelog write is still held
+    release()
+    await Promise.all(handed)
+    expect(await kv.getItem(CHANGELOG)).toBeTruthy()
+    expect(await kv.getItem(CLOCK)).toBeTruthy()
   })
 })

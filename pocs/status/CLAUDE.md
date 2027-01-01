@@ -20,7 +20,11 @@ Every run that reaches `runCardsSync` (not a throttled one) ends by writing KV `
 type, key and the 40-min `READ_FRESH_MS` in `shared/read-at.ts`), then stores the Changes list copy in KV
 `status-changelog:<team>` = `{ rows, readAt }` (#6124; `writeChangelog`, `server/utils/changelog-write.ts`; 1–3 fresh
 GitHub reads; handed to `waitUntil` by `POST /api/cards/sync`, awaited by the clock; a failure there never changes the
-sync's result or its read-time record). `GET /api/status/board` returns it as `readAt`, and the
+sync's result or its read-time record), and beside it the Clock list copy in KV `status-clock:<team>` = `{ rows, readAt }`
+(#6132; `writeClock`, `server/utils/clock-write.ts`; 22 fresh GitHub reads, +2 per cancelled clock run that started no
+job; runs beside `writeChangelog` in one promise). Both copies use one shape and one next-copy rule (`StoredCopy` /
+`nextCopy`, `server/utils/stored-copy.ts`). Each clock row is judged at the moment of the read, never when the list is
+opened; the inbox-check row is built live by the endpoint. `GET /api/status/board` returns it as `readAt`, and the
 owner-only `GET /api/cards/read-at` returns it as `data`. `ReadAt.vue` (rule: `readAtLine` in `app/utils/read-at.ts`)
 shows it at the top of the inbox and the Pipeline tab: a warning when nothing was read or the last good read is > 40 min
 old, otherwise 'GitHub read at HH:mm · N minutes ago' (Europe/Brussels), with '· with problems' when some read failed.
@@ -85,7 +89,7 @@ The GitHub notes on top of the map and the inbox are one component, `components/
 The bottom bar (#5961, `components/AppBar.vue`: Map `/`, More `/more` since #6028; which entry is marked is `barEntryFor` in `app/utils/app-bar.ts`: `/` and `/map` mark Map, `/inbox`, `/apps` and `/connections` mark More) lives only in the named layout `layouts/with-bar.vue`. Every signed-in page declares `layout: 'with-bar'` in its `definePageMeta` (`signin.vue` and `auth/` keep `layout: false`); `tests/app-bar-rule.test.ts` enforces it. The bar has no z-index on purpose (pop-ups and the feedback glasses stay on top; it keeps `pe-16` free for the glasses); page content with its own z-index gets `isolate` on its row (`ClockTab.vue`).
 The Changelog tags each merged PR from its linked issue's `app:`/`poc:`/`pkg:` label (one issue search in `writeChangelog` (`server/utils/changelog-write.ts`); `GET /api/status/changelog` reads only the KV copy and never GitHub — before the first write it answers `data: null, readAt: null` with 'Not read yet. The list fills in at the next read of GitHub.'; rules in `server/utils/changelog-core.ts`; bookkeeping labels never decide a tag), groups rows by Brussels day and hides chores behind "Show chores".
 
-Every GitHub read through `ghFetch` (`server/utils/github.ts`) carries `fetchedAt`, the time GitHub was really asked. A cached answer (cache `status-gh-2`, 5 min) keeps its first time, and `fresh: true` is now. Reads made with a request are noted on `event.context.ghReads`. `ghReadAt(event, error)` (pure rule `readAtFromReads` in `github-core.ts`) turns them into a `ReadAtRecord` whose `at` is the oldest ok read, or `ok: false` when none succeeded. The totest, decisions, clock and apps endpoints send it as `readAt`; changelog sends the stored copy's `readAt` (when the copy was made). `decisions` answers `data: null` instead of a 502 when both epic lists fail, and `apps` puts the inbox database error in `inboxError`, keeping `error` for GitHub only.
+Every GitHub read through `ghFetch` (`server/utils/github.ts`) carries `fetchedAt`, the time GitHub was really asked. A cached answer (cache `status-gh-2`, 5 min) keeps its first time, and `fresh: true` is now. Reads made with a request are noted on `event.context.ghReads`. `ghReadAt(event, error)` (pure rule `readAtFromReads` in `github-core.ts`) turns them into a `ReadAtRecord` whose `at` is the oldest ok read, or `ok: false` when none succeeded. The totest, decisions and apps endpoints send it as `readAt`; changelog and clock send their stored copy's `readAt` (when the copy was made). `decisions` answers `data: null` instead of a 502 when both epic lists fail, and `apps` puts the inbox database error in `inboxError`, keeping `error` for GitHub only.
 Where the line shows (#5782): `ReadAt.vue` is the first child of every dashboard tab (Apps, Decisions, Changelog, Clock, Pipeline), above filters and the loading line; nothing while the first load is pending. Decisions, Changelog and Clock show their own endpoint's `readAt`. The Apps tab shows the apps and totest records joined by `olderReadAt` (`app/utils/read-at.ts`): both ok → the older one, problems joined; one failed → still ok, its text (or "to test could not be read") as problems; both failed → the warning. These tabs no longer pass `:error` to `LoadState` (the line carries it); the Apps tab keeps an alert for `inboxError` only.
 Re-read on return (#5782): `pages/apps.vue` keeps per endpoint `loadedAt`, the client time its last load finished (`loadFinishedAt`, set in `onMounted` for data that came with the page and on each `status` change; never reset to null). Selecting a tab, or the page becoming visible again, re-reads that tab via its `useFetch` `refresh` when `tabRereadDue` says so: 5 min (`TAB_REREAD_MS`) after `loadedAt`, visible and not pending; no known time → no re-read. The Apps tab re-reads both apps and totest. No timer.
 
@@ -259,6 +263,9 @@ status token needs Actions: read (every row shows `unknown`). A 12th row, `inbox
 record (`cardsSyncStatus` in `clock-status-core.ts`): ok < 40 min, failed when `ok` is false, missed when older, grey
 `before-clock` with no record before `CARDS_SYNC_SINCE` or on a Worker without the clock; its read errors are row text,
 not the tab banner.
+`GET /api/status/clock` reads only the stored copy (KV `status-clock:<team>`, #6132) and never GitHub; the rows are as
+of the copy's `readAt`, and one job's row error shows as the line's problems; only the inbox-check row is built live.
+Before the first write it answers the inbox row alone with 'Not read yet. The list fills in at the next read of GitHub.'
 
 ## GitHub webhook
 

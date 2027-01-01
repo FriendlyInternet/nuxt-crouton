@@ -5,9 +5,10 @@
 // labels and stays silent; a failed PR read keeps the earlier rows, marked not ok. Never throws.
 import type { Storage } from 'unstorage'
 import {
-  buildChangelog, changelogKey, issueLabelMap, issueSearchPath, nextSnapshot,
+  buildChangelog, changelogKey, issueLabelMap, issueSearchPath,
   type ChangelogRow, type ChangelogSnapshot, type GhIssueLabels, type GhPull
 } from './changelog-core'
+import { nextCopy } from './stored-copy'
 import { ghFetch, type GhSource } from './github'
 
 const REPO = 'FriendlyInternet/nuxt-crouton'
@@ -45,7 +46,7 @@ export async function writeChangelog({ gh, teamId, store, now = new Date() }: {
       const issues = await readIssueLabels(gh, data)
       read = { rows: buildChangelog(data, now, 30, issues), error: null }
     }
-    await store.setItem(changelogKey(teamId), nextSnapshot(prev ?? null, read, now.toISOString()))
+    await store.setItem(changelogKey(teamId), nextCopy(prev ?? null, read, now.toISOString()))
   } catch (e) {
     console.error('[changelog-write]', e)
   }

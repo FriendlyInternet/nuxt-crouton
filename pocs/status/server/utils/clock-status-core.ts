@@ -197,6 +197,19 @@ export function cardsSyncStatus(record: CardsSyncRecord | null, now: Date, clock
   return { ...base, state: 'ok' }
 }
 
+/** The KV key holding `teamId`'s stored Clock list (written by `writeClock`, read by GET /api/status/clock, #6132). */
+export const clockKey = (teamId: string) => `status-clock:${teamId}`
+
+/**
+ * The writer's read of the job rows (#6132): every row `unknown` with an error (nothing could be read,
+ * e.g. the token lacks Actions: read) → a failed read with the first row's error; otherwise a good read,
+ * in which one job's failed read stays that row's own `unknown` with its reason.
+ */
+export function clockRead(rows: JobStatus[]): { rows: JobStatus[] | null, error: string | null } {
+  if (rows.length > 0 && rows.every(r => r.state === 'unknown' && r.error)) return { rows: null, error: rows[0]!.error! }
+  return { rows, error: null }
+}
+
 /** A GitHub read error in words the owner can act on (403 = the status token lacks Actions: read). */
 export function readError(error: string): string {
   return /GitHub 403\b/.test(error) ? 'the status token needs Actions: read' : error
