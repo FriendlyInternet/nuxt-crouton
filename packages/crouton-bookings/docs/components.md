@@ -105,6 +105,7 @@ File: `app/components/Layout/List.vue`
 | `creatingAt` | `Date \| null` | `null` | no |  |
 | `isDayFullyBooked` | `((date: Date) => boolean)` | `undefined` | no |  |
 | `scrollRoot` | `HTMLElement \| "page" \| null` | `null` | no | Scroll container the list lives in; `'page'` = no scroll of its own, the page scrolls; when unset the block scrolls its own box |
+| `variant` | `string` | `"full"` | no | Form (#6112): `full` = the list, `widget` = next three + a count |
 
 | Event | Payload |
 | --- | --- |
