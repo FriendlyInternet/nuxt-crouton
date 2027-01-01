@@ -9,6 +9,7 @@
  * - CSV: Returns text/csv with headers
  * - JSON: Returns array of events
  */
+import { defineEventHandler, getQuery } from 'nuxt/server'
 import { and } from 'drizzle-orm'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 import { croutonEvents } from '../../../../database/schema'
@@ -65,8 +66,8 @@ export default defineEventHandler(async (event) => {
       ...rows.map((row: string[]) => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
     ].join('\n')
 
-    setHeader(event, 'Content-Type', 'text/csv')
-    setHeader(event, 'Content-Disposition', `attachment; filename="audit-log-${new Date().toISOString().split('T')[0]}.csv"`)
+    event.res.headers.set('Content-Type', 'text/csv')
+    event.res.headers.set('Content-Disposition', `attachment; filename="audit-log-${new Date().toISOString().split('T')[0]}.csv"`)
 
     return csvContent
   }

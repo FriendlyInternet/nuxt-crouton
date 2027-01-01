@@ -1,5 +1,6 @@
 // Generated with JSON field post-processing support (v2025-01-11)
 import { eq, and, desc, inArray } from 'drizzle-orm'
+import { createError } from 'nuxt/server'
 import { alias } from 'drizzle-orm/sqlite-core'
 import * as tables from './schema'
 import type { CroutonAsset, NewCroutonAsset } from '../../types'

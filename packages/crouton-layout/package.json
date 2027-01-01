@@ -68,7 +68,7 @@
     "@fyit/crouton-auth": "workspace:0.2.4",
     "@fyit/crouton-core": "workspace:0.2.4",
     "@nuxt/ui": "^4.11.0",
-    "nuxt": "^4.0.0"
+    "nuxt": "^4.7.0"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "catalog:",

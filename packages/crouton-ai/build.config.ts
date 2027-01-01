@@ -41,6 +41,7 @@ export default defineBuildConfig({
     '@nuxt/kit',
     '@nuxt/schema',
     'h3',
+    'nitropack',
     'vue',
     'nuxt',
     'ai',

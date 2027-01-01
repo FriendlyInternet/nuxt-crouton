@@ -1,3 +1,4 @@
+import { createError, defineEventHandler, readBody } from 'nuxt/server'
 import { generateText } from 'ai'
 import { fetchReferencePage } from '../../utils/fetch-reference-page'
 

@@ -1,3 +1,4 @@
+import { defineEventHandler } from 'nuxt/server'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { readTeamSavedBlocks } from '../../../../utils/saved-blocks'
 

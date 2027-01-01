@@ -32,7 +32,7 @@
     "@fyit/crouton-auth": "workspace:0.2.4",
     "@fyit/crouton-core": "workspace:0.2.4",
     "@fyit/crouton-collab": "workspace:0.2.4",
-    "nuxt": "^3.0.0 || ^4.0.0"
+    "nuxt": "^4.7.0"
   },
   "dependencies": {
     "@fyit/crouton-collab": "workspace:*",

@@ -1,7 +1,7 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
 import { z } from 'zod'
-import { useNitroApp } from 'nitropack/runtime'
+import { defineEventHandler, readValidatedBody, useServerHooks } from 'nuxt/server'
 import { createCroutonAsset } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 
@@ -35,7 +35,7 @@ export default defineEventHandler(async (event) => {
   // One Activité `create` (the row only, never file bytes); awaited and guarded:
   // a hook failure never fails the save (#4785)
   try {
-    await useNitroApp().hooks.callHook('crouton:activity', {
+    await useServerHooks().callHook('crouton:activity', {
       event, teamId: team.id, operation: 'create', collection: 'croutonAssets',
       itemId: (result as any).id, after: result as Record<string, unknown>, source: 'crouton-assets',
     })

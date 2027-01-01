@@ -2,13 +2,14 @@
 // Only a team admin may delete a product; the query only matches this team's rows.
 // Before deleting, packages that store product ids may refuse it through the
 // `crouton:catalog:before-delete-product` hook (#4278).
+import { createError, defineEventHandler, getRouterParams, useServerHooks } from 'nuxt/server'
 import { eq, and } from 'drizzle-orm'
 import { catalogProducts } from '../../../../database/schema'
 import { deleteCatalogProduct } from '../../../../database/queries'
 import { requireTeamAdmin } from '@fyit/crouton-auth/server/utils/team'
 
 export default defineEventHandler(async (event) => {
-  const { productId } = getRouterParams(event)
+  const { productId } = getRouterParams(event, { decode: true })
   if (!productId) {
     throw createError({ status: 400, statusText: 'Missing product ID' })
   }
@@ -16,7 +17,7 @@ export default defineEventHandler(async (event) => {
 
   const payload = { teamId: team.id, productId, blockers: [] as string[] }
   try {
-    await useNitroApp().hooks.callHook('crouton:catalog:before-delete-product', payload)
+    await useServerHooks().callHook('crouton:catalog:before-delete-product', payload)
   } catch (err) {
     console.error('[crouton-catalog] before-delete-product hook failed:', err)
     throw createError({
@@ -41,7 +42,7 @@ export default defineEventHandler(async (event) => {
 
   // One Activité `delete` with the row as it was; awaited and guarded: a hook failure never fails the delete (#4785)
   try {
-    await useNitroApp().hooks.callHook('crouton:activity', {
+    await useServerHooks().callHook('crouton:activity', {
       event, teamId: team.id, operation: 'delete', collection: 'catalogProducts',
       itemId: productId, before, source: 'crouton-catalog',
     })

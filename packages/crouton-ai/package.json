@@ -59,7 +59,7 @@
     "@ai-sdk/ui-utils": "^1.0.0"
   },
   "peerDependencies": {
-    "nuxt": "^4.0.0",
+    "nuxt": "^4.7.0",
     "@nuxt/ui": "^4.3.0"
   },
   "devDependencies": {

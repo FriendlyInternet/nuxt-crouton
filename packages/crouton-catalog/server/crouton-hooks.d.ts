@@ -12,6 +12,14 @@ declare module 'nitropack' {
   }
 }
 
+// Nuxt's `useServerHooks()` from `nuxt/server` (#6123), which the delete route calls;
+// it returns the same hooks object as useNitroApp().hooks.
+declare module 'nuxt/schema' {
+  interface NuxtServerHooks {
+    'crouton:catalog:before-delete-product': (payload: CatalogBeforeDeleteProductPayload) => void | Promise<void>
+  }
+}
+
 /**
  * Payload for the crouton:catalog:before-delete-product Nitro hook.
  *

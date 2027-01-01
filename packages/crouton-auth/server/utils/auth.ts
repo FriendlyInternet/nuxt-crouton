@@ -18,6 +18,7 @@
  * ```
  */
 import type { H3Event } from 'h3'
+import type { ServerEvent } from './server-event'
 import type { User, Team, Member } from '../../types/auth'
 import { getServerSession } from './useServerAuth'
 import {
@@ -48,7 +49,7 @@ export interface AuthTeamContext extends AuthContext {
  * @returns Authenticated user
  * @throws 401 Unauthorized if not authenticated
  */
-export async function requireAuth(event: H3Event): Promise<User> {
+export async function requireAuth(event: ServerEvent): Promise<User> {
   const session = await getServerSession(event)
 
   if (!session?.user) {

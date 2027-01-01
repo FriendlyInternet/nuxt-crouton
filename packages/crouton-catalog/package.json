@@ -58,7 +58,7 @@
     "@fyit/crouton-i18n": "workspace:*"
   },
   "peerDependencies": {
-    "nuxt": "^4.0.0",
+    "nuxt": "^4.7.0",
     "@fyit/crouton-auth": "workspace:0.2.4",
     "@fyit/crouton-core": "workspace:0.2.4",
     "zod": "^3.0.0"
