@@ -58,6 +58,8 @@
       "replace": "Vervangen",
       "unknownBlock": "Onbekend blok:",
       "remove": "{name} verwijderen",
+      "unlink": "Loskoppelen van deze pagina",
+      "unlinkHint": "Een losse kopie, alleen op deze pagina.",
       "saveAsBlock": "Opslaan als blok",
       "savedBlock": "Opgeslagen blok"
     },

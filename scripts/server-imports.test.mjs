@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** Packages whose server code imports its helpers itself. Each later ticket adds its package. */
-export const FINISHED = ['crouton-i18n']
+export const FINISHED = ['crouton-i18n', 'crouton-core']
 
 /** What `nuxt/server` 4.7.1 exports, plus the Nitro/h3 helpers it does not (ticket step 6). */
 export const HELPERS = [

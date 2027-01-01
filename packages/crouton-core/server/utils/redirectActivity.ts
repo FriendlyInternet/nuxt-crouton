@@ -3,8 +3,7 @@
  * guarded `crouton:activity` hook call. Neither ever throws — recording must never
  * fail a save.
  */
-import type { H3Event } from 'h3'
-import { useNitroApp } from 'nitropack/runtime'
+import { type RequestEvent, useServerHooks } from 'nuxt/server'
 import { getCroutonRedirectsByIds } from '../database/queries/redirects'
 
 type Row = Record<string, unknown>
@@ -20,7 +19,7 @@ export async function readRedirectBefore(teamId: string, redirectId: string): Pr
 }
 
 export interface RedirectActivityInput {
-  event: H3Event
+  event: RequestEvent
   teamId: string
   operation: 'create' | 'update' | 'delete'
   itemId: string
@@ -31,7 +30,7 @@ export interface RedirectActivityInput {
 /** Ask for one Activité entry for a redirect save; a hook failure is only logged. */
 export async function recordRedirectActivity(input: RedirectActivityInput): Promise<void> {
   try {
-    await useNitroApp().hooks.callHook('crouton:activity', {
+    await useServerHooks().callHook('crouton:activity', {
       ...input,
       collection: 'croutonRedirects',
       source: 'crouton-core'

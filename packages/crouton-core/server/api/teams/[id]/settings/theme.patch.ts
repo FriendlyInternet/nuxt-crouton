@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 import { useDB, eq } from '@fyit/crouton-auth/server/utils/database'
 import { teamSettings, type TeamThemeSettings } from '@fyit/crouton-auth/server/database/schema/auth'
+import { createError, defineEventHandler, readBody } from 'nuxt/server'
 
 // Validation schema for theme settings
 const themeSettingsSchema = z.object({

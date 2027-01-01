@@ -1,4 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { fakeRedirectEvent } from './helpers/nuxtEventUrl'
+
+// The real `nuxt/server` module (#6104); only the helpers a test steers are replaced.
+const steer = vi.hoisted(() => ({
+  defaultTeamSlug: undefined as string | undefined,
+  sendRedirect: (..._a: any[]): any => undefined
+}))
+vi.mock('nuxt/server', async orig => ({
+  ...(await orig<typeof import('nuxt/server')>()),
+  sendRedirect: (...a: any[]) => steer.sendRedirect(...a),
+  useRuntimeConfig: () => ({ public: { crouton: { auth: { teams: { defaultTeamSlug: steer.defaultTeamSlug } } } } })
+}))
 
 vi.mock('../server/database/queries/redirects', () => ({
   getActiveCroutonRedirects: vi.fn(async () => [
@@ -24,9 +36,6 @@ describe('isSafeRedirectPath', () => {
 })
 
 describe('validateRedirectInput', () => {
-  beforeEach(() => {
-    ;(globalThis as any).createError = (e: any) => Object.assign(new Error(e.statusText), e)
-  })
   it('accepts allowed status codes', () => {
     expect(validateRedirectInput({ fromPath: '/a', toPath: '/b', statusCode: 308 }).statusCode).toBe('308')
   })
@@ -66,13 +75,11 @@ describe('redirects middleware', () => {
     getTeamBySlug.mockReset()
     getTeamBySlug.mockImplementation(async (_e: any, slug: string) => (typeof team === 'function' ? team(slug) : team))
     sendRedirect.mockClear()
-    ;(globalThis as any).defineEventHandler = (fn: any) => fn
-    ;(globalThis as any).getRequestPath = () => path
-    ;(globalThis as any).sendRedirect = sendRedirect
-    ;(globalThis as any).useRuntimeConfig = () => ({ public: { crouton: { auth: { teams: { defaultTeamSlug } } } } })
+    steer.sendRedirect = sendRedirect
+    steer.defaultTeamSlug = defaultTeamSlug
     vi.doMock('@fyit/crouton-auth/server/utils/team', () => ({ getTeamBySlug }))
     const mod = await import('../server/middleware/redirects')
-    return (mod.default as any)({ context: ctx })
+    return (mod.default as any)(fakeRedirectEvent(path, ctx))
   }
 
   it('nothing resolvable (unknown slug, no custom domain) => no redirect', async () => {
@@ -103,7 +110,7 @@ describe('redirects middleware', () => {
     getTeamBySlug.mockResolvedValue({ id: 'B' })
     const mod: any = await import('../server/middleware/redirects')
     sendRedirect.mockClear()
-    await mod.default({ context: {} })
+    await mod.default(fakeRedirectEvent('/acme/old'))
     expect(getTeamBySlug).toHaveBeenCalledTimes(2)
     expect(sendRedirect).not.toHaveBeenCalled()
   })

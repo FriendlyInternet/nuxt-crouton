@@ -197,7 +197,7 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
   it('T3 — en, nl and fr carry the same layout.block keys; fr makePoint names the width', () => {
     const expected = [
       'edit', 'preview', 'clear', 'blocks', 'noBlocks', 'dropHere',
-      'closeConfig', 'empty', 'replace', 'unknownBlock', 'remove',
+      'closeConfig', 'empty', 'replace', 'unknownBlock', 'remove', 'unlink', 'unlinkHint',
       // groups (#5264)
       'group', 'groupName', 'startNewGroup', 'joinGroup', 'groupSettings',
       // saved blocks (#5338)

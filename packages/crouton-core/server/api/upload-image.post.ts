@@ -1,4 +1,4 @@
-import { useNitroApp } from 'nitropack/runtime'
+import { createError, defineEventHandler, useRuntimeConfig, useServerHooks } from 'nuxt/server'
 import { requireServerSession } from '@fyit/crouton-auth/server/utils/useServerAuth'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { DEFAULT_ALLOWED_TYPES } from '../utils/upload-types'
@@ -17,13 +17,13 @@ export default defineEventHandler(async (event) => {
   }
 
   // Get upload constraints from runtime config
-  const config = useRuntimeConfig(event)
+  const config = useRuntimeConfig()
   const uploadConfig = (config.public as any)?.croutonUpload || {} as Record<string, any>
   const maxSize = uploadConfig.maxSize || '10MB'
   // `[]` must mean "use defaults" — ensureBlob skips the check on an empty list
   const allowedTypes: string[] = uploadConfig.allowedTypes?.length ? uploadConfig.allowedTypes : DEFAULT_ALLOWED_TYPES
 
-  const form = await readFormData(event)
+  const form = await event.req.formData()
   const file = form.get('image') || form.get('file')
 
   if (!(file instanceof Blob)) {
@@ -59,8 +59,7 @@ export default defineEventHandler(async (event) => {
   })
   const duration = Date.now() - startTime
 
-  const nitroApp = useNitroApp()
-  nitroApp.hooks.callHook('crouton:operation', {
+  Promise.resolve(useServerHooks().callHook('crouton:operation', {
     type: 'asset:uploaded',
     source: 'crouton-assets',
     userId,
@@ -71,7 +70,7 @@ export default defineEventHandler(async (event) => {
       pathname: blobObject.pathname,
       duration,
     },
-  }).catch(() => {})
+  })).catch(() => {})
 
   return {
     pathname: blobObject.pathname,

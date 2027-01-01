@@ -10,7 +10,10 @@
       { "path": "/api/teams/{teamId}/crouton-events" },
       { "path": "/api/teams/{teamId}/crouton-operations" },
       { "path": "/__review" },
-      { "path": "/api/collab/token?teamId={teamId}&room={teamId}:pagesPages:smoke", "expectIncludes": "token" }
+      { "path": "/api/collab/token?teamId={teamId}&room={teamId}:pagesPages:smoke", "expectIncludes": "token" },
+      { "path": "/api/teams/{teamId}/crouton-redirects", "expectStatus": [200] },
+      { "path": "/api/teams/{teamId}/settings/site", "expectStatus": [200], "expectIncludes": "teamLogo" },
+      { "path": "/api/teams/{teamId}/settings/theme", "expectStatus": [200] }
     ]
   }
 }

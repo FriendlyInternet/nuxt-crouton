@@ -41,8 +41,11 @@ export function makeLeaf(
   }
 }
 
-/** Replace the node at `path` with `next` (or remove it when `next` is null). */
-function replaceAt(
+/**
+ * Replace the node at `path` with `next` (or remove it when `next` is null). Exported for
+ * `unlinkNested` in `layout-sizes.ts` (#6094).
+ */
+export function replaceAt(
   root: LayoutNode,
   path: NodePath,
   next: LayoutNode | null,

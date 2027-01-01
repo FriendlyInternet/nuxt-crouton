@@ -117,9 +117,12 @@ first-match reader always takes it), and a `## 🤖 For agents` section of fixed
 before `Dedup-checked:`; none may hold a picture-before-building phrase (`SIGNOFF_PATTERN`, tests enforce it).
 A site body has `👁 What to look at: none — an empty new site; the owner opens the preview himself` right after the provenance
 header, and after the description a `## 🤖 For agents` list of fixed lines (`siteAgentLines`): the name-clash check, `pnpm build:packages`,
-the one `pnpm crouton init <name> --site --poc --domain pmcp.dev --owner-email <name>@maartenlauwaert.eu` command, never
+the one `pnpm crouton init <name> --site --poc --domain <newSiteStagingDomain> --owner-email <name>@<newSiteOwnerDomain> --email-from <newSiteEmailFrom>`
+command (the three `runtimeConfig.newSite*` settings, Worker vars in `wrangler.jsonc` env.staging; a site ask is refused with
+'the settings for new sites are not complete: …' when one is empty, #6100), never
 `poc:scaffold-deploy`, commit the migrations and `--lockfile-only` lockfile, regenerate `app-urls.generated.json` and the db-tool
-workflows, `FRESH`, the `poc:<name>` label, nothing in `packages/`, empty site only, the rest listed as still to do.
+workflows, `FRESH`, the `poc:<name>` label, nothing in `packages/`, empty site only, the rest listed as still to do, and
+the PR names the staging sign-up link (`https://<name>.<newSiteStagingDomain>/auth/register?email=…`).
 `start_work` accepts a marker with or without `block=`. `start_work { number }` adds `plan-first` then `work-this` only to an open issue (not a PR) created by
 the token's account with the marker on its FIRST line (a trailing `\r` ignored) and none of `work-this`, `parked`,
 `status:blocked`, `no-plan`; anything else is refused with zero writes. A 403/404 names the missing "Issues: Read and write". Never call `fetch` as a property of an object (`gh.fetchImpl(...)`): Cloudflare Workers throw "Illegal invocation" when `fetch` runs with a non-global `this`; take it into a local first (`const { fetchImpl } = gh`). The test fake in `tests/ask-work-core.test.ts` enforces this (#5678).
