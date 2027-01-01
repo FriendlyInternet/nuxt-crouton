@@ -33,7 +33,8 @@ concurrency:
 jobs:
   digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # 45: the app start check (#6102) takes up to 25 of it, the rest is ~3 min.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,10 +75,32 @@ jobs:
           pnpm --filter @fyit/crouton-auth build
           node scripts/app-collection-drift.mjs --json --out app-collection-drift.json
 
+      # Report-only (#6102): start every app with a database on an empty local database and sign in.
+      # The seed needs better-sqlite3's native binding (install ran with --ignore-scripts) and every @fyit/* dist.
+      - name: Build better-sqlite3's native binding
+        if: steps.gate.outputs.send == 'true'
+        # why: a failed rebuild must not skip the digest; the app check then reports each app as broken.
+        continue-on-error: true
+        run: pnpm rebuild better-sqlite3
+
+      - uses: ./.github/actions/warm-packages
+        if: steps.gate.outputs.send == 'true'
+        # why: a failed package build must not skip the digest; the app check then reports each app as broken.
+        continue-on-error: true
+
+      - name: Apps start and sign in
+        id: appstart
+        if: steps.gate.outputs.send == 'true'
+        # A broken app is a line in the report, not a red run; only a report that could not run fails this step.
+        continue-on-error: true
+        timeout-minutes: 25
+        run: node scripts/app-start-report.mjs --json --out app-start-report.json
+
       - name: Gather repo drift
         if: steps.gate.outputs.send == 'true'
         env:
           APP_COLLECTION_DRIFT_FILE: app-collection-drift.json
+          APP_START_REPORT_FILE: app-start-report.json
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DIGEST_REPO: ${{ github.repository }}
           OWNER_LOGIN: ${{ vars.PIPELINE_OWNER || 'pmcp' }}
@@ -135,12 +158,22 @@ jobs:
           path: |
             housekeeping.data.json
             app-collection-drift.json
+            app-start-report.json
             housekeeping-*.md
           if-no-files-found: ignore
 
-      # The drift report failed behind continue-on-error: the digest still shipped, now say so (#5756).
-      - name: End red when the drift report failed
-        if: always() && steps.drift.outcome == 'failure'
+      # A report failed behind continue-on-error: the digest still shipped, now say so (#5756, #6102).
+      # A broken app does not get here — only a report step that could not run.
+      - name: End red when a report failed
+        if: always() && (steps.drift.outcome == 'failure' || steps.appstart.outcome == 'failure')
+        env:
+          DRIFT_OUTCOME: ${{ steps.drift.outcome }}
+          APPSTART_OUTCOME: ${{ steps.appstart.outcome }}
         run: |
-          echo "::error::The app collection drift report could not run — the digest shipped without it; see the 'App collection drift' step."
+          if [ "$DRIFT_OUTCOME" = "failure" ]; then
+            echo "::error::The app collection drift report could not run — the digest shipped without it; see the 'App collection drift' step."
+          fi
+          if [ "$APPSTART_OUTCOME" = "failure" ]; then
+            echo "::error::The app start check could not run — the digest shipped without it; see the 'Apps start and sign in' step."
+          fi
           exit 1
