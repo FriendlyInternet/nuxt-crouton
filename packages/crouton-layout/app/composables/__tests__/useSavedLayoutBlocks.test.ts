@@ -11,15 +11,17 @@ let calls: { url: string, opts: Record<string, any> }[] = []
 let team: string | null = 'team-1'
 let data = ref<unknown>(undefined)
 const refresh = vi.fn()
+let status = ref('idle')
 
 beforeEach(() => {
   calls = []
   team = 'team-1'
   data = ref(undefined)
+  status = ref('idle')
   vi.stubGlobal('useTeamContext', () => ({ getTeamId: () => team }))
   vi.stubGlobal('useFetch', (url: string, opts: Record<string, any>) => {
     calls.push({ url, opts })
-    return { data, refresh }
+    return { data, refresh, status }
   })
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -62,5 +64,13 @@ describe('T6 — useSavedLayoutBlocks', () => {
     data.value = [row]
     expect(rows.value).toEqual([row])
     expect(r).toBe(refresh)
+  })
+
+  // covers: T7 (#6094)
+  it('returns the load status useFetch gave', () => {
+    const { status: s } = useSavedLayoutBlocks({ immediate: true })
+    expect(s).toBe(status)
+    status.value = 'success'
+    expect(s.value).toBe('success')
   })
 })

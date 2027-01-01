@@ -58,6 +58,8 @@
       "replace": "Replace",
       "unknownBlock": "Unknown block:",
       "remove": "Remove {name}",
+      "unlink": "Unlink from this page",
+      "unlinkHint": "A loose copy, on this page only.",
       "saveAsBlock": "Save as block",
       "savedBlock": "Saved block"
     },
