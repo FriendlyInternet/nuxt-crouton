@@ -7,6 +7,7 @@
   "smoke": {
     "reads": [
       { "path": "/api/teams/{teamId}/pages-pages" },
+      { "path": "/api/webhooks/resend", "expectStatus": 405 },
       { "path": "/api/teams/{teamId}/pages" },
       { "path": "/api/teams/{teamId}/pages?pageType=pages:footer" },
       {

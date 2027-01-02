@@ -23,8 +23,24 @@ declare module 'nitropack' {
     'crouton:auth:email:result': (payload: CroutonAuthEmailResultPayload) => void | Promise<void>
 
     /** Provider delivery confirmation, already translated into our own states (#3419). */
-    'crouton:email:delivery': (payload: { providerId: string, to?: string, state: 'delivered' | 'bounced' | 'delayed' | 'complained', detail?: string }) => void | Promise<void>
+    'crouton:email:delivery': (payload: CroutonEmailDeliveryPayload) => void | Promise<void>
   }
+}
+
+// `useServerHooks()` from nuxt/server (#6141) types its hooks from NuxtServerHooks; it returns
+// the same hooks object as useNitroApp().hooks.
+declare module 'nuxt/schema' {
+  interface NuxtServerHooks {
+    'crouton:email:delivery': (payload: CroutonEmailDeliveryPayload) => void | Promise<void>
+  }
+}
+
+/** Provider delivery confirmation, already translated into our own states (#3419). */
+export interface CroutonEmailDeliveryPayload {
+  providerId: string
+  to?: string
+  state: 'delivered' | 'bounced' | 'delayed' | 'complained'
+  detail?: string
 }
 
 /**

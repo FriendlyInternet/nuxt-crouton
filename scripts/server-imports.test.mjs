@@ -16,7 +16,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const FINISHED = [
   'crouton-i18n', 'crouton-core',
   // #6123
-  'crouton-admin', 'crouton-ai', 'crouton-assets', 'crouton-catalog', 'crouton-events', 'crouton-flow', 'crouton-layout'
+  'crouton-admin', 'crouton-ai', 'crouton-assets', 'crouton-catalog', 'crouton-events', 'crouton-flow', 'crouton-layout',
+  // #6141
+  'crouton-email', 'crouton-maps'
 ]
 
 /** What `nuxt/server` 4.7.1 exports, plus the Nitro/h3 helpers it does not (ticket step 6). */

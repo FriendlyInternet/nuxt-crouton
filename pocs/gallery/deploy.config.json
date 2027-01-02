@@ -8,6 +8,8 @@
       { "path": "/test1/en/welcome", "expectStatus": 200, "expectIncludes": "demo-pagina" },
       { "path": "/test1/fr/welcome", "expectStatus": 200, "expectIncludes": "Aller au contenu" },
       { "path": "/api/teams/{teamId}/crouton-events" },
+      { "path": "/api/webhooks/resend", "expectStatus": 405 },
+      { "path": "/api/maps/geocode", "expectStatus": 400 },
       { "path": "/api/teams/{teamId}/crouton-operations" },
       { "path": "/__review" },
       { "path": "/api/collab/token?teamId={teamId}&room={teamId}:pagesPages:smoke", "expectIncludes": "token" },

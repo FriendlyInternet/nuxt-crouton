@@ -188,7 +188,7 @@ Run Nominatim and set `NOMINATIM_URL` — the server proxy uses it transparently
 - **Extends**: `@fyit/crouton-core`
 - **Core**: `@geoql/v-maplibre ^3.0.1`, `maplibre-gl ^6.14.0` (v6 is ESM-only:
   import named exports, there is no `default` export)
-- **Peer deps**: `nuxt ^4.0.0`, `@nuxt/ui ^4.3.0`
+- **Peer deps**: `nuxt ^4.7.0`, `@nuxt/ui ^4.3.0`
 - **Worker pin (#2291):** `@geoql/v-maplibre` bundles its own maplibre worker
   (3.0.1 → maplibre 6.10.0). `Map.vue` sets maplibre's own worker
   (`maplibre-gl/dist/maplibre-gl-worker.mjs?url`) first, so the worker always
