@@ -33,13 +33,16 @@ function flattenEntry(path: string, value: unknown): Record<string, string> {
   return isPlainObject(value) ? flattenTexts(value, path) : {}
 }
 
-/** `event.context.nuxtI18n.loadMessages`, or a clear error naming `@nuxtjs/i18n`. */
+/**
+ * `event.context.nuxtI18n.loadMessages` bound to its object (it reads `this.localeConfigs`
+ * etc., #6155), or a clear error naming `@nuxtjs/i18n`.
+ */
 function loaderOf(event: H3Event): LoadMessages {
-  const load = (event.context as { nuxtI18n?: { loadMessages?: LoadMessages } }).nuxtI18n?.loadMessages
-  if (typeof load !== 'function') {
+  const i18n = (event.context as { nuxtI18n?: { loadMessages?: LoadMessages } }).nuxtI18n
+  if (typeof i18n?.loadMessages !== 'function') {
     throw new Error('@nuxtjs/i18n server context (event.context.nuxtI18n.loadMessages) is missing; the default texts cannot be read')
   }
-  return load
+  return i18n.loadMessages.bind(i18n)
 }
 
 /** `result[locale]` when it is a plain object, else undefined. */

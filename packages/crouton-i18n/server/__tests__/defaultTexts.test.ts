@@ -24,6 +24,19 @@ describe('loadDefaultTexts', () => {
     expect(await loadDefaultTexts(event, 'nl')).toEqual({ 'table.search': 'Zoeken', 'common.search': 'Zoeken' })
   })
 
+  // covers: T1 (#6155)
+  it('runs loadMessages on its own object (a this-using loader like @nuxtjs/i18n 10.6)', async () => {
+    const nuxtI18n = {
+      localeConfigs: { nl: { fallbacks: ['en'] } } as Record<string, { fallbacks: string[] }>,
+      async loadMessages(this: { localeConfigs: Record<string, { fallbacks: string[] }> }, locale: string) {
+        const result: Record<string, unknown> = { [locale]: { table: { search: 'Zoeken' } } }
+        for (const fallback of this.localeConfigs[locale]!.fallbacks) result[fallback] = { table: { search: 'Search' } }
+        return result
+      }
+    }
+    expect(await loadDefaultTexts(eventWith({ nuxtI18n }), 'nl')).toEqual({ 'table.search': 'Zoeken' })
+  })
+
   // covers: T1 (a)
   it('(a) already-flat messages (flatJson) come back unchanged; non-string leaves are dropped', () => {
     expect(flattenTexts({ 'table.search': 'Zoeken', 'a.b': 'c' })).toEqual({ 'table.search': 'Zoeken', 'a.b': 'c' })
