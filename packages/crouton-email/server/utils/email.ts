@@ -1,6 +1,7 @@
 /// <reference path="../crouton-hooks.d.ts" />
 import { Resend } from 'resend'
-import { useNitroApp } from 'nitropack/runtime'
+// nitropack/runtime, not nuxt/server: only this one reads the Worker env binding (NUXT_EMAIL_*) when passed the event
+import { useEvent, useNitroApp, useRuntimeConfig } from 'nitropack/runtime'
 import type { SendEmailOptions, SendEmailResult } from '../../types'
 
 /**

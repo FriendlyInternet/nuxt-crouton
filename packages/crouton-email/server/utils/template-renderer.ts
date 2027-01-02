@@ -2,6 +2,8 @@ import { createApp, h } from 'vue'
 import type { Component } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { convert } from 'html-to-text'
+// nitropack/runtime, not nuxt/server: only this one reads the Worker env binding (NUXT_EMAIL_*) when passed the event
+import { useEvent, useRuntimeConfig } from 'nitropack/runtime'
 
 const DOCTYPE = '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">'
 

@@ -1,4 +1,8 @@
 /// <reference path="../crouton-hooks.d.ts" />
+// nitropack/runtime, not nuxt/server: only this one reads the Worker env binding (NUXT_EMAIL_*) when passed the event
+import { defineNitroPlugin, useRuntimeConfig } from 'nitropack/runtime'
+// h3's getRequestURL honours x-forwarded-proto; nuxt/server's does not by default
+import { getRequestURL } from 'h3'
 import {
   sendVerificationLink,
   sendPasswordReset,
