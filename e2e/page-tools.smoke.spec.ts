@@ -98,6 +98,14 @@ test.describe(FIXTURE === 'with-page-tools' ? 'Page tools (#5945)' : 'Page tools
     expect(ids).toEqual(expect.arrayContaining(['collection-list', 'entity-form', 'stats']))
   })
 
+  // covers: T2 (#6155) — the search also reads the language files through @nuxtjs/i18n.
+  test('list_translations with a search finds table.search in the language files', async () => {
+    const r = await call(site.url, site.token, 'list_translations', { team: site.team, search: 'Search', locale: 'en' })
+    expect(r.isError, r.text).toBe(false)
+    const keyPaths = ((r.data as { translations: Array<{ keyPath: string }> }).translations ?? []).map(t => t.keyPath)
+    expect(keyPaths, r.text).toContain('table.search')
+  })
+
   test('read_page returns blocks; edit_page inserts a paragraph; save_page saves once', async () => {
     const page = site.pages[0]!
     const read = await call(site.url, site.token, 'read_page', { team: site.team, pageId: page.id, locale: 'en' })
