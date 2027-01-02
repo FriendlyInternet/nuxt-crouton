@@ -184,3 +184,26 @@ describe('the layout texts follow the page (#5821)', () => {
     expect(res.notes).toEqual([])
   })
 })
+
+describe('stacking the change caused is something to fix (#6149 T3)', () => {
+  it('"nothing to fix" holds only for a new layout; edit_page warns for blocks the change pushes below each other', () => {
+    const { instructions } = pagesHandler as unknown as { instructions: string }
+    const add = (addLayout as unknown as Def).description
+    const edit = (editPage as unknown as Def).description
+    expect(add).toContain('for a new layout the page does that by itself — tell the owner, nothing to fix')
+    expect(instructions).toContain('which the page does by itself for a new layout: tell the owner, there is nothing to fix')
+    for (const text of [add, instructions]) {
+      expect(text.match(/nothing to fix/g)).toHaveLength(1)
+    }
+    expect(edit).toContain('`warnings` (parts the page ignores, or blocks your change pushes below each other)')
+    expect(edit).toMatch(/keep their row as it was and put the new block in its own row/)
+    expect(edit).toContain('Making the new block a button does not help')
+    expect(instructions).toContain('blocks your change pushes below each other that sat side by side before')
+    for (const [name, text] of [['instructions', instructions], ['add_layout', add], ['edit_page', edit]] as const) {
+      expect(text, name).not.toMatch(/\d+px/)
+      expect(text, name).not.toMatch(/viable/i)
+      expect(text, name).not.toContain('768 / 375')
+      expect(text, name).not.toContain('collapsed')
+    }
+  })
+})

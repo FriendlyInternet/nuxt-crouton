@@ -32,7 +32,7 @@ vi.mock('@fyit/crouton-collab/server/utils/collabServerDoc', () => ({
 vi.mock('@fyit/crouton-pages/server/utils/page-live-source', () => ({
   createPageForMcp: vi.fn(), getStoredPageContentForMcp: vi.fn(), listTeamPagesForMcp: vi.fn(), setHomePageForMcp: vi.fn(), updatePageSettingsForMcp: vi.fn(), movePageForMcp: vi.fn(), savePageContentForMcp: vi.fn()
 }))
-vi.mock('@fyit/crouton-layout/app/utils/layout-placement-check', () => ({ checkLayoutForPlacement: vi.fn() }))
+vi.mock('@fyit/crouton-layout/app/utils/layout-placement-check', () => ({ checkLayoutForPlacement: vi.fn(), newlyStacked: vi.fn(() => []) }))
 vi.mock('#crouton-mcp-toolkit/page-catalog', () => ({ coreBlocks: [], pageTypeMessages: {} }))
 vi.mock('../server/mcp-pages/lib/team-lookup', () => ({ pagesTeamDeps: () => ({}) }))
 

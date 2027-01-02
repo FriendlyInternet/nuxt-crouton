@@ -7,7 +7,7 @@
  * Calendar 520).
  */
 import { describe, it, expect, beforeAll } from 'vitest'
-import { checkLayoutForPlacement } from '../layout-placement-check'
+import { checkLayoutForPlacement, newlyStacked } from '../layout-placement-check'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 
 let registry: CroutonLayoutBlockRegistry
@@ -20,6 +20,7 @@ beforeAll(async () => {
 const LOC = 'bookings-locations'
 const CHART = 'bookings-chart'
 const CAL = 'bookings-calendar'
+const LIST = 'bookings-list'
 
 type Node = Record<string, unknown>
 const leaf = (blockId: string, defaultSize?: number, id?: string): Node =>
@@ -147,6 +148,59 @@ describe('checkLayoutForPlacement — nesting and folds (#5821 T4)', () => {
     expect(res.warnings).toEqual([
       'buttons at 480px: "c2" is not in this layout — the page ignores it',
       'the arrangement from 480px is ignored: at a width only the sizes (defaultSize) can differ, the page keeps the main layout\'s blocks and order'
+    ])
+  })
+})
+
+describe('newlyStacked — pairs the change pushed below each other (#6149 T1)', () => {
+  // Locations 220, Bookings list 300, Chart 280, Calendar 520.
+  const before = tree(row([leaf(LOC, 25), leaf(LIST, 75)]))
+  const line768 = 'at 768px your change makes these go below each other, they sat side by side before: Locations / Bookings list'
+  const rows: Array<[string, unknown, unknown, string[]]> = [
+    ['a third block in the row', before, tree(row([leaf(LOC), leaf(LIST), leaf(CHART)])), [line768]],
+    ['a third block in the row, Chart first', before, tree(row([leaf(CHART), leaf(LOC), leaf(LIST)])), [line768]],
+    ['Chart below the row', before, tree(col([row([leaf(LOC), leaf(LIST)]), leaf(CHART)])), []],
+    ['the row kept inside a row with Chart', before, tree(row([row([leaf(LOC), leaf(LIST)], 70), leaf(CHART, 30)])), []],
+    ['List and Chart in a column beside Locations', before, tree(row([leaf(LOC, 25), col([leaf(LIST), leaf(CHART)], 75)])), []],
+    ['Chart a button at 0 and at 768', before, tree(row([leaf(LOC), leaf(LIST), leaf(CHART)]), {
+      breakpoints: [{ minWidth: 0, buttons: [CHART] }, { minWidth: 768, buttons: [CHART] }]
+    }), [line768]],
+    ['the three in a row beside Calendar', before, tree(row([row([leaf(LOC), leaf(LIST), leaf(CHART)]), leaf(CAL)])), [line768]],
+    ['all in one column', before, tree(col([leaf(LOC), leaf(LIST), leaf(CHART)])), []],
+    ['identical', before, before, []],
+    ['a row that stacked before, other sizes', tree(row([leaf(LOC), leaf(LIST), leaf(CHART)])), tree(row([leaf(LOC, 20), leaf(LIST, 50), leaf(CHART, 30)])), []],
+    ['Locations gone', before, tree(row([leaf(LIST), leaf(CHART)])), []],
+    ['Locations twice after, no pane ids', before, tree(row([leaf(LOC), leaf(LIST), leaf(LOC)])), []],
+    ['Locations twice before, no pane ids', tree(row([leaf(LOC, 20), leaf(LIST, 60), leaf(LOC, 20)])), tree(row([leaf(LOC), leaf(LIST), leaf(CHART), leaf(LOC)])), []]
+  ]
+  for (const [label, b, a, expected] of rows) {
+    it(`${label} → ${JSON.stringify(expected)}`, () => {
+      expect(newlyStacked(b, a, registry)).toEqual(expected)
+    })
+  }
+
+  it('a block in the layout twice is never named', () => {
+    for (const [, b, a] of rows.slice(-2)) {
+      expect(newlyStacked(b, a, registry).join(' ')).not.toContain('Locations')
+    }
+  })
+
+  it('matches by a unique pane id on the same block', () => {
+    const b = tree(row([leaf(LOC, 25, 'where'), leaf(LIST, 75, 'what')]))
+    const a = tree(row([leaf(LOC, undefined, 'where'), leaf(LIST, undefined, 'what'), leaf(CHART)]))
+    expect(newlyStacked(b, a, registry)).toEqual([line768])
+  })
+
+  it('a side that is not a layout gives nothing (also a JSON string that parses)', () => {
+    expect(newlyStacked('{not json', before, registry)).toEqual([])
+    expect(newlyStacked(before, { hello: 'world' }, registry)).toEqual([])
+    expect(newlyStacked(JSON.stringify(before), JSON.stringify(tree(row([leaf(LOC), leaf(LIST), leaf(CHART)]))), registry)).toEqual([line768])
+  })
+
+  it('the notes of the same layout stay as they were', () => {
+    expect(checkLayoutForPlacement(tree(row([leaf(LOC), leaf(LIST), leaf(CHART)])), registry).notes).toEqual([
+      'at 768px these go below each other: Locations / Bookings list / Bookings chart',
+      'at 375px these go below each other: Locations / Bookings list / Bookings chart'
     ])
   })
 })
