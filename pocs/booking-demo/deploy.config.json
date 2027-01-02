@@ -5,6 +5,7 @@
   "smoke": {
     "reads": [
       { "path": "/api/teams/{teamId}/bookings-settings" },
+      { "path": "/api/maps/geocode", "expectStatus": 400 },
       { "path": "/api/crouton-bookings/teams/{teamId}/customer-locations", "expectStatus": 200, "expectIncludes": "seed:bookings-location:test1" },
       { "path": "/api/crouton-bookings/teams/{teamId}/admin-bookings", "expectStatus": 200, "expectIncludes": "seed:bookings-location:test1" },
       { "path": "/api/crouton-bookings/teams/{teamId}/calendar-bookings", "expectStatus": 200 },

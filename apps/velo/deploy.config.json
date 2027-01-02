@@ -95,6 +95,7 @@
     "required": true,
     "reads": [
       { "path": "/api/teams/{teamId}/bookings-settings" },
+      { "path": "/api/maps/geocode", "expectStatus": 400 },
       {
         "path": "/api/teams/{teamId}/translations-ui/with-system?locale=nl",
         "expectStatus": [200]
