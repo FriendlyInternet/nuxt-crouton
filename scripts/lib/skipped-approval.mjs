@@ -5,6 +5,8 @@
 // skippedApprovalNote() is pure; runSkippedApproval() reads GitHub over the injected github/core.
 import { decideAutoClose, readAutoCloseInputs } from '../epic-auto-close.mjs'
 import { crossReferencedPrs } from './pr-merge-gate-io.mjs'
+import { isHeldForLook } from './held-draft-ready.mjs'
+import { okAsk } from './ok-ask.mjs'
 
 export const NOTICE = '<!-- skipped-approval-notice -->'
 const HEAD = '<!-- pipeline-note -->\n' + NOTICE + '\n'
@@ -20,6 +22,11 @@ export function skippedApprovalNote({ isEpic = false, labels = [], openPrs = [],
   if ((recentComments || []).slice(-3).some((c) => String(c?.body || '').includes(NOTICE))) return null
   const gatePR = (openPrs || []).find(isEpicBase)
   if (gatePR && !labels.includes('status:blocked')) {
+    // #6139: a draft held for the owner's look never merges from the ticket — point to the PR.
+    if (isHeldForLook(gatePR)) {
+      return HEAD + `Your \`ok\` on this ticket merged nothing — #${gatePR.number} is held for you to look at.\n\n`
+        + `On #${gatePR.number}, not here, once it asks for your ok: ` + okAsk('merges into the epic branch') + '.'
+    }
     return HEAD
       + `🤷 **Your approval did not start anything** — and that is a bug, not a decision. PR #${gatePR.number} `
       + `is still open into \`${gatePR.base.ref}\`, so a gate IS pending here.\n\n`

@@ -22,6 +22,14 @@ test('open PR into epic/x without status:blocked → the #1665 text naming the P
   assert.match(b, /#1665/)
 })
 
+test('#6139 T4: held-for-look draft into epic/x without status:blocked → points to the PR, no "add status:blocked back"', () => {
+  const b = skippedApprovalNote({ labels: [], openPrs: [{ number: 77, draft: true, body: '<!-- deploy-preview: full-watch -->', base: { ref: 'epic/x' } }] })
+  assert.match(b, /#77/)
+  assert.equal((b.match(/Reply `ok`/g) || []).length, 1)
+  assert.doesNotMatch(b, /Add `status:blocked` back/)
+  assert.doesNotMatch(b, /@\w/)
+})
+
 test('plain issue with an open PR into main → lists it, says a reply here starts nothing', () => {
   const b = skippedApprovalNote({ openPrs: [{ number: 12, base: { ref: 'main' } }] })
   assert.match(b, /- #12 into `main`/)

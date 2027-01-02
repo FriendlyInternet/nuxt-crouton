@@ -3,7 +3,15 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { draftReadyNote, noteForPr, readyMarker, FULL_WATCH, prFromRest, ciGateFrom, postReadyNote, runPost } from './held-draft-ready.mjs'
+import { draftReadyNote, noteForPr, readyMarker, FULL_WATCH, prFromRest, ciGateFrom, postReadyNote, runPost, isHeldForLook } from './held-draft-ready.mjs'
+
+test('#6139 T5: isHeldForLook needs a draft (REST draft or gh isDraft) AND the full-watch marker', () => {
+  assert.equal(isHeldForLook({ draft: true, body: FULL_WATCH }), true)
+  assert.equal(isHeldForLook({ isDraft: true, body: FULL_WATCH }), true)
+  assert.equal(isHeldForLook({ draft: false, body: FULL_WATCH }), false)
+  assert.equal(isHeldForLook({ draft: true, body: 'Closes #1' }), false)
+  assert.equal(isHeldForLook(undefined), false)
+})
 
 const SHA = '04d3b2d7bdbfe3d435355d5a78b90ca4ccceea97'
 const HARNESS = { login: 'nuxt-harness[bot]', type: 'Bot' }

@@ -1,6 +1,7 @@
 import { decideSharedCodeHold } from '../shared-code-hold.mjs'
 import { isV1Base } from './pipeline-version.mjs'
 import { okAsk } from './ok-ask.mjs'
+import { isHeldForLook } from './held-draft-ready.mjs'
 import { stageForPath } from '../harness-stages.mjs'
 import { stages, unstaged } from '../../harness.config.mjs'
 import { isReviewRunning } from './build-review-check.mjs'
@@ -202,6 +203,8 @@ export function gateMergeDecision({ pr, linkReason, ciGate, red = [], issue = '<
   if (!linkReason) return { merge: false, skip: `#${n} — no link to this issue (no linked-issue relation, and no \`Closes/Fixes/Resolves/Sub-issue/Refs #${issue}\` line)` }
   const base = String(pr.base?.ref || '')
   if (!/^epic\//.test(base)) return { merge: false, skip: `#${n} — base \`${base}\` is not an \`epic/*\` branch` }
+  // #6139: a draft held for the owner's look merges only on an `ok` on the PR itself (after the build review's go).
+  if (isHeldForLook(pr)) return { merge: false, checks: true, look: true, skip: `#${n} — held for you to look at; it merges only on an \`ok\` on the PR itself` }
   if (red.length) return { merge: false, checks: true, skip: `#${n} — ${red.map((r) => `${r.name} is ${r.conclusion}`).join(', ')}` }
   if (ciGate === 'pending') return { merge: false, checks: true, skip: `#${n} — CI Gate is still running` }
   if (ciGate === 'missing') return { merge: false, checks: true, skip: `#${n} — CI Gate has not reported` }
@@ -210,12 +213,16 @@ export function gateMergeDecision({ pr, linkReason, ciGate, red = [], issue = '<
 }
 
 // #4038: the issue note when the owner's `ok` merged nothing because a check is red or still running.
-export function checksHeldNote(issue_number, skips = []) {
+// #6139: nothing re-runs the merge when checks turn green, so the `ok` is NOT kept; `look` = held-for-look PR numbers.
+export function checksHeldNote(issue_number, skips = [], { look = [] } = {}) {
+  const last = look.length
+    ? `On #${look.join(', #')}, not here, once it asks for your ok: ` + okAsk('merges into the epic branch') + '.'
+    : okAsk('merges once the checks are green') + '.'
   return '<!-- pipeline-note -->\n'
-    + '> 🤖 **pi.dev harness** · agent pipeline (CI) · _merge on approval held by checks_\n\n'
-    + `⏸️ **Not merged yet — your \`ok\` is kept.** The gate PR for #${issue_number} has checks that are not green:\n\n`
+    + '> 🤖 **pi.dev harness** · agent pipeline (CI) · _ok on the ticket: nothing merged_\n\n'
+    + '⏸️ **Nothing merged — your `ok` on this ticket is not kept.**\n\n'
     + skips.map((s) => `- ${s}`).join('\n') + '\n\n'
-    + '`status:blocked` stays on — ' + okAsk('merges once the checks are green') + '.'
+    + last
 }
 
 export function mergeDecisionCheck(answer) {
