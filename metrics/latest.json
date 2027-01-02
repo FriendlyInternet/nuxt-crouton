@@ -1,6 +1,6 @@
 {
   "as_of": "2027-01-02T13:20:15Z",
-  "data_commit": "2d4b31bda9f62a280f4bfba9db68145ef9df1a8c",
+  "data_commit": "8fbdac20de66b4a0f0e9e7193e5d30a21957f222",
   "gh_calls": {
     "by_hour": {
       "2026-12-27T00": {
@@ -2631,13 +2631,92 @@
       },
       "2027-01-02T12": {
         "by_workflow": {
-          "automerge-epic-subpr": 22
+          "automerge-epic-subpr": 22,
+          "pipeline-metrics": 2
         },
-        "core": 22,
+        "core": 24,
         "graphql": 0,
         "other": 0,
         "search": 0,
-        "total": 22
+        "total": 24
+      },
+      "2027-01-02T13": {
+        "by_workflow": {
+          "automerge-epic-subpr": 8,
+          "label-router": 15,
+          "on-comment": 0,
+          "on-issue-close": 2,
+          "pipeline-metrics": 233,
+          "ticket-review": 43,
+          "ticket-revise": 16,
+          "verify-fix-evidence": 1,
+          "work-issue-pidev": 30
+        },
+        "core": 325,
+        "graphql": 0,
+        "other": 23,
+        "search": 0,
+        "total": 348
+      },
+      "2027-01-02T14": {
+        "by_workflow": {
+          "automerge-epic-subpr": 166,
+          "build-review": 117,
+          "decompose-on-issue-pidev": 37,
+          "deploy-apps": 0,
+          "deploy-pocs": 0,
+          "handoff-sweep": 8,
+          "label-router": 47,
+          "on-comment": 159,
+          "on-issue-close": 25,
+          "on-pr-close": 6,
+          "pipeline-metrics": 4,
+          "postmortem": 35,
+          "preview-screenshot": 17,
+          "release": 0,
+          "teardown-on-removal": 0,
+          "verify-fix-evidence": 8,
+          "work-issue-pidev": 320
+        },
+        "core": 782,
+        "graphql": 0,
+        "other": 164,
+        "search": 3,
+        "total": 949
+      },
+      "2027-01-02T15": {
+        "by_workflow": {
+          "automerge-epic-subpr": 259,
+          "build-review": 158,
+          "deploy-apps": 0,
+          "deploy-pocs": 0,
+          "label-router": 20,
+          "on-comment": 79,
+          "on-issue-close": 70,
+          "on-pr-close": 11,
+          "pipeline-metrics": 4,
+          "preview-screenshot": 88,
+          "release": 0,
+          "teardown-on-removal": 0,
+          "verify-fix-evidence": 5,
+          "work-issue-pidev": 204
+        },
+        "core": 780,
+        "graphql": 2,
+        "other": 113,
+        "search": 3,
+        "total": 898
+      },
+      "2027-01-02T16": {
+        "by_workflow": {
+          "automerge-epic-subpr": 51,
+          "schedule-waves": 5
+        },
+        "core": 55,
+        "graphql": 0,
+        "other": 0,
+        "search": 1,
+        "total": 56
       }
     },
     "by_week": {
@@ -3674,42 +3753,42 @@
       },
       "2026-W53": {
         "automerge-epic-subpr": {
-          "core": 10846,
-          "graphql": 9,
-          "jobs": 1210,
+          "core": 11329,
+          "graphql": 10,
+          "jobs": 1267,
           "other": 0,
-          "paged": 35,
+          "paged": 39,
           "refused": 0,
           "search": 0,
-          "total": 10855,
+          "total": 11339,
           "w": 0
         },
         "build-review": {
-          "core": 3723,
+          "core": 3951,
           "graphql": 1,
-          "jobs": 362,
-          "other": 864,
-          "paged": 896,
+          "jobs": 383,
+          "other": 911,
+          "paged": 952,
           "refused": 0,
           "search": 0,
-          "total": 4588,
+          "total": 4863,
           "w": 0
         },
         "decompose-on-issue-pidev": {
-          "core": 499,
+          "core": 531,
           "graphql": 0,
-          "jobs": 54,
-          "other": 99,
+          "jobs": 58,
+          "other": 104,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 598,
+          "total": 635,
           "w": 0
         },
         "deploy-apps": {
           "core": 0,
           "graphql": 0,
-          "jobs": 535,
+          "jobs": 555,
           "other": 0,
           "paged": 0,
           "refused": 0,
@@ -3720,7 +3799,7 @@
         "deploy-pocs": {
           "core": 0,
           "graphql": 0,
-          "jobs": 1311,
+          "jobs": 1359,
           "other": 0,
           "paged": 0,
           "refused": 0,
@@ -3751,25 +3830,25 @@
           "w": 53
         },
         "handoff-sweep": {
-          "core": 7,
+          "core": 14,
           "graphql": 0,
-          "jobs": 1,
-          "other": 1,
-          "paged": 4,
+          "jobs": 2,
+          "other": 2,
+          "paged": 8,
           "refused": 0,
           "search": 0,
-          "total": 8,
+          "total": 16,
           "w": 0
         },
         "label-router": {
-          "core": 947,
+          "core": 990,
           "graphql": 0,
-          "jobs": 281,
-          "other": 672,
-          "paged": 231,
+          "jobs": 298,
+          "other": 711,
+          "paged": 242,
           "refused": 0,
           "search": 0,
-          "total": 1619,
+          "total": 1701,
           "w": 0
         },
         "loop-station-inventory": {
@@ -3784,36 +3863,36 @@
           "w": 0
         },
         "on-comment": {
-          "core": 4413,
-          "graphql": 31,
-          "jobs": 602,
-          "other": 543,
-          "paged": 739,
+          "core": 4626,
+          "graphql": 32,
+          "jobs": 641,
+          "other": 567,
+          "paged": 776,
           "refused": 0,
           "search": 2,
-          "total": 4989,
-          "w": 54
+          "total": 5227,
+          "w": 58
         },
         "on-issue-close": {
-          "core": 4522,
+          "core": 4613,
           "graphql": 0,
-          "jobs": 537,
+          "jobs": 563,
           "other": 0,
-          "paged": 3,
+          "paged": 6,
           "refused": 0,
-          "search": 116,
-          "total": 4638,
+          "search": 122,
+          "total": 4735,
           "w": 0
         },
         "on-pr-close": {
-          "core": 321,
+          "core": 338,
           "graphql": 0,
-          "jobs": 216,
+          "jobs": 225,
           "other": 0,
-          "paged": 5,
+          "paged": 6,
           "refused": 0,
           "search": 0,
-          "total": 321,
+          "total": 338,
           "w": 0
         },
         "page-shot-trial": {
@@ -3828,42 +3907,42 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 12205,
+          "core": 12448,
           "graphql": 0,
-          "jobs": 132,
+          "jobs": 136,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 12205,
+          "total": 12448,
           "w": 0
         },
         "postmortem": {
-          "core": 49,
+          "core": 84,
           "graphql": 0,
-          "jobs": 2,
+          "jobs": 3,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 49,
+          "total": 84,
           "w": 0
         },
         "preview-screenshot": {
-          "core": 1601,
+          "core": 1696,
           "graphql": 0,
-          "jobs": 330,
-          "other": 167,
-          "paged": 145,
+          "jobs": 347,
+          "other": 177,
+          "paged": 153,
           "refused": 0,
           "search": 0,
-          "total": 1768,
-          "w": 1675
+          "total": 1873,
+          "w": 1783
         },
         "release": {
           "core": 0,
           "graphql": 0,
-          "jobs": 118,
+          "jobs": 122,
           "other": 0,
           "paged": 0,
           "refused": 0,
@@ -3872,14 +3951,14 @@
           "w": 0
         },
         "schedule-waves": {
-          "core": 17,
+          "core": 21,
           "graphql": 0,
-          "jobs": 4,
+          "jobs": 5,
           "other": 0,
           "paged": 0,
           "refused": 0,
-          "search": 4,
-          "total": 21,
+          "search": 5,
+          "total": 26,
           "w": 0
         },
         "teardown-app": {
@@ -3896,7 +3975,7 @@
         "teardown-on-removal": {
           "core": 15,
           "graphql": 0,
-          "jobs": 36,
+          "jobs": 39,
           "other": 0,
           "paged": 0,
           "refused": 0,
@@ -3905,36 +3984,36 @@
           "w": 0
         },
         "ticket-review": {
-          "core": 1934,
+          "core": 1969,
           "graphql": 0,
-          "jobs": 250,
-          "other": 492,
-          "paged": 372,
+          "jobs": 254,
+          "other": 500,
+          "paged": 384,
           "refused": 0,
           "search": 0,
-          "total": 2426,
+          "total": 2469,
           "w": 0
         },
         "ticket-revise": {
-          "core": 674,
+          "core": 686,
           "graphql": 0,
-          "jobs": 112,
-          "other": 223,
-          "paged": 168,
+          "jobs": 114,
+          "other": 227,
+          "paged": 171,
           "refused": 0,
           "search": 0,
-          "total": 897,
+          "total": 913,
           "w": 0
         },
         "verify-fix-evidence": {
-          "core": 231,
+          "core": 245,
           "graphql": 0,
-          "jobs": 231,
+          "jobs": 245,
           "other": 0,
-          "paged": 231,
+          "paged": 245,
           "refused": 0,
           "search": 0,
-          "total": 231,
+          "total": 245,
           "w": 0
         },
         "weekly": {
@@ -3949,14 +4028,14 @@
           "w": 2294
         },
         "work-issue-pidev": {
-          "core": 7235,
+          "core": 7627,
           "graphql": 1,
-          "jobs": 522,
-          "other": 3270,
-          "paged": 1241,
+          "jobs": 551,
+          "other": 3432,
+          "paged": 1304,
           "refused": 0,
           "search": 0,
-          "total": 10506,
+          "total": 11060,
           "w": 0
         }
       }
