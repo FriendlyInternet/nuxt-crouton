@@ -5,7 +5,7 @@ import { pagesAccess, pagesToolDeps } from '../lib/deps'
 export default defineMcpTool({
   name: 'add_layout',
   description: 'Insert a layout block (a panes tree of blocks from list_layout_blocks) before a block index in one locale of a page. '
-    + 'Refused only when it is not a layout or a block id is unknown. Returns `warnings` (parts the page would ignore — fix them) and `notes` (blocks that go below each other at 1280, 768 and 375 px; the page does that by itself — tell the owner, nothing to fix). '
+    + 'Refused only when it is not a layout or a block id is unknown. Returns `warnings` (parts the page would ignore — fix them) and `notes` (blocks that go below each other at 1280, 768 and 375 px; for a new layout the page does that by itself — tell the owner, nothing to fix). '
     + `${LAYOUT_WIDTHS_TEXT} `
     + 'Changes go into the open editor. add_layout saves nothing itself; the owner clicks Save, or call save_page if they asked you to save.',
   inputSchema: {

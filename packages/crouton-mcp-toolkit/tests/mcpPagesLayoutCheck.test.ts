@@ -8,7 +8,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import * as Y from 'yjs'
 import { yFragmentToTiptap } from '@fyit/crouton-collab/shared/tiptap-yjs'
-import { checkLayoutForPlacement } from '@fyit/crouton-layout/app/utils/layout-placement-check'
+import { checkLayoutForPlacement, newlyStacked } from '@fyit/crouton-layout/app/utils/layout-placement-check'
 import {
   addLayoutTool,
   createPageTool,
@@ -245,5 +245,85 @@ describe('#5821 — warnings and notes travel back from the layout tools', () =>
     expect(res.isError).toBeUndefined()
     expect(json(res).notes).toHaveLength(3)
     expect(liveDoc(rooms).content[0]!.type).toBe('paneBlock')
+  })
+})
+
+/**
+ * #6149 T2 — edit_page replace compares the layout it replaces (the LIVE one) with
+ * the new one and adds a `warnings` line when the change pushes blocks below each
+ * other that sat side by side before. Real crouton-layout `newlyStacked`.
+ */
+describe('#6149 — edit_page replace warns for blocks the change pushes below each other', () => {
+  // `any`: only the fields the check reads. Locations 220, list 300, chart 280.
+  const reg: any = {
+    'loc': { id: 'loc', name: 'Locations', minWidth: 220 },
+    'list': { id: 'list', name: 'Bookings list', minWidth: 300 },
+    'chart': { id: 'chart', name: 'Bookings chart', minWidth: 280 }
+  }
+  const leaf = (blockId: string, defaultSize?: number) => ({ type: 'leaf', blockId, ...(defaultSize ? { defaultSize } : {}) })
+  const layoutOf = (dir: 'horizontal' | 'vertical', children: unknown[]) => ({ renderer: 'panes', root: { type: 'split', direction: dir, children } })
+  const twoSide = layoutOf('horizontal', [leaf('loc', 25), leaf('list', 75)])
+  const threeRow = layoutOf('horizontal', [leaf('loc'), leaf('list'), leaf('chart')])
+  const chartBelow = layoutOf('vertical', [layoutOf('horizontal', [leaf('loc'), leaf('list')]).root, leaf('chart')])
+  const line768 = 'at 768px your change makes these go below each other, they sat side by side before: Locations / Bookings list'
+
+  function setup() {
+    const made = makeDeps()
+    made.deps.registry = reg
+    made.deps.newlyStacked = vi.fn(newlyStacked)
+    return made
+  }
+  const edit = (deps: PagesToolDeps, action: 'insert' | 'replace', index: number, blocks: unknown[], count?: number) =>
+    editPageTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', action, index, count, blocks }, deps)
+
+  it('the real function: a third block in the row → the line in warnings (a paneBlock without blockId on both sides)', async () => {
+    const { deps, rooms } = setup()
+    await addLayoutTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', index: 1, layout: twoSide }, deps)
+    const res = await edit(deps, 'replace', 1, [pane(threeRow)])
+    expect(res.isError).toBeUndefined()
+    expect(json(res).warnings).toEqual([line768])
+    expect(json(res).notes).toEqual(checkLayoutForPlacement(threeRow, reg).notes)
+    expect(liveDoc(rooms).content[1]!.type).toBe('paneBlock')
+  })
+
+  it('the new block below the row → no warnings key', async () => {
+    const { deps } = setup()
+    await addLayoutTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', index: 1, layout: twoSide }, deps)
+    const res = json(await edit(deps, 'replace', 1, [pane(chartBelow)]))
+    expect('warnings' in res).toBe(false)
+  })
+
+  it('the live document counts, not the stored page', async () => {
+    const { deps } = setup()
+    // Stored: the paragraph, then a row that already stacks at 768.
+    const stored = { type: 'doc', content: [para('Video here'), pane(threeRow)] }
+    deps.pages.getStoredPageContentForMcp = vi.fn(async (_t: string, _p: string, locale: string) => ({ id: 'pA', locale, content: stored })) as any
+    // Live: the two side by side inserted at 1 (the stacked row moves to 2).
+    await addLayoutTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', index: 1, layout: twoSide }, deps)
+    const res = json(await edit(deps, 'replace', 1, [pane(threeRow)]))
+    expect(res.warnings).toEqual([line768])
+    // Replacing the live row that already stacked gives nothing.
+    const again = json(await edit(deps, 'replace', 2, [pane(threeRow)]))
+    expect('warnings' in again).toBe(false)
+  })
+
+  it('two layouts replaced at once are paired by their blockId', async () => {
+    const { deps } = setup()
+    await edit(deps, 'insert', 1, [pane(twoSide, { blockId: 'b1' }), pane(twoSide, { blockId: 'b2' })])
+    const res = json(await edit(deps, 'replace', 1, [pane(twoSide, { blockId: 'b2' }), pane(threeRow, { blockId: 'b1' })], 2))
+    expect(res.warnings).toEqual([line768])
+    expect(deps.newlyStacked).toHaveBeenCalledTimes(2)
+  })
+
+  it('no line: replacing a paragraph with a layout, inserting a new layout, replacing a layout with a paragraph', async () => {
+    const { deps } = setup()
+    const overPara = json(await edit(deps, 'replace', 0, [pane(threeRow)]))
+    expect('warnings' in overPara).toBe(false)
+    const inserted = json(await edit(deps, 'insert', 0, [pane(threeRow)]))
+    expect('warnings' in inserted).toBe(false)
+    await addLayoutTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', index: 0, layout: twoSide }, deps)
+    const toPara = json(await edit(deps, 'replace', 0, [para('text now')]))
+    expect('warnings' in toPara).toBe(false)
+    expect(deps.newlyStacked).not.toHaveBeenCalled()
   })
 })

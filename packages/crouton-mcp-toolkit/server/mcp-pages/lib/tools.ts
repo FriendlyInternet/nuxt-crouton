@@ -216,6 +216,11 @@ export interface PagesToolDeps {
   activity?: { record: (input: PagesToolActivityInput) => Promise<void> }
   registry: Record<string, PagesToolBlockDefinition>
   checkLayout: (input: unknown, registry: any) => PagesToolLayoutCheck
+  /**
+   * crouton-layout `newlyStacked` (#6149): for `edit_page replace`, the lines for blocks the
+   * change pushed below each other that sat side by side before. Optional: absent → no lines.
+   */
+  newlyStacked?: (before: unknown, after: unknown, registry: any) => string[]
   /** The app's default locale — a new page starts in it (the create endpoint's rule). */
   defaultLocale: string
   /** The site's languages (crouton-i18n `supportedLocales`), for `save_page` (#5108). */
@@ -500,22 +505,29 @@ function seedFromStored(doc: Y.Doc, name: string, stored: unknown): void {
   if (content) seedYFragment(doc, name, content)
 }
 
+/**
+ * `beforeEdit` sees the live fragment after the seed and before the edit (#6149: the
+ * old blocks of a replace, no second room read); `extra` is read after the edit, so it
+ * can carry what `beforeEdit` saw.
+ */
 async function editLive(
   page: PageContext,
   op: FragmentEditOp,
   deps: PagesToolDeps,
-  extra: Record<string, unknown> = {}
+  extra: () => Record<string, unknown>,
+  beforeEdit?: (fragment: Y.XmlFragment) => void
 ): Promise<PagesToolResult> {
   const { ctx, teamId, pageId, locale, stored, unreadable } = page
   const name = fragmentName(locale)
   const out = await deps.room.updateCollabRoomDoc(roomRef(teamId, ctx, pageId), (doc) => {
     seedEmptyLocale(doc, name, stored, unreadable)
+    beforeEdit?.(doc.getXmlFragment(name))
     editYFragment(doc.getXmlFragment(name), op)
   }, { presence: doc => claudePresence(ctx, doc, name, op) })
   if (out.error || !out.doc) return fail(out.error ?? 'live edit failed')
   return ok({
     blocks: blockList(yFragmentToTiptap(out.doc.getXmlFragment(name))),
-    ...extra,
+    ...extra(),
     note: 'Changed in the open editor. The owner reviews and clicks Save, or call save_page if they asked you to save.'
   })
 }
@@ -626,8 +638,65 @@ export async function editPageTool(
     if (bad) return fail(bad)
     const layouts = checkLayoutBlocks(blocks, deps)
     if (layouts.error) return fail(layouts.error)
-    return editLive(page, { action: args.action, index: args.index, count: args.count, blocks: layouts.blocks }, deps, { ...warningsField(layouts.warnings), ...notesField(layouts.notes) })
+    const replaced = replaceCapture(args, deps, layouts.blocks)
+    const extra = () => ({ ...warningsField([...layouts.warnings, ...replaced.lines()]), ...notesField(layouts.notes) })
+    return editLive(page, { action: args.action, index: args.index, count: args.count, blocks: layouts.blocks }, deps, extra, replaced.beforeEdit)
   })
+}
+
+/**
+ * #6149: on `replace` (when `deps.newlyStacked` is set), `beforeEdit` keeps the live blocks
+ * the edit replaces and `lines()` compares their layouts with the new ones.
+ */
+function replaceCapture(
+  args: { action: FragmentEditOp['action'], index: number, count?: number },
+  deps: PagesToolDeps,
+  blocks: unknown[] | undefined
+): { beforeEdit?: (fragment: Y.XmlFragment) => void, lines: () => string[] } {
+  const compare = deps.newlyStacked
+  if (args.action !== 'replace' || !compare) return { lines: () => [] }
+  const now = blocks ?? []
+  let old: unknown[] = []
+  return {
+    beforeEdit: (fragment) => {
+      old = fragmentBlocks(fragment).slice(args.index, args.index + (args.count ?? now.length))
+    },
+    lines: () => replacedLayoutPairs(old, now).flatMap(([was, is]) => compare(was, is, deps.registry))
+  }
+}
+
+function fragmentBlocks(fragment: Y.XmlFragment): TiptapNode[] {
+  return yFragmentToTiptap(fragment).content ?? []
+}
+
+/**
+ * #6149: the old and new layouts of an `edit_page replace`, top-level `paneBlock`s only,
+ * paired by `attrs.blockId`; with no such match, the one old and one new layout when
+ * exactly one of each is involved (`add_layout` stores a layout block without `blockId`).
+ */
+function replacedLayoutPairs(old: unknown[], now: unknown[]): Array<[unknown, unknown]> {
+  const was = layoutPanes(old)
+  const is = layoutPanes(now)
+  const byId = is.flatMap(n => pairById(n, was))
+  if (byId.length) return byId
+  return was.length === 1 && is.length === 1 ? [[paneLayout(was[0]!), paneLayout(is[0]!)]] : []
+}
+
+/** The paneBlocks that carry a layout. */
+function layoutPanes(list: unknown[]): LayoutNode[] {
+  return list.filter((b): b is LayoutNode => isLayoutNode(b) && paneLayout(b) !== undefined)
+}
+
+function paneBlockId(node: LayoutNode): string | undefined {
+  const id = node.attrs?.blockId
+  return typeof id === 'string' && id ? id : undefined
+}
+
+/** `[old layout, new layout]` when an old paneBlock has `n`'s block id, else nothing. */
+function pairById(n: LayoutNode, was: LayoutNode[]): Array<[unknown, unknown]> {
+  const id = paneBlockId(n)
+  const o = id ? was.find(b => paneBlockId(b) === id) : undefined
+  return o ? [[paneLayout(o), paneLayout(n)]] : []
 }
 
 /** Reads only the app's block registry (no team data): needs access, no `team` argument. */
@@ -923,6 +992,6 @@ export async function addLayoutTool(
     const check = deps.checkLayout(args.layout, deps.registry)
     if (!check.ok || !check.tree) return fail(`layout refused: ${check.errors.join('; ')}`)
     const paneBlock = { type: 'paneBlock', attrs: { layout: check.tree, height: args.height ?? DEFAULT_PANE_HEIGHT } }
-    return editLive(page, { action: 'insert', index: args.index, blocks: [paneBlock] }, deps, { warnings: check.warnings, ...notesField(check.notes) })
+    return editLive(page, { action: 'insert', index: args.index, blocks: [paneBlock] }, deps, () => ({ warnings: check.warnings, ...notesField(check.notes) }))
   })
 }

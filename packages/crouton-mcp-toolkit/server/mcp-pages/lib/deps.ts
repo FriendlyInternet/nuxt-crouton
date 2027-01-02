@@ -11,6 +11,7 @@
 import { readCollabRoomDoc, signalCollectionChange, updateCollabRoomDoc } from '@fyit/crouton-collab/server/utils/collabServerDoc'
 import { createPageForMcp, getStoredPageContentForMcp, listTeamPagesForMcp, movePageForMcp, savePageContentForMcp, setHomePageForMcp, updatePageSettingsForMcp } from '@fyit/crouton-pages/server/utils/page-live-source'
 import { checkLayoutForPageTools } from '@fyit/crouton-layout/app/utils/layout-join-groups'
+import { newlyStacked } from '@fyit/crouton-layout/app/utils/layout-placement-check'
 import type { PagesToolDeps } from './tools'
 import type { PagesAccess } from './auth'
 import { pagesTeamDeps } from './team-lookup'
@@ -34,6 +35,8 @@ export function pagesToolDeps(): PagesToolDeps {
     registry,
     // The placement check, then a block declaring `joinsStore` joins that store's group (#6011).
     checkLayout: checkLayoutForPageTools,
+    // edit_page replace: blocks the change pushed below each other (#6149).
+    newlyStacked: (before, after, reg) => newlyStacked(before, after, reg),
     ...siteLocales(),
     pageTypes: registeredPageTypes(appConfig),
     catalog: buildPageCatalog(appConfig, coreBlocks, pageTypeMessages)
