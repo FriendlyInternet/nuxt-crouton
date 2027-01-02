@@ -1,5 +1,5 @@
+import { createError, defineEventHandler, getRouterParam, readBody, type RequestEvent } from 'nuxt/server'
 import { eq, and } from 'drizzle-orm'
-import type { H3Event } from 'h3'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 import { layoutConfigs } from '../../../../database/schema/layoutConfigs'
@@ -82,7 +82,7 @@ async function holdsItself(id: string, tree: LayoutTree, teamId: string): Promis
 }
 
 /** The body's tree, cleaned; 400 when invalid. */
-async function readCleanTree(event: H3Event): Promise<LayoutTree> {
+async function readCleanTree(event: RequestEvent): Promise<LayoutTree> {
   const body = await readBody<{ tree?: unknown }>(event)
   const tree = sanitizeLayoutTree(body?.tree)
   if (!tree) throw fail(400, 'valid layout tree required')
@@ -90,7 +90,7 @@ async function readCleanTree(event: H3Event): Promise<LayoutTree> {
 }
 
 /** A saved block's new tree: valid and with no breakpoints (`exactBreakpoints` only survives beside them). */
-async function readSavedBlockTree(event: H3Event): Promise<LayoutTree> {
+async function readSavedBlockTree(event: RequestEvent): Promise<LayoutTree> {
   const tree = await readCleanTree(event)
   if (tree.breakpoints) throw fail(400, 'a saved block has one arrangement for all widths')
   return tree
@@ -102,7 +102,7 @@ function withStoredMeta(tree: LayoutTree, stored: unknown): Json {
   return typeof meta === 'object' && meta ? { ...tree, meta } : { ...tree }
 }
 
-async function putSavedBlock(event: H3Event, layoutId: string) {
+async function putSavedBlock(event: RequestEvent, layoutId: string) {
   const { team } = await requireCan(event, 'pages:edit')
   const tree = await readSavedBlockTree(event)
   const db = useDB()
@@ -115,7 +115,7 @@ async function putSavedBlock(event: H3Event, layoutId: string) {
 }
 
 /** Member-level upsert for any other id (the admin page's `default`). */
-async function upsertLayout(event: H3Event, layoutId: string) {
+async function upsertLayout(event: RequestEvent, layoutId: string) {
   const { team } = await resolveTeamAndCheckMembership(event)
   const tree = (await readCleanTree(event)) as unknown as Json
   const db = useDB()
@@ -129,6 +129,6 @@ async function upsertLayout(event: H3Event, layoutId: string) {
 }
 
 export default defineEventHandler(async (event) => {
-  const layoutId = getRouterParam(event, 'layoutId')!
+  const layoutId = getRouterParam(event, 'layoutId', { decode: true })!
   return layoutId.startsWith('saved-block-') ? putSavedBlock(event, layoutId) : upsertLayout(event, layoutId)
 })

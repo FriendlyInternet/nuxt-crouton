@@ -6,7 +6,13 @@
  * HTML, same plain-text fallback, for every template at both its defaults and with every
  * admin override set. A diff here is a visible change in someone's inbox.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+
+// nitropack/runtime only loads inside a built server (#6141); these renders never read config.
+vi.mock('nitropack/runtime', () => ({
+  useRuntimeConfig: () => ({}),
+  useEvent: () => { throw new Error('no request context') }
+}))
 import { renderEmailTemplate } from '../server/utils/template-renderer'
 import Verification from '../server/emails/Verification.vue'
 import VerificationLink from '../server/emails/VerificationLink.vue'

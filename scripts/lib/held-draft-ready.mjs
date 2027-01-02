@@ -22,6 +22,10 @@ import { waitingFetch } from './github-fetch.mjs'
 // Same string as scripts/signoff-surface.mjs.
 export const FULL_WATCH = '<!-- deploy-preview: full-watch -->'
 
+/** PURE. A draft held for the owner's look (REST `draft` or gh `isDraft`, plus FULL_WATCH): only an `ok` on the PR merges it (#6139). */
+export const isHeldForLook = (pr) =>
+  (pr?.draft === true || pr?.isDraft === true) && String(pr?.body || '').includes(FULL_WATCH)
+
 export const readyMarker = (sha) => `<!-- held-draft-ready:${sha} -->`
 
 /** PURE. Did our build reviewer say go on this commit (newest verdict wins)? #6003 */

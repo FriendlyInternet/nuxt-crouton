@@ -1,0 +1,12 @@
+crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c
+{
+  "marker": "crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c",
+  "blockId": "locations-directory",
+  "allowedPaths": [
+    "fixtures/with-page-tools/app/app.config.ts",
+    "fixtures/with-page-tools/app/components/LocationsDirectory.global.vue"
+  ],
+  "nameMax": 30,
+  "descriptionWord": "widget",
+  "setting": "variant"
+}

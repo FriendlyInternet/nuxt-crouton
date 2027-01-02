@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { CLOCK_JOBS, dueJobs, type ClockJob } from '../server/utils/clock-jobs'
-import { clockKey, clockRead, jobStatus, lastDue, nextDue, readError, scheduleWords, type GhRun, type JobStatus } from '../server/utils/clock-status-core'
+import {
+  NOT_CHECKED, STALE_ANSWER, clockKey, clockRead, inDoubt, jobStatus, lastDue, nextDue, olderThanStored, readError, scheduleWords, settle,
+  unknownStatus, unsureStatus, type GhRun, type JobStatus
+} from '../server/utils/clock-status-core'
 
 const job = (wf: string) => CLOCK_JOBS.find(j => j.workflow === wf) as ClockJob
 const HOURLY = job('automerge-epic-subpr.yml') // :17 → slot :10
@@ -273,6 +276,90 @@ describe('clockRead / clockKey (#6132)', () => {
   // covers: T2
   it('clockKey is status-clock:<team>', () => {
     expect(clockKey('t1')).toBe('status-clock:t1')
+  })
+})
+
+// T1 (#6140): GitHub's filtered run list sometimes answers with old data — the rules that stop the writer believing it.
+describe('olderThanStored / unsureStatus / inDoubt / settle (#6140)', () => {
+  const NOW = at('2027-01-01T21:41:00Z') // sighting 3: AM due 21:10
+  const STORED = '2027-01-01T20:10:15Z'
+  const withRun = (createdAt: string | null): Pick<JobStatus, 'lastRun'> => ({ lastRun: createdAt ? { id: 1, createdAt } : null })
+  const prev = withRun(STORED)
+  const row = (state: JobStatus['state'], createdAt: string | null): JobStatus => ({
+    ...unknownStatus(HOURLY, NOW, 'x'), error: undefined, state, lastRun: createdAt ? { id: 9, createdAt } : null
+  })
+
+  // covers: T1
+  it('olderThanStored: no predecessor → false', () => {
+    expect(olderThanStored(null, withRun('2027-01-01T05:10:15Z'))).toBe(false)
+    expect(olderThanStored(undefined, withRun(null))).toBe(false)
+  })
+  // covers: T1
+  it('olderThanStored: predecessor without a run → false', () => {
+    expect(olderThanStored(withRun(null), withRun('2027-01-01T05:10:15Z'))).toBe(false)
+  })
+  // covers: T1
+  it('olderThanStored: the same run, or a newer one → false', () => {
+    expect(olderThanStored(prev, withRun(STORED))).toBe(false)
+    expect(olderThanStored(prev, withRun('2027-01-01T21:10:15Z'))).toBe(false)
+  })
+  // covers: T1
+  it('olderThanStored: at most 20 min earlier → false; one hour earlier → true', () => {
+    expect(olderThanStored(prev, withRun('2027-01-01T19:50:15Z'))).toBe(false)
+    expect(olderThanStored(prev, withRun('2027-01-01T19:10:15Z'))).toBe(true)
+  })
+  // covers: T1
+  it('olderThanStored: no run where the predecessor had one → true', () => {
+    expect(olderThanStored(prev, withRun(null))).toBe(true)
+  })
+  // covers: T1
+  it('unsureStatus: unknown, the reason, the predecessor\'s lastRun (or null), due times as unknownStatus', () => {
+    const base = unknownStatus(HOURLY, NOW, STALE_ANSWER)
+    const s = unsureStatus(HOURLY, NOW, STALE_ANSWER, prev)
+    expect(s).toEqual({ ...base, lastRun: prev.lastRun })
+    expect(s).toMatchObject({ state: 'unknown', error: STALE_ANSWER, lastDue: '2027-01-01T21:10:00.000Z' })
+    expect(unsureStatus(HOURLY, NOW, 'GitHub 500', null).lastRun).toBeNull()
+    expect(unsureStatus(HOURLY, NOW, 'GitHub 500', withRun(null)).lastRun).toBeNull()
+  })
+  // covers: T1
+  it('inDoubt: a missed row, or one older than stored; otherwise not', () => {
+    expect(inDoubt(row('missed', null), null)).toBe(true)
+    expect(inDoubt(row('ok', '2027-01-01T05:10:15Z'), prev)).toBe(true)
+    expect(inDoubt(row('ok', '2027-01-01T21:10:15Z'), prev)).toBe(false)
+    expect(inDoubt(row('ok', '2027-01-01T21:10:15Z'), null)).toBe(false)
+  })
+
+  // covers: T1 — settle, table row 2
+  it('settle: not in doubt (confirm null) → the first row', () => {
+    const first = row('ok', '2027-01-01T21:10:15Z')
+    expect(settle(first, null, prev, HOURLY, NOW)).toBe(first)
+  })
+  // covers: T1 — row 3
+  it('settle: confirming read failed and the first row is older than stored → unknown STALE_ANSWER, stored lastRun', () => {
+    const s = settle(row('missed', '2027-01-01T05:10:15Z'), { error: 'GitHub 500' }, prev, HOURLY, NOW)
+    expect(s).toMatchObject({ state: 'unknown', error: STALE_ANSWER, lastRun: prev.lastRun })
+  })
+  // covers: T1 — row 4
+  it('settle: confirming read failed, nothing older → unknown with the read\'s error', () => {
+    expect(settle(row('missed', null), { error: 'GitHub 500' }, null, HOURLY, NOW)).toMatchObject({ state: 'unknown', error: 'GitHub 500', lastRun: null })
+    expect(settle(row('missed', null), { error: 'GitHub 403 Forbidden' }, null, HOURLY, NOW).error).toBe('the status token needs Actions: read')
+  })
+  // covers: T1 — row 5
+  it('settle: the confirming row is also older than stored → unknown STALE_ANSWER', () => {
+    const s = settle(row('missed', '2027-01-01T05:10:15Z'), { row: row('missed', '2027-01-01T05:10:15Z'), reaches: true }, prev, HOURLY, NOW)
+    expect(s).toMatchObject({ state: 'unknown', error: STALE_ANSWER, lastRun: prev.lastRun })
+  })
+  // covers: T1 — row 6
+  it('settle: still missed but the unfiltered list did not reach the slot → unknown NOT_CHECKED', () => {
+    const s = settle(row('missed', null), { row: row('missed', null), reaches: false }, null, HOURLY, NOW)
+    expect(s).toMatchObject({ state: 'unknown', error: NOT_CHECKED })
+  })
+  // covers: T1 — row 7
+  it('settle: otherwise the confirming row (a real miss, or the run the filtered list lacked)', () => {
+    const miss = row('missed', '2027-01-01T20:10:15Z')
+    expect(settle(row('missed', null), { row: miss, reaches: true }, prev, HOURLY, NOW)).toBe(miss)
+    const found = row('ok', '2027-01-01T21:10:15Z')
+    expect(settle(row('missed', '2027-01-01T05:10:15Z'), { row: found, reaches: false }, prev, HOURLY, NOW)).toBe(found)
   })
 })
 

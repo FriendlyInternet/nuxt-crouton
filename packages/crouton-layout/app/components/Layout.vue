@@ -24,6 +24,11 @@
  * `CroutonLayoutResponsiveRenderer` at the same width. The frame is `canvasHeight` high
  * (or fills its parent), scaled with a transform inside an `overflow-clip` box.
  *
+ * A saved block's own editor (#6122, prop `savedBlockId`): every edit counts for the base,
+ * a drag never folds a block into its button, no width line / « Save as block » / « At this
+ * size »; the list offers the team's other saved blocks first. A tap on a list row adds the
+ * block (`addBlock`, same placing as the outside inserter).
+ *
  * The `LayoutTree` is the single source of truth: every gesture is a pure
  * transform from `utils/layout-edit`, and the result is emitted via v-model so
  * the owner can persist it (see `useCroutonLayoutStore`). The persisted tree is
@@ -76,6 +81,7 @@ import {
 } from '../composables/useActiveLayoutInserter'
 import { touchDragGhost } from '../composables/useLayoutTouchDrag'
 import { useSavedLayoutBlocks } from '../composables/useSavedLayoutBlocks'
+import { savedBlocksHolding } from '../utils/layout-saved-blocks'
 
 const props = withDefaults(
   defineProps<{
@@ -92,6 +98,12 @@ const props = withDefaults(
      * is `calc(<canvasHeight> * scale)` high. Omitted: the frame fills its parent.
      */
     canvasHeight?: string
+    /**
+     * This box is the own editor of that saved block (#6122): every edit counts for the base
+     * (no breakpoints), a drag never folds a block into its button, no width line, « Save as
+     * block » or « At this size »; the list offers the team's other saved blocks first.
+     */
+    savedBlockId?: string
   }>(),
   { modelValue: null, editable: true, palette: true, inserterActive: false },
 )
@@ -113,6 +125,8 @@ const { rows: savedRows, refresh: refreshSaved, status: savedStatus } = useSaved
  */
 const canUnlink = computed(() => savedStatus?.value === 'success')
 const savedById = computed(() => new Map((savedRows.value ?? []).map(r => [r.id, r])))
+/** A saved block's own editor (#6122); the prop never changes on one mount. */
+const isSavedBlockEditor = computed(() => !!props.savedBlockId)
 
 // Local working copy of the root; synced from v-model, emitted on every edit.
 const root = ref<LayoutNode | null>(props.modelValue?.root ?? null)
@@ -214,7 +228,8 @@ function toggleSizes() {
   sliderOpen.value = !sliderOpen.value
 }
 const shownWidth = computed(() => (sliderOpen.value ? sliderWidth.value : start.value.shown))
-const editWidth = computed(() => (sliderOpen.value ? sliderWidth.value : start.value.edit))
+// A saved block's own editor edits the base only (#6122): the PUT refuses `breakpoints`.
+const editWidth = computed(() => (isSavedBlockEditor.value ? WIDTH_BASE : sliderOpen.value ? sliderWidth.value : start.value.edit))
 
 const {
   points,
@@ -300,6 +315,8 @@ const editApi: LayoutEditApi = {
   folded: computed(() => resolved.value.collapsed),
   // The pane ids / block ids drawn as a button at the shown width (#5735).
   buttons: computed(() => resolved.value.buttons),
+  // A saved block's own editor never folds a block into its button (#6122).
+  canFold: !isSavedBlockEditor.value,
   drop(path, blockId, edge) {
     // A new block makes the splitter reflow; that is not a drag.
     ignoreReflow()
@@ -325,7 +342,8 @@ const editApi: LayoutEditApi = {
   // A drag counts at the edit width (#5628): the base on a laptop, a point on a phone.
   // `as` (#5795): a drag can fold a block into its button and open it again.
   resize(path, sizes, as) {
-    onResize(path, sizes, as)
+    if (isSavedBlockEditor.value) onResize(path, sizes)
+    else onResize(path, sizes, as)
   },
   select(path) {
     if (!wide.value) {
@@ -346,6 +364,27 @@ const editApi: LayoutEditApi = {
 }
 provide(LAYOUT_EDIT_KEY, editApi)
 
+/** Add a block by a tap (#6122): right of the selected block, right of the whole box, or the first one. */
+function addBlock(blockId: string) {
+  const tgt = layoutAddTarget(
+    root.value,
+    selectedPath.value === null ? null : parsePathKey(selectedPath.value),
+  )
+  editApi.drop(tgt.path, blockId, tgt.edge)
+}
+
+/**
+ * The inner list: the registry's blocks; in a saved block's own editor (#6122) the team's
+ * other saved blocks first, without the block and every saved block holding it.
+ */
+const paletteItems = computed(() => {
+  const registry = blocksList.value.map(b => ({ id: b.id, name: b.name, icon: b.icon }))
+  if (!props.savedBlockId) return registry
+  const rows = savedRows.value ?? []
+  const held = savedBlocksHolding(props.savedBlockId, rows)
+  return [...rows.filter(r => !held.has(r.id)).map(r => ({ id: r.id, name: r.name, icon: r.icon })), ...registry]
+})
+
 // ---- Outside inserter (#5091) ---------------------------------------------
 const inserterId = Symbol('layout-inserter')
 watch(
@@ -362,13 +401,7 @@ watch(
         ...(savedRows.value ?? []).map(r => ({ id: r.id, name: r.name, icon: r.icon, description: r.description ?? '' })),
         ...blocksList.value.map(b => ({ id: b.id, name: b.name, icon: b.icon, description: b.description })),
       ],
-      add: (blockId) => {
-        const tgt = layoutAddTarget(
-          root.value,
-          selectedPath.value === null ? null : parsePathKey(selectedPath.value),
-        )
-        editApi.drop(tgt.path, blockId, tgt.edge)
-      },
+      add: addBlock,
       // A finger drag from the phone sheet lands where it was let go (#5188)
       drop: (path, blockId, edge) => editApi.drop(path, blockId, edge),
       setDragging: (v) => {
@@ -444,6 +477,18 @@ function removeSelected() {
  * settings go to the box first (as `onSaved`), then `unlinkNested` runs at every size and
  * `emitTree` takes over root + breakpoints. The settings close.
  */
+// ---- « Modifier le bloc » (#6122): the saved block's own editor ------------
+const editingId = ref<string | null>(null)
+const editOpen = ref(false)
+/** Open the selected saved block's own editor; the selection (and the settings) close. */
+function editSelected() {
+  const id = selectedNested.value?.ref
+  if (!id) return
+  editingId.value = id
+  editOpen.value = true
+  selectedPath.value = null
+}
+
 function unlinkSelected() {
   if (selectedPath.value === null || !editorTree.value) return
   const path = parsePathKey(selectedPath.value)
@@ -680,6 +725,7 @@ watch(storesKey, () => ignoreReflow())
         {{ previewing ? t('layout.block.edit') : t('layout.block.preview') }}
       </UButton>
       <CroutonLayoutSaveAsBlock
+        v-if="!isSavedBlockEditor"
         :tree="saveTree"
         :disabled-reason="saveDisabledReason"
         @saved="onSaved"
@@ -709,21 +755,27 @@ watch(storesKey, () => ignoreReflow())
           {{ t('layout.block.blocks') }}
         </p>
         <ul class="flex flex-row gap-1 overflow-x-auto @2xl:flex-col @2xl:overflow-x-visible">
-          <li
-            v-for="block in blocksList"
-            :key="block.id"
-            draggable="true"
-            data-testid="palette-item"
-            :data-block-id="block.id"
-            class="flex shrink-0 cursor-grab items-center gap-2 rounded-md border border-default bg-elevated/40 px-2 py-1.5 text-sm hover:border-primary hover:bg-primary/5 active:cursor-grabbing transition-colors @2xl:shrink"
-            @dragstart="onPaletteDragStart($event, block.id)"
-            @dragend="onPaletteDragEnd"
-          >
-            <UIcon :name="block.icon" class="size-4 shrink-0 text-muted" />
-            <span class="truncate">{{ block.name }}</span>
+          <!-- A tap adds the block (#6122), a drag places it; a button, so it works with the keyboard -->
+          <li v-for="block in paletteItems" :key="block.id" class="shrink-0 @2xl:shrink">
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              block
+              draggable="true"
+              data-testid="palette-item"
+              :data-block-id="block.id"
+              :icon="block.icon || undefined"
+              class="cursor-grab justify-start active:cursor-grabbing"
+              @click="addBlock(block.id)"
+              @dragstart="onPaletteDragStart($event, block.id)"
+              @dragend="onPaletteDragEnd"
+            >
+              <span class="truncate">{{ block.name }}</span>
+            </UButton>
           </li>
         </ul>
-        <p v-if="!blocksList.length" class="px-1 text-xs text-muted">
+        <p v-if="!paletteItems.length" class="px-1 text-xs text-muted">
           {{ t('layout.block.noBlocks') }}
         </p>
       </aside>
@@ -732,7 +784,7 @@ watch(storesKey, () => ignoreReflow())
       <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <!-- Which width you see; « Tailles » opens the slider for the other widths -->
         <div
-          v-if="root && !previewing"
+          v-if="root && !previewing && !isSavedBlockEditor"
           data-testid="layout-width-line"
           class="flex shrink-0 flex-col gap-2 border-b border-default px-3 py-2"
         >
@@ -859,27 +911,30 @@ watch(storesKey, () => ignoreReflow())
           data-testid="shown-as-section"
           class="mb-3 flex flex-col gap-2 border-b border-default pb-3"
         >
-          <div class="flex flex-wrap items-baseline gap-x-2">
-            <span class="text-xs font-semibold uppercase tracking-wide text-muted">{{ t('layout.block.shownAt') }}</span>
-            <span
+          <!-- Not in a saved block's own editor (#6122): one arrangement for all widths -->
+          <template v-if="!isSavedBlockEditor">
+            <div class="flex flex-wrap items-baseline gap-x-2">
+              <span class="text-xs font-semibold uppercase tracking-wide text-muted">{{ t('layout.block.shownAt') }}</span>
+              <span
+                class="text-xs text-muted"
+                data-testid="shown-as-range"
+              >{{ shownRangeText }}</span>
+            </div>
+            <UTabs
+              :items="shownItems"
+              :model-value="shownAs"
+              :content="false"
+              size="xs"
+              data-testid="shown-as-tabs"
+              @update:model-value="setShown"
+            />
+            <p
               class="text-xs text-muted"
-              data-testid="shown-as-range"
-            >{{ shownRangeText }}</span>
-          </div>
-          <UTabs
-            :items="shownItems"
-            :model-value="shownAs"
-            :content="false"
-            size="xs"
-            data-testid="shown-as-tabs"
-            @update:model-value="setShown"
-          />
-          <p
-            class="text-xs text-muted"
-            data-testid="shown-as-line"
-          >
-            {{ shownLine }}
-          </p>
+              data-testid="shown-as-line"
+            >
+              {{ shownLine }}
+            </p>
+          </template>
           <!-- « Largeur » (#5763): the leaf's share of its row, when blocks are side by side -->
           <div
             v-if="widthShare"
@@ -1010,6 +1065,26 @@ watch(storesKey, () => ignoreReflow())
           </UFormField>
         </div>
 
+        <!-- « Modifier le bloc » (#6122): only for a saved block with a row, never inside its own editor -->
+        <div
+          v-if="selectedNested?.ref && savedById.has(selectedNested.ref) && !isSavedBlockEditor"
+          class="mt-3"
+        >
+          <UButton
+            block
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-pencil"
+            data-testid="block-edit"
+            @click="editSelected"
+          >
+            {{ t('layout.block.editBlock') }}
+          </UButton>
+          <p class="text-xs text-muted mt-1">
+            {{ t('layout.block.editBlockHint') }}
+          </p>
+        </div>
+
         <div v-if="selectedNested?.ref" class="mt-3">
           <UButton
             block
@@ -1040,6 +1115,13 @@ watch(storesKey, () => ignoreReflow())
         </UButton>
       </div>
     </CroutonLayoutSettingsSheet>
+
+    <!-- The saved block's own editor (#6122): beside the sheet, which closes when it opens -->
+    <CroutonLayoutEditSavedBlock
+      v-if="editingId"
+      v-model:open="editOpen"
+      :block-id="editingId"
+    />
 
     <!-- The copy that follows a finger dragging a block in from the phone sheet (#5188) -->
     <Teleport to="body">

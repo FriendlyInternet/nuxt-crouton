@@ -95,6 +95,7 @@
     "required": true,
     "reads": [
       { "path": "/api/teams/{teamId}/bookings-settings" },
+      { "path": "/api/maps/geocode", "expectStatus": 400 },
       {
         "path": "/api/teams/{teamId}/translations-ui/with-system?locale=nl",
         "expectStatus": [200]
@@ -262,7 +263,8 @@
       },
       { "path": "/api/teams/{teamId}/crouton-redirects", "expectStatus": [200] },
       { "path": "/api/teams/{teamId}/settings/site", "expectStatus": [200], "expectIncludes": "teamLogo" },
-      { "path": "/api/teams/{teamId}/settings/theme", "expectStatus": [200] }
+      { "path": "/api/teams/{teamId}/settings/theme", "expectStatus": [200] },
+      { "path": "/api/teams/{teamId}/crouton-assets", "expectStatus": [200] }
     ]
   }
 }

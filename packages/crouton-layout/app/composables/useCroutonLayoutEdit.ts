@@ -35,6 +35,12 @@ export interface LayoutEditApi {
    * an inert `CroutonLayoutBlockButton` in its pane. Optional, like `folded`.
    */
   buttons?: Readonly<Ref<readonly string[]>>
+  /**
+   * Whether a drag may fold a block into its button (#6122). `false` in a saved block's own
+   * editor (one arrangement for all widths): no child is collapsible and `resize` gets no
+   * `as`. Omitted: true.
+   */
+  canFold?: boolean
 }
 
 export const LAYOUT_EDIT_KEY: InjectionKey<LayoutEditApi> = Symbol('crouton-layout-edit')

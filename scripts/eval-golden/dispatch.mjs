@@ -18,6 +18,7 @@
 //                                                 --pi-version-file V --bridge-version-file B --out row.json
 //                                                 (B: what bridge-pin.mjs installed printed, #5791)
 //   node scripts/eval-golden/dispatch.mjs prepare --upload <dir> --fixture fixtures/minimal
+//   node scripts/eval-golden/dispatch.mjs prepare --block --upload <dir> --fixture fixtures/with-page-tools  (#6134)
 //   node scripts/eval-golden/dispatch.mjs score   --task T --run N --upload <dir>
 //                                                 --exit-file F --line-file L --out verdict.json
 //                                                 --leak-exit-file E --leak-out-file O --row-file R
@@ -27,7 +28,7 @@
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { GOLDEN_TASKS, filesOf, getTask } from './tasks.mjs'
+import { BLOCK_CONFIG, BLOCK_FILE, GOLDEN_TASKS, filesOf, getTask } from './tasks.mjs'
 
 export const MAX_RUNS = 3
 export const NOT_REPORTED = 'not reported'
@@ -95,6 +96,9 @@ export function promptFor(taskId, { team } = {}) {
       `  You are judged on the schema, the generated list and form, a new migration file in \`fixtures/minimal/${MIGRATIONS_DIR}/\``,
       '  (regenerating writes none for this fixture) and those tests.',
     )
+  }
+  if (task.id === 'block-new') {
+    lines.push('- No browser is available here; the site is started afterwards in a separate scoring job.')
   }
   return lines.join('\n') + '\n'
 }
@@ -219,6 +223,23 @@ export function prepareScoreFixture(uploadDir, fixtureDir) {
     mkdirSync(dirname(dest), { recursive: true })
     copyFileSync(src, dest)
     copied.push(`${MIGRATIONS_DIR}/${name}`)
+  }
+  return copied
+}
+
+/**
+ * The block-new copy-in (#6134): exactly `app/app.config.ts` and `app/components/LocationsDirectory.global.vue`
+ * from the upload into the test site, each only when it is a plain file (a symlink is never followed).
+ * Nothing else in the upload is read. Returns the copied paths, relative to the site.
+ */
+export function prepareBlockFiles(uploadDir, siteDir) {
+  const copied = []
+  for (const rel of [BLOCK_CONFIG, BLOCK_FILE]) {
+    const src = join(uploadDir, rel)
+    if (!isPlainFile(src)) continue
+    mkdirSync(dirname(join(siteDir, rel)), { recursive: true })
+    copyFileSync(src, join(siteDir, rel))
+    copied.push(rel)
   }
   return copied
 }
@@ -350,11 +371,11 @@ function picturesLine(shots) {
 }
 
 /**
- * `#### What each run built` (#6027): one folded part per site-task row, its detail lines as a list,
- * `no detail recorded` when it has none. '' when the matrix has no site task.
+ * `#### What each run built` (#6027): one folded part per site-task or block-task (#6134) row, its detail
+ * lines as a list, `no detail recorded` when it has none. '' when the matrix has neither.
  */
 function builtPart(out) {
-  const site = out.filter((r) => getTask(r.task)?.site)
+  const site = out.filter((r) => { const t = getTask(r.task); return Boolean(t?.site || t?.category === 'block') })
   if (!site.length) return ''
   const parts = ['', '#### What each run built', '']
   for (const r of site) {
@@ -512,7 +533,7 @@ const COMMANDS = {
     return 0
   },
   prepare(a) {
-    const copied = prepareScoreFixture(a.upload, a.fixture)
+    const copied = a.block ? prepareBlockFiles(a.upload, a.fixture) : prepareScoreFixture(a.upload, a.fixture)
     console.log(`copied ${copied.length} file(s)${copied.length ? ': ' + copied.join(', ') : ''}`)
     return 0
   },

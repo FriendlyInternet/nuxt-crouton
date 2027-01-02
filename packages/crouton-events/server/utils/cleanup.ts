@@ -5,6 +5,7 @@
  */
 
 import { lt, inArray, sql } from 'drizzle-orm'
+import { useRuntimeConfig } from 'nuxt/server'
 import { croutonEvents } from '../database/schema'
 
 interface CleanupOptions {

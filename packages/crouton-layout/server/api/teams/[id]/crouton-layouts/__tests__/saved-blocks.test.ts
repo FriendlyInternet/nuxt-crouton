@@ -27,11 +27,12 @@ vi.mock('@fyit/crouton-auth/server/utils/team', () => ({
 let db: ReturnType<typeof drizzle>
 let body: unknown
 
-vi.stubGlobal('defineEventHandler', (fn: unknown) => fn)
-vi.stubGlobal('readBody', async () => body)
+// The real `nuxt/server` module (#6123); only the body is steered.
+vi.mock('nuxt/server', async orig => ({
+  ...(await orig<typeof import('nuxt/server')>()),
+  readBody: async () => body
+}))
 vi.stubGlobal('useDB', () => db)
-vi.stubGlobal('createError', (o: { status: number, statusText?: string }) =>
-  Object.assign(new Error(o.statusText ?? 'error'), { status: o.status, statusCode: o.status }))
 
 type Handler = (event: { teamId: string }) => Promise<any>
 const load = async (path: string) => (await import(/* @vite-ignore */ path)).default as Handler

@@ -7,7 +7,8 @@ import { applyDefaultLocaleProductFields } from '../collections/products/app/uti
 // translation input's update:english event — this checks the two fit together.
 const hoisted = vi.hoisted(() => ({
   member: { team: { id: 't1' }, user: { id: 'u1' }, membership: { role: 'admin' } },
-  create: vi.fn(async (d: any) => d)
+  create: vi.fn(async (d: any) => d),
+  body: undefined as unknown
 }))
 
 vi.mock('@fyit/crouton-auth/server/utils/team', () => ({
@@ -16,12 +17,14 @@ vi.mock('@fyit/crouton-auth/server/utils/team', () => ({
 }))
 vi.mock('../collections/products/server/database/queries', () => ({ createCatalogProduct: hoisted.create, updateCatalogProduct: vi.fn(), getCatalogProductsByIds: vi.fn() }))
 
-let body: unknown
+// The real `nuxt/server` module (#6123); only the body is steered.
+vi.mock('nuxt/server', async orig => ({
+  ...(await orig<typeof import('nuxt/server')>()),
+  readValidatedBody: async (_e: any, parse: (b: unknown) => unknown) => parse(hoisted.body)
+}))
 
 beforeEach(() => {
   hoisted.create.mockClear()
-  vi.stubGlobal('defineEventHandler', (fn: any) => fn)
-  vi.stubGlobal('readValidatedBody', async (_e: any, parse: (b: unknown) => unknown) => parse(body))
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -29,7 +32,7 @@ const run = async () => (await import('../collections/products/server/api/teams/
 
 describe('product form → POST title', () => {
   it('the form\'s default values are rejected (empty title)', async () => {
-    body = { ...catalogProductsConfig.defaultValues }
+    hoisted.body = { ...catalogProductsConfig.defaultValues }
     await expect(run()).rejects.toThrow()
     expect(hoisted.create).not.toHaveBeenCalled()
   })
@@ -37,7 +40,7 @@ describe('product form → POST title', () => {
   it('after the English title is copied in, the product is created with it', async () => {
     const state: Record<string, any> = { ...catalogProductsConfig.defaultValues, translations: { en: { title: 'Court' } } }
     applyDefaultLocaleProductFields(state, { field: 'title', value: 'Court' })
-    body = state
+    hoisted.body = state
     await run()
     expect(hoisted.create).toHaveBeenCalledTimes(1)
     expect(hoisted.create.mock.calls[0]![0].title).toBe('Court')
@@ -47,7 +50,7 @@ describe('product form → POST title', () => {
     const state: Record<string, any> = { ...catalogProductsConfig.defaultValues, translations: { fr: { title: 'Vélo', description: 'Un vélo cargo' } } }
     applyDefaultLocaleProductFields(state, { field: 'title', value: 'Vélo' })
     applyDefaultLocaleProductFields(state, { field: 'description', value: 'Un vélo cargo' })
-    body = state
+    hoisted.body = state
     await run()
     expect(hoisted.create.mock.calls[0]![0]).toMatchObject({ title: 'Vélo', description: 'Un vélo cargo' })
   })

@@ -9,6 +9,7 @@ vi.mock('@fyit/crouton-auth/server/database/schema/auth', async () => {
   const { sqliteTable, text } = await import('drizzle-orm/sqlite-core')
   return { user: sqliteTable('user', { id: text('id'), name: text('name'), email: text('email'), image: text('image') }) }
 })
+vi.mock('nuxt/server', async orig => (await import('./setup-db')).nuxtServerModule(orig as any))
 const h = vi.hoisted(() => ({ role: 'member' }))
 const ctx = () => ({ team: { id: 't1' }, user: { id: 'u1' }, membership: { role: h.role } })
 vi.mock('@fyit/crouton-auth/server/utils/team', () => ({

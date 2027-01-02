@@ -4,6 +4,7 @@
  * Update team email template overrides.
  * Requires the `team:manage` action (owner/admin by default).
  */
+import { createError, defineEventHandler, readBody } from 'nuxt/server'
 import { z } from 'zod'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 import { useDB, eq } from '@fyit/crouton-auth/server/utils/database'

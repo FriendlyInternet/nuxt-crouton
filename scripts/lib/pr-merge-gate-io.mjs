@@ -99,7 +99,7 @@ async function mergePr({ github, context, core }, pr, how) {
 }
 
 // Clear the block ONLY on a real merge (#1665): a miss must keep status:blocked so a re-approval still triggers.
-async function finish({ github, context, core }, issue_number, merged, checkSkips) {
+async function finish({ github, context, core }, issue_number, merged, checkSkips, look = []) {
   if (merged) {
     // status:blocked remover (#3086): review hold (owner-ok gate merge)
     try { await github.rest.issues.removeLabel({ ...context.repo, issue_number, name: 'status:blocked' }) } catch { /* already gone */ }
@@ -107,7 +107,7 @@ async function finish({ github, context, core }, issue_number, merged, checkSkip
   }
   if (checkSkips.length) {
     try {
-      await github.rest.issues.createComment({ ...context.repo, issue_number, body: checksHeldNote(issue_number, checkSkips) })
+      await github.rest.issues.createComment({ ...context.repo, issue_number, body: checksHeldNote(issue_number, checkSkips, { look }) })
     } catch (e) { core.warning(`checks-held note: ${e.message}`) }
   }
   core.info('No gate PR merged — leaving status:blocked ON so a re-approval can still trigger.')
@@ -119,6 +119,7 @@ export async function runGateMerge(io) {
   let merged = false
   const skipped = []
   const checkSkips = []
+  const look = []
   for (const n of await crossReferencedPrs(io, issue_number)) {
     const pr = await openPr(io, n)
     if (!pr) continue
@@ -131,7 +132,8 @@ export async function runGateMerge(io) {
     }
     if (d.skip) { skipped.push(d.skip); io.core.info(d.skip) }
     if (d.checks) checkSkips.push(d.skip)
+    if (d.look) look.push(pr.number)
   }
-  await finish(io, issue_number, merged, checkSkips)
+  await finish(io, issue_number, merged, checkSkips, look)
   return { merged, skipped }
 }

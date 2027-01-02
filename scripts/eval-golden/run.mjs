@@ -21,6 +21,9 @@
 //   node scripts/eval-golden/run.mjs --task page-edit --dry-run \
 //     --pages-path site-out/pages.json --expected-path scripts/eval-golden/answers/page-edit.json
 //
+//   node scripts/eval-golden/run.mjs --task block-new --dry-run --block-dir <upload> \
+//     --block-path block.json --changed-path <upload>/changed.txt --expected-path answers/block-new.json  (#6134)
+//
 //   Every artifact path the task reads is required — a missing one is a FAIL (no root fallback).
 //
 //   --dry-run   run the check and print the verdict, but don't append to the ledger.
@@ -72,6 +75,10 @@ const ctx = {
   scaffoldDir: args['scaffold-dir'] ? String(args['scaffold-dir']) : undefined,
   pagesPath: args['pages-path'] ? resolve(process.cwd(), String(args['pages-path'])) : undefined,
   expectedPath: args['expected-path'] ? resolve(process.cwd(), String(args['expected-path'])) : undefined,
+  // block-new (#6134): the upload folder, the site's block list, the changed-path list
+  blockDir: args['block-dir'] ? resolve(process.cwd(), String(args['block-dir'])) : undefined,
+  blockPath: args['block-path'] ? resolve(process.cwd(), String(args['block-path'])) : undefined,
+  changedPath: args['changed-path'] ? resolve(process.cwd(), String(args['changed-path'])) : undefined,
 }
 
 const verdict = task.check(ctx)

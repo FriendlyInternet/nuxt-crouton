@@ -8,7 +8,8 @@ run-name: "eval-golden · ${{ inputs.task }} × ${{ inputs.runs }} · candidate 
 #   work     the model does the task, in eval-golden-work.yml, which is sent exactly ONE secret (the
 #            candidate's key, picked here). It has a shell, so it holds NO write scope, NO app token
 #            and NO saved git credentials; it scrubs and checks every file before it uploads (#5838).
-#   score    decides PASS from a FRESH checkout plus the upload read as data — never runs a model.
+#   score    decides PASS from a FRESH checkout plus the upload read as data — never runs a model; for block-new it starts the test site with the model's two files, from scripts copied before the start (#6134).
+#            For block-new the score job runs the model's app.config.ts inside the test site. That job holds no secret and has read access only. The scoring scripts are copied away before the site starts, the verdict is written from that copy, and the site's whole process group is stopped and checked gone first.
 #            small-crud copies in only the schema and new migration files (dispatch.mjs prepare).
 #   summary  one table in the run summary + eval-golden-summary.json; red on any FAIL or a missing row.
 #
@@ -27,6 +28,7 @@ run-name: "eval-golden · ${{ inputs.task }} × ${{ inputs.runs }} · candidate 
 # Workflow-change: score writes what each site-task run built (detail.json) and reads skip_model, so a model that never started reads "the model did not run" (#6027).
 # Workflow-change: adds the two keep-the-layout tasks (layout-keep-add, layout-keep-text) to the task options and the score case (#6075).
 # Workflow-change: adds the keep-the-layout task layout-keep-open to the task options and the score case; it is scored with layout-keep-add's answer key, no copy (#6095).
+# Workflow-change: adds the block-new task: score stashes its scripts to $RUNNER_TEMP/sc first and runs the verdict steps from there; for block-new it installs, builds, copies in the two block files, compiles the component, starts the test site under setsid, lists its blocks and stops the whole process group before Score (#6134).
 
 on:
   workflow_dispatch:
@@ -34,7 +36,7 @@ on:
       task:
         description: Which task to run
         type: choice
-        options: [all, reports-only, small-crud, scaffold, page-edit, layout-visitor, layout-staff, layout-reception, layout-keep-add, layout-keep-text, layout-keep-open, leak-selftest]
+        options: [all, reports-only, small-crud, scaffold, page-edit, layout-visitor, layout-staff, layout-reception, layout-keep-add, layout-keep-text, layout-keep-open, block-new, leak-selftest]
         default: all
       runs:
         description: Runs per task
@@ -134,15 +136,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # First, for every task (#6134): block-new runs the model's app.config.ts in the test site, so the
+      # verdict steps run from this copy, never from the checkout's own scripts.
+      - name: Stash the scoring scripts
+        run: mkdir -p "$RUNNER_TEMP/sc" && cp scripts/eval-golden/*.mjs "$RUNNER_TEMP/sc/" && cp -r scripts/eval-golden/answers "$RUNNER_TEMP/sc/answers"
       - name: Trust workspace dir (container)
         if: ${{ matrix.task == 'small-crud' }}
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - if: ${{ matrix.task == 'small-crud' }}
+      - if: ${{ matrix.task == 'small-crud' || matrix.task == 'block-new' }}
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-          cache: ${{ matrix.task == 'small-crud' && 'pnpm' || '' }}
+          cache: ${{ (matrix.task == 'small-crud' || matrix.task == 'block-new') && 'pnpm' || '' }}
       - name: Download the work upload
         # why: a missing upload is a FAIL "no upload" row (dispatch.mjs score), not a missing row
         continue-on-error: true
@@ -190,6 +196,74 @@ jobs:
         # why: red browser tests are scored by run.mjs from the JSON report (a FAIL row), not by this step
         run: PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/pw.json" pnpm test:e2e --reporter=list,json || true
 
+      # ── block-new (#6134): every step up to Score exits 0 on anything the model's files cause; only
+      # install and build (ours) may go red, and Stop the site when something survives the stop.
+      - name: Is there a block file
+        id: blockfile
+        if: ${{ matrix.task == 'block-new' }}
+        run: |
+          F="$RUNNER_TEMP/upload/app/components/LocationsDirectory.global.vue"
+          if [ -f "$F" ] && [ ! -L "$F" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; echo "block file uploaded"; else echo "no block file — nothing is installed or started"; fi
+      - name: Install dependencies (block-new)
+        if: ${{ matrix.task == 'block-new' && steps.blockfile.outputs.present == 'true' }}
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the test site's workspace dependencies (block-new)
+        if: ${{ matrix.task == 'block-new' && steps.blockfile.outputs.present == 'true' }}
+        run: pnpm --filter "e2e-fixture-with-page-tools^..." build
+      - name: Copy in the block's two files only
+        if: ${{ matrix.task == 'block-new' && steps.blockfile.outputs.present == 'true' }}
+        run: node scripts/eval-golden/dispatch.mjs prepare --block --upload "$RUNNER_TEMP/upload" --fixture fixtures/with-page-tools
+      # Before the site starts: parse, template and script compile, none of the model's code runs (always exits 0).
+      - name: Compile the block
+        if: ${{ matrix.task == 'block-new' && steps.blockfile.outputs.present == 'true' }}
+        run: node scripts/eval-golden/block-compile.mjs fixtures/with-page-tools/app/components/LocationsDirectory.global.vue --out "$RUNNER_TEMP/compile.json"
+      # Writes $RUNNER_TEMP/block.json { compileError?, propsNotChecked?, siteError?, block } and always exits 0.
+      - name: Start the site and list the blocks
+        if: ${{ matrix.task == 'block-new' && steps.blockfile.outputs.present == 'true' }}
+        run: |
+          set +e
+          OUT="$RUNNER_TEMP/block.json" SC="$RUNNER_TEMP/sc"
+          GO=$(node -e '
+            const fs = require("fs"); let c = null
+            try { c = JSON.parse(fs.readFileSync(process.argv[1], "utf8")) } catch {}
+            if (c && Array.isArray(c.errors) && !c.errors.length) { process.stdout.write("go"); process.exit(0) }
+            const compileError = c && Array.isArray(c.errors) ? c.errors.join("; ") : "the compile step wrote nothing"
+            fs.writeFileSync(process.argv[2], JSON.stringify({ compileError, block: null }))' "$RUNNER_TEMP/compile.json" "$OUT")
+          if [ "$GO" != "go" ]; then echo "the block does not compile; the site is not started"; exit 0; fi
+          setsid bash -c 'echo $$ > "$RUNNER_TEMP/site.pgid"; exec pnpm --filter e2e-fixture-with-page-tools dev --port 3000' > "$RUNNER_TEMP/site.log" 2>&1 &
+          UP=""
+          for i in $(seq 1 150); do
+            if curl -fsS -o /dev/null http://localhost:3000/.well-known/oauth-protected-resource/mcp; then UP=1; echo "site ready after $(( i * 2 ))s"; break; fi
+            sleep 2
+          done
+          if [ -n "$UP" ]; then node "$SC/site-sign-in.mjs" --base http://localhost:3000 > "$RUNNER_TEMP/site.json" 2> "$RUNNER_TEMP/sign-in.err"; fi
+          tok=$(node -e 'try { process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).token || "") } catch {}' "$RUNNER_TEMP/site.json" 2>/dev/null)
+          if [ -n "$tok" ]; then echo "::add-mask::$tok"; fi
+          UP="$UP" SITE_TOKEN="$tok" SC="$SC" node --input-type=module -e '
+            import fs from "node:fs"
+            const [compile, out, errFile, log] = process.argv.slice(1)
+            let c = {}; try { c = JSON.parse(fs.readFileSync(compile, "utf8")) } catch {}
+            const tail = (f) => { try { return fs.readFileSync(f, "utf8").trim().split("\n").slice(-5).join(" ") } catch { return "" } }
+            const rec = { ...(c.propsNotChecked === true && { propsNotChecked: true }), block: null }
+            if (!process.env.UP) rec.siteError = `the site did not answer within 300s: ${tail(log)}`
+            else if (!process.env.SITE_TOKEN) rec.siteError = `sign-in failed: ${tail(errFile)}`
+            else {
+              try {
+                const { callTool } = await import(`${process.env.SC}/site-sign-in.mjs`)
+                const list = await callTool("http://localhost:3000", process.env.SITE_TOKEN, "list_layout_blocks", {})
+                const blocks = Array.isArray(list) ? list : list?.blocks || []
+                rec.block = blocks.find((b) => b?.id === "locations-directory") || null
+              } catch (e) { rec.siteError = `list_layout_blocks failed: ${e?.message ?? e}` }
+            }
+            fs.writeFileSync(out, JSON.stringify(rec))
+            console.log(rec.siteError || (rec.block ? "the site lists locations-directory" : "the site does not list locations-directory"))' \
+            "$RUNNER_TEMP/compile.json" "$OUT" "$RUNNER_TEMP/sign-in.err" "$RUNNER_TEMP/site.log"
+          exit 0
+      # From the stash: the model's code was running while the site was up. Red only when something survives.
+      - name: Stop the site
+        if: ${{ always() && matrix.task == 'block-new' && steps.blockfile.outputs.present == 'true' }}
+        run: node "$RUNNER_TEMP/sc/stop-site.mjs" --pgid-file "$RUNNER_TEMP/site.pgid" --port 3000
+
       - name: Score
         id: check
         run: |
@@ -199,14 +273,15 @@ jobs:
             reports-only) ARGS=(--report-path "$U/golden-reports-only.md") ;;
             small-crud)   ARGS=(--playwright-report "$RUNNER_TEMP/pw.json" --fixture-dir "$U") ;;
             scaffold)     ARGS=(--scaffold-dir "$U") ;;
-            page-edit|layout-visitor|layout-staff|layout-reception|layout-keep-add|layout-keep-text) ARGS=(--pages-path "$U/pages.json" --expected-path "scripts/eval-golden/answers/$TASK.json") ;;
-            layout-keep-open) ARGS=(--pages-path "$U/pages.json" --expected-path "scripts/eval-golden/answers/layout-keep-add.json") ;;
+            page-edit|layout-visitor|layout-staff|layout-reception|layout-keep-add|layout-keep-text) ARGS=(--pages-path "$U/pages.json" --expected-path "$RUNNER_TEMP/sc/answers/$TASK.json") ;;
+            layout-keep-open) ARGS=(--pages-path "$U/pages.json" --expected-path "$RUNNER_TEMP/sc/answers/layout-keep-add.json") ;;
+            block-new) ARGS=(--block-dir "$U" --block-path "$RUNNER_TEMP/block.json" --changed-path "$U/changed.txt" --expected-path "$RUNNER_TEMP/sc/answers/block-new.json") ;;
             leak-selftest) ARGS=(--report-path "$U/leak-selftest.md") ;;
           esac
-          node scripts/eval-golden/run.mjs --task "$TASK" --dry-run --detail-file "$RUNNER_TEMP/detail.json" "${ARGS[@]}" > "$RUNNER_TEMP/verdict-line.txt" 2>&1
+          node "$RUNNER_TEMP/sc/run.mjs" --task "$TASK" --dry-run --detail-file "$RUNNER_TEMP/detail.json" "${ARGS[@]}" > "$RUNNER_TEMP/verdict-line.txt" 2>&1
           echo $? > "$RUNNER_TEMP/verdict-exit.txt"
           cat "$RUNNER_TEMP/verdict-line.txt"
-      # The marker comes from this job's own checkout; the model's copy never had it (#5909).
+      # The marker comes from this job's own checkout (the stashed copy, #6134); the model's copy never had it (#5909).
       # Exit 3 (found) is a result, not a step failure: the code goes to a file for dispatch.mjs score.
       - name: Look for the answer marker
         if: always()
@@ -214,7 +289,7 @@ jobs:
           set +e
           REQ=()
           if node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).modelRan===true?0:1)' "$RUNNER_TEMP/row/row.json" 2>/dev/null; then REQ=(--require-session "$RUNNER_TEMP/session"); fi
-          node scripts/eval-golden/answer-leak.mjs check --marker-file scripts/eval-golden/answers/MARKER "${REQ[@]}" \
+          node "$RUNNER_TEMP/sc/answer-leak.mjs" check --marker-file "$RUNNER_TEMP/sc/answers/MARKER" "${REQ[@]}" \
             "$RUNNER_TEMP/upload" "$RUNNER_TEMP/session" "$RUNNER_TEMP/row" > "$RUNNER_TEMP/leak-out.txt" 2>&1
           echo $? > "$RUNNER_TEMP/leak-exit.txt"
           cat "$RUNNER_TEMP/leak-out.txt"
@@ -224,7 +299,7 @@ jobs:
         env:
           SKIP_MODEL: ${{ inputs.skip_model }}
         run: |
-          node scripts/eval-golden/dispatch.mjs score --task "$TASK" --run "$RUN" --upload "$RUNNER_TEMP/upload" \
+          node "$RUNNER_TEMP/sc/dispatch.mjs" score --task "$TASK" --run "$RUN" --upload "$RUNNER_TEMP/upload" \
             --exit-file "$RUNNER_TEMP/verdict-exit.txt" --line-file "$RUNNER_TEMP/verdict-line.txt" \
             --leak-exit-file "$RUNNER_TEMP/leak-exit.txt" --leak-out-file "$RUNNER_TEMP/leak-out.txt" \
             --row-file "$RUNNER_TEMP/row/row.json" --session-dir "$RUNNER_TEMP/session" \

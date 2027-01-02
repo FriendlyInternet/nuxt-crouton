@@ -5,6 +5,7 @@
   "smoke": {
     "reads": [
       { "path": "/api/teams/{teamId}/bookings-settings" },
+      { "path": "/api/maps/geocode", "expectStatus": 400 },
       { "path": "/api/crouton-bookings/teams/{teamId}/customer-locations", "expectStatus": 200, "expectIncludes": "seed:bookings-location:test1" },
       { "path": "/api/crouton-bookings/teams/{teamId}/admin-bookings", "expectStatus": 200, "expectIncludes": "seed:bookings-location:test1" },
       { "path": "/api/crouton-bookings/teams/{teamId}/calendar-bookings", "expectStatus": 200 },
@@ -17,7 +18,8 @@
       { "path": "/api/crouton-bookings/teams/{teamId}/charts/bookings-by-location?from=2026-01-01&to=2026-12-31&statuses=confirmed", "expectStatus": 200, "expectIncludes": "\"items\"" },
       { "path": "/api/teams/{teamId}/crouton-redirects", "expectStatus": [200] },
       { "path": "/api/teams/{teamId}/settings/site", "expectStatus": [200], "expectIncludes": "teamLogo" },
-      { "path": "/api/teams/{teamId}/settings/theme", "expectStatus": [200] }
+      { "path": "/api/teams/{teamId}/settings/theme", "expectStatus": [200] },
+      { "path": "/api/teams/{teamId}/crouton-layouts", "expectStatus": [200] }
     ]
   }
 }

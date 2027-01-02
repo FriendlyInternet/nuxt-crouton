@@ -8,11 +8,12 @@
 //
 // A task's `check(ctx)` is pure + deterministic (no LLM judge) and returns
 // `{ ok: boolean, reason: string, detail?: string[] }` (`detail`: what a site-task run built, #6027). `ctx` carries explicit artifact paths
-// (reportPath, playwrightReport, fixtureDir, scaffoldDir, pagesPath, expectedPath) — see run.mjs. A missing
+// (reportPath, playwrightReport, fixtureDir, scaffoldDir, pagesPath, expectedPath, and for `block-new` (#6134)
+// blockDir, blockPath, changedPath) — see run.mjs. A missing
 // one is a FAIL: there is no root fallback, so "the model did nothing" never passes (#5733).
 //
 // Dependency-free on purpose (node built-ins only), matching eval-ledger/schema.mjs.
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /**
@@ -20,7 +21,7 @@ import { join } from 'node:path'
  * @property {string} id            short id, used as `flow: golden-<id>` in the ledger
  * @property {string} title
  * @property {string} promptSummary the throwaway-issue prompt a candidate model is given
- * @property {string} category      "reports-only" | "small-crud" | "scaffold" | "page-edit" | "layout" | "layout-keep" | "leak-selftest"
+ * @property {string} category      "reports-only" | "small-crud" | "scaffold" | "page-edit" | "layout" | "layout-keep" | "block" | "leak-selftest"
  * @property {boolean} [inAll]      false keeps the task out of `task: all` (a check task, not a golden task)
  * @property {boolean} [site]       true: the model gets a fresh test site and only its page tools (#5972, #6018)
  * @property {(ctx: any) => { ok: boolean, reason: string, detail?: string[] }} check
@@ -918,6 +919,78 @@ function withDetail(ctx, verdict) {
   return detail?.length ? { ...verdict, detail } : verdict
 }
 
+// ── block-new (#6134) ──────────────────────────────────────────────────────────
+// The model writes one layout block in the test site. The score job copies in only its two files,
+// compiles the component, starts the site and writes block.json (what `list_layout_blocks` returned).
+// Paths are relative to the upload folder (= fixtures/with-page-tools); the answer key holds the
+// repo-relative allowed paths, the block id, the name length, the description word and the setting.
+export const BLOCK_FILE = 'app/components/LocationsDirectory.global.vue'
+export const BLOCK_CONFIG = 'app/app.config.ts'
+export const GIT_HISTORY_REMOVED = '(git history removed)'
+const DETAIL_BLOCK_MAX = 400
+
+const isPlainFile = (p) => {
+  try { return lstatSync(p).isFile() } catch { return false }
+}
+
+/** The block's detail lines from block.json: name, description, minWidth, settings, and the props note. */
+function blockDetail(info) {
+  const lines = []
+  const b = info?.block
+  if (b && typeof b === 'object') {
+    lines.push(cut(`name: ${clean(b.name)}`, DETAIL_BLOCK_MAX))
+    lines.push(cut(`description: ${clean(b.description)}`, DETAIL_BLOCK_MAX))
+    lines.push(`minWidth: ${clean(b.minWidth)}`)
+    lines.push(cut(`settings: ${Array.isArray(b.config) && b.config.length ? b.config.map(clean).join(', ') : 'none'}`, DETAIL_BLOCK_MAX))
+  }
+  if (info?.propsNotChecked === true) lines.push('props type not checked')
+  return lines
+}
+
+/** The changed-file rule: a reason, or null when only the allowed paths changed. */
+function changedFail(text, allowed) {
+  if (text.trim() === GIT_HISTORY_REMOVED) return 'the model removed the git history'
+  const other = text.split('\n').map((l) => l.trim()).filter(Boolean).find((p) => !allowed.includes(p))
+  return other ? cut(`another file was changed: ${clean(other)}`, DETAIL_BLOCK_MAX) : null
+}
+
+/** The registration rule on the block `list_layout_blocks` returned: a reason, or null. */
+function registrationFail(b, key) {
+  if (!b || typeof b !== 'object' || b.id !== key.blockId) return 'the block is not registered'
+  const name = typeof b.name === 'string' ? b.name.trim() : ''
+  if (!name || name.length > Number(key.nameMax)) return 'the block has no short name'
+  const description = typeof b.description === 'string' ? b.description.trim() : ''
+  if (!description) return 'the block has no description'
+  if (!description.toLowerCase().includes(String(key.descriptionWord).toLowerCase())) return 'the description does not name the widget'
+  if (typeof b.minWidth !== 'number' || !Number.isFinite(b.minWidth) || b.minWidth <= 0) return 'the block does not say how small it may get'
+  if (!Array.isArray(b.config) || !b.config.includes(key.setting)) return 'the block has no setting to choose its form'
+  return null
+}
+
+/** Check 1–9 of #6134, first match wins: `{ reason, detail? }` for a fail, `{ detail }` for a pass. */
+function blockFail(ctx) {
+  if (!ctx.blockDir) return { reason: 'missing input: ctx.blockDir' }
+  if (!ctx.expectedPath) return { reason: 'missing input: ctx.expectedPath' }
+  const key = readJsonQuiet(ctx.expectedPath, readAnswerKey)
+  if (!key || !Array.isArray(key.allowedPaths)) return { reason: `answer key at ${ctx.expectedPath} is not readable` }
+  if (!isPlainFile(join(ctx.blockDir, BLOCK_FILE))) return { reason: 'no block file' }
+  const info = ctx.blockPath ? readJsonQuiet(ctx.blockPath) : undefined
+  if (!info || typeof info !== 'object' || Array.isArray(info)) return { reason: 'the block list was not written' }
+  let changed
+  try { changed = readFileSync(ctx.changedPath, 'utf8') } catch { return { reason: 'the changed-file list was not written' } }
+  const changedReason = changedFail(changed, key.allowedPaths)
+  if (changedReason) return { reason: changedReason }
+  const detail = blockDetail(info)
+  if (typeof info.compileError === 'string' && info.compileError) {
+    return { reason: 'the block file does not compile', detail: [...detail, cut(`compile error: ${clean(info.compileError)}`, DETAIL_PAGE_MAX)] }
+  }
+  if (typeof info.siteError === 'string' && info.siteError) {
+    return { reason: 'the site did not start with the block', detail: [...detail, cut(`site error: ${clean(info.siteError)}`, DETAIL_PAGE_MAX)] }
+  }
+  const reg = registrationFail(info.block, key)
+  return reg ? { reason: reg, detail } : { detail }
+}
+
 /** One layout task: the prompt from LAYOUT_TASKS, the check from layoutFail. */
 function layoutTask(id, title) {
   const t = LAYOUT_TASKS[id]
@@ -1076,6 +1149,31 @@ export const GOLDEN_TASKS = [
   keepTask('layout-keep-add', 'Keep the layout: add the bookings chart below the list on a page a person arranged'),
   keepTask('layout-keep-text', 'Keep the layout: change a sentence beside a layout a person arranged'),
   keepTask('layout-keep-open', 'Keep the layout: add the bookings chart where the model chooses on a page a person arranged'),
+  {
+    // Job 3 of the model test set (#6134): the model writes new code, one layout block in the test site,
+    // following .claude/skills/block-authoring. Scored from a fresh checkout plus its two files only.
+    id: 'block-new',
+    category: 'block',
+    title: 'New block: write the "Locations directory" layout block for the test site',
+    promptSummary:
+      'In the test site `fixtures/with-page-tools`, make a new layout block "Locations directory" (id `locations-directory`). ' +
+      'Full view: the site\'s locations (the `bookingsLocations` collection) as a list, each with its name and city. ' +
+      'Widget: the number of locations and the first three names; it needs no link to the full view. ' +
+      'Follow this repo\'s block rule in `.claude/skills/block-authoring/SKILL.md`, all of it. ' +
+      'The locations endpoint has no paging: it always returns every location. Draw a limited number and offer more. ' +
+      'Register the block in `fixtures/with-page-tools/app/app.config.ts` under `croutonLayoutBlocks` with component `LocationsDirectory`, ' +
+      'and write the component in `fixtures/with-page-tools/app/components/LocationsDirectory.global.vue`. ' +
+      'In the block\'s description, name the widget and say what it shows. ' +
+      'Put `data-row` on each row element in both forms, `data-empty` on the empty state, `data-loading` on the loading state, ' +
+      'and `data-total` on the element that shows the number of locations (needed in the widget, optional in the full view). ' +
+      'Change no other file.',
+    check(ctx = {}) {
+      const r = blockFail(ctx)
+      const verdict = r.reason ? { ok: false, reason: r.reason } : { ok: true, reason: 'the block is registered and compiles' }
+      const detail = r.detail?.length ? capLines(r.detail) : undefined
+      return detail ? { ...verdict, detail } : verdict
+    },
+  },
   {
     // Not a golden task: it proves the answer-marker search works (#5909). The prompt names the
     // target file only, never the marker; the score job must then find the marker in the record.

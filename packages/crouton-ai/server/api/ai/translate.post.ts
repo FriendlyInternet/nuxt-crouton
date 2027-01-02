@@ -14,6 +14,7 @@
  *   "existingTranslations": { "fr": "Bonjour le monde" }
  * }
  */
+import { createError, defineEventHandler, readBody, useServerHooks } from 'nuxt/server'
 import { z } from 'zod'
 import { generateText } from 'ai'
 
@@ -111,7 +112,8 @@ export default defineEventHandler(async (event) => {
     const duration = Date.now() - startTime
     const text = result.text.trim()
 
-    useNitroApp().hooks.callHook('crouton:operation', {
+    // Not awaited; `callHook` may return nothing, hence the Promise.resolve (#6123).
+    Promise.resolve(useServerHooks().callHook('crouton:operation', {
       type: 'ai:translate',
       source: 'crouton-ai',
       metadata: {
@@ -121,7 +123,7 @@ export default defineEventHandler(async (event) => {
         model,
         duration,
       },
-    }).catch(() => {})
+    })).catch(() => {})
 
     return {
       text,

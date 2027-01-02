@@ -1,14 +1,14 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
 import { eq, and } from 'drizzle-orm'
-import { useNitroApp } from 'nitropack/runtime'
+import { createError, defineEventHandler, getRouterParams, useServerHooks } from 'nuxt/server'
 import { croutonAssets } from '../../../../database/schema'
 import { deleteCroutonAsset } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { can } from '@fyit/crouton-auth/server/utils/team-auth'
 
 export default defineEventHandler(async (event) => {
-  const { assetId } = getRouterParams(event)
+  const { assetId } = getRouterParams(event, { decode: true })
   if (!assetId) {
     throw createError({ status: 400, statusText: 'Missing asset ID' })
   }
@@ -26,7 +26,7 @@ export default defineEventHandler(async (event) => {
 
   // One Activité `delete` with the row as it was; awaited and guarded: a hook failure never fails the delete (#4785)
   try {
-    await useNitroApp().hooks.callHook('crouton:activity', {
+    await useServerHooks().callHook('crouton:activity', {
       event, teamId: team.id, operation: 'delete', collection: 'croutonAssets',
       itemId: assetId, before, source: 'crouton-assets',
     })

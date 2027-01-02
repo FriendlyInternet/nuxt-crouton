@@ -9,39 +9,42 @@
  * Config: runtimeConfig.email.resendWebhookSecret (NUXT_EMAIL_RESEND_WEBHOOK_SECRET, `whsec_…`).
  */
 import type { H3Event } from 'h3'
+import { createError, defineEventHandler, getRequestHeader, useServerHooks, type RequestEvent } from 'nuxt/server'
+// nitropack/runtime, not nuxt/server: only this one reads the Worker env binding (NUXT_EMAIL_*) when passed the event
+import { useRuntimeConfig } from 'nitropack/runtime'
 import { translateResendEvent, verifyResendSignature } from '../../utils/delivery-events'
 
-async function readVerifiedBody(event: H3Event, secret: string): Promise<unknown> {
-  const raw = await readRawBody(event, 'utf8')
+async function readVerifiedBody(event: RequestEvent, secret: string): Promise<unknown> {
+  const raw = await event.req.text()
   const valid = raw && await verifyResendSignature(raw, {
-    id: getHeader(event, 'svix-id'),
-    timestamp: getHeader(event, 'svix-timestamp'),
-    signature: getHeader(event, 'svix-signature')
+    id: getRequestHeader(event, 'svix-id'),
+    timestamp: getRequestHeader(event, 'svix-timestamp'),
+    signature: getRequestHeader(event, 'svix-signature')
   }, secret)
   if (!valid) {
-    throw createError({ statusCode: 401, statusMessage: 'Invalid signature' })
+    throw createError({ status: 401, statusText: 'Invalid signature' })
   }
   try {
     return JSON.parse(raw)
   }
   catch {
-    throw createError({ statusCode: 400, statusMessage: 'Invalid JSON' })
+    throw createError({ status: 400, statusText: 'Invalid JSON' })
   }
 }
 
 export default defineEventHandler(async (event) => {
-  if (event.method !== 'POST') {
-    throw createError({ statusCode: 405, statusMessage: 'Method Not Allowed' })
+  if (event.req.method !== 'POST') {
+    throw createError({ status: 405, statusText: 'Method Not Allowed' })
   }
 
-  const secret = (useRuntimeConfig(event) as any).email?.resendWebhookSecret
+  const secret = (useRuntimeConfig(event as unknown as H3Event) as any).email?.resendWebhookSecret
   if (!secret) {
-    throw createError({ statusCode: 503, statusMessage: 'Resend webhook secret not configured' })
+    throw createError({ status: 503, statusText: 'Resend webhook secret not configured' })
   }
 
   const delivery = translateResendEvent(await readVerifiedBody(event, secret))
   if (!delivery) return { ok: true, ignored: true }
 
-  await useNitroApp().hooks.callHook('crouton:email:delivery', delivery)
+  await useServerHooks().callHook('crouton:email:delivery', delivery)
   return { ok: true }
 })

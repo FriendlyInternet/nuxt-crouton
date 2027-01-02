@@ -60,6 +60,9 @@
       "remove": "Remove {name}",
       "unlink": "Unlink from this page",
       "unlinkHint": "A loose copy, on this page only.",
+      "editBlock": "Edit block",
+      "editBlockHint": "The change shows on every page that uses this block.",
+      "editBlockLine": "The change shows on every page that uses this block, as soon as you save.",
       "saveAsBlock": "Save as block",
       "savedBlock": "Saved block"
     },

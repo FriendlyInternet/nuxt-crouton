@@ -223,7 +223,7 @@ _Source: `packages/crouton-core/server/utils/tiptap-renderer.ts`_
 Require authentication
 
 ```ts
-requireAuth(event: H3Event): Promise<User>
+requireAuth(event: ServerEvent): Promise<User>
 ```
 
 _Source: `packages/crouton-auth/server/utils/auth.ts`_
@@ -342,7 +342,7 @@ _Source: `packages/crouton-auth/server/utils/email-log-scope.ts`_
 ## deliveryCallbacksConfigured
 
 True only when the app has a Resend webhook secret — the same check the
-receiver (crouton-email `webhooks/resend.post.ts`) uses before answering 503.
+receiver (crouton-email `webhooks/resend.ts`) uses before answering 503.
 Reads a plain object so it's testable without Nitro; when crouton-email is
 absent `email` is undefined and this is false.
 

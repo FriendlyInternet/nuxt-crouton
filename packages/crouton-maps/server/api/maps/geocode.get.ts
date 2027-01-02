@@ -1,3 +1,7 @@
+import type { H3Event } from 'h3'
+import { createError, defineEventHandler, getQuery } from 'nuxt/server'
+// nitropack/runtime, not nuxt/server: only this one reads the Worker env binding when passed the event
+import { useRuntimeConfig } from 'nitropack/runtime'
 import { allowGeocodeCall } from '../../utils/geocodeRateLimit'
 
 /**
@@ -70,7 +74,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ status: 429, statusText: 'Too many geocoding requests' })
   }
 
-  const config = useRuntimeConfig(event)
+  const config = useRuntimeConfig(event as unknown as H3Event)
   const baseUrl = ((config as any).maps?.geocodingUrl as string | undefined)
     || 'https://nominatim.openstreetmap.org'
 

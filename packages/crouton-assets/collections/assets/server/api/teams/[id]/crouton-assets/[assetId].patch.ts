@@ -2,7 +2,7 @@
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
 import { z } from 'zod'
 import { eq, and } from 'drizzle-orm'
-import { useNitroApp } from 'nitropack/runtime'
+import { createError, defineEventHandler, getRouterParams, readValidatedBody, useServerHooks } from 'nuxt/server'
 import { croutonAssets } from '../../../../database/schema'
 import { updateCroutonAsset } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
@@ -22,7 +22,7 @@ const bodySchema = z.object({
 }).partial().strip()
 
 export default defineEventHandler(async (event) => {
-  const { assetId } = getRouterParams(event)
+  const { assetId } = getRouterParams(event, { decode: true })
   if (!assetId) {
     throw createError({ status: 400, statusText: 'Missing asset ID' })
   }
@@ -54,7 +54,7 @@ export default defineEventHandler(async (event) => {
 
   // One Activité `update` with before/after; awaited and guarded: a hook failure never fails the save (#4785)
   try {
-    await useNitroApp().hooks.callHook('crouton:activity', {
+    await useServerHooks().callHook('crouton:activity', {
       event, teamId: team.id, operation: 'update', collection: 'croutonAssets',
       itemId: assetId, before, after: result as Record<string, unknown>, source: 'crouton-assets',
     })

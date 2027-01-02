@@ -2,7 +2,7 @@
 // did nothing, and PASSes on a correct result. Run: `node --test scripts/eval-golden/tasks.test.mjs`.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, readFileSync, existsSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -60,16 +60,126 @@ function fixtureCopy({ schema = false, columns = false, form = false } = {}) {
   return dir
 }
 
-test('exactly 10 golden tasks (three layout, three layout-keep), plus the leak self-test', () => {
-  assert.equal(GOLDEN_TASKS.length, 11)
+test('exactly 11 golden tasks (three layout, three layout-keep, one block), plus the leak self-test', () => {
+  assert.equal(GOLDEN_TASKS.length, 12)
   const golden = GOLDEN_TASKS.filter((t) => t.inAll !== false)
-  assert.equal(golden.length, 10)
+  assert.equal(golden.length, 11)
   const categories = new Set(golden.map((t) => t.category))
-  assert.deepEqual([...categories].sort(), ['layout', 'layout-keep', 'page-edit', 'reports-only', 'scaffold', 'small-crud'])
+  assert.deepEqual([...categories].sort(), ['block', 'layout', 'layout-keep', 'page-edit', 'reports-only', 'scaffold', 'small-crud'])
+  assert.deepEqual(golden.filter((t) => t.category === 'block').map((t) => t.id), ['block-new'])
   assert.deepEqual(golden.filter((t) => t.category === 'layout').map((t) => t.id), ['layout-visitor', 'layout-staff', 'layout-reception'])
   assert.deepEqual(golden.filter((t) => t.category === 'layout-keep').map((t) => t.id), ['layout-keep-add', 'layout-keep-text', 'layout-keep-open'])
   assert.deepEqual(GOLDEN_TASKS.filter((t) => t.site).map((t) => t.id), ['page-edit', 'layout-visitor', 'layout-staff', 'layout-reception', 'layout-keep-add', 'layout-keep-text', 'layout-keep-open'])
   assert.deepEqual(GOLDEN_TASKS.filter((t) => t.inAll === false).map((t) => t.id), ['leak-selftest'])
+})
+
+// ── block-new (#6134): every reason through the real check and the real answer key ──
+const BLOCK_KEY = join(ROOT, 'scripts/eval-golden/answers/block-new.json')
+const ALLOWED = ['fixtures/with-page-tools/app/app.config.ts', 'fixtures/with-page-tools/app/components/LocationsDirectory.global.vue']
+const GOOD_BLOCK = { id: 'locations-directory', name: 'Locations directory', description: 'The locations as a list; the widget shows the count and the first three names.', minWidth: 240, minHeight: 0, sizing: null, config: ['variant', 'limit'] }
+
+/** An upload folder plus block.json: `component` false leaves the .vue out, `changed`/`info` null leaves that file out. */
+function blockRun({ component = true, changed = ALLOWED.join('\n') + '\n', info = { block: GOOD_BLOCK } } = {}) {
+  const dir = scratch('block-up')
+  mkdirSync(join(dir, 'app/components'), { recursive: true })
+  writeFileSync(join(dir, 'app/app.config.ts'), 'export default defineAppConfig({})\n')
+  if (component) writeFileSync(join(dir, 'app/components/LocationsDirectory.global.vue'), '<template><div /></template>\n')
+  if (changed !== null) writeFileSync(join(dir, 'changed.txt'), changed)
+  const blockPath = scratch('block') + '.json'
+  if (info !== null) writeFileSync(blockPath, typeof info === 'string' ? info : JSON.stringify(info))
+  return { blockDir: dir, blockPath, changedPath: join(dir, 'changed.txt'), expectedPath: BLOCK_KEY }
+}
+const blockCheck = (opts) => getTask('block-new').check(blockRun(opts))
+const blockFails = (opts, reason) => {
+  const v = blockCheck(opts)
+  assert.equal(v.ok, false, reason)
+  assert.equal(v.reason, reason)
+  return v
+}
+
+// covers: T1
+test('block-new: a missing upload folder input and a missing component read as such, never as a model fault', () => {
+  const t = getTask('block-new')
+  assert.equal(t.category, 'block')
+  assert.equal(t.site, undefined)
+  assert.equal(t.inAll, undefined)
+  assert.deepEqual(t.check({}), { ok: false, reason: 'missing input: ctx.blockDir' })
+  // no component and no block.json (the score job started nothing) → no block file
+  blockFails({ component: false, info: null }, 'no block file')
+  // a symlink in place of the component is not a block file
+  const r = blockRun({ component: false, info: null })
+  symlinkSync(join(r.blockDir, 'app/app.config.ts'), join(r.blockDir, 'app/components/LocationsDirectory.global.vue'))
+  assert.equal(t.check(r).reason, 'no block file')
+  // the component is there but block.json is missing or broken → ours
+  blockFails({ info: null }, 'the block list was not written')
+  blockFails({ info: 'not json' }, 'the block list was not written')
+  blockFails({ changed: null }, 'the changed-file list was not written')
+})
+
+// covers: T1
+test('block-new: the changed-file rule — history removed, another path, only the allowed paths', () => {
+  blockFails({ changed: '(git history removed)\n' }, 'the model removed the git history')
+  blockFails({ changed: `${ALLOWED[0]}\nfixtures/with-page-tools/nuxt.config.ts\n${ALLOWED[1]}\n` }, 'another file was changed: fixtures/with-page-tools/nuxt.config.ts')
+  blockFails({ changed: 'app/<b>.ts\n' }, 'another file was changed: app/&lt;b&gt;.ts')
+  assert.equal(blockCheck({ changed: '' }).ok, true, 'an empty list is allowed')
+  assert.equal(blockCheck({ changed: `${ALLOWED[1]}\n` }).ok, true)
+})
+
+// covers: T1
+test('block-new: compile and site errors fail with the cut error in the detail', () => {
+  const c = blockFails({ info: { compileError: 'Unexpected token (3:0)', block: null } }, 'the block file does not compile')
+  assert.ok(c.detail.includes('compile error: Unexpected token (3:0)'))
+  const long = blockFails({ info: { compileError: 'x'.repeat(2000), block: null } }, 'the block file does not compile')
+  assert.ok(long.detail.every((l) => l.length <= 400))
+  const s = blockFails({ info: { siteError: 'the site did not answer within 300s: boom', block: null } }, 'the site did not start with the block')
+  assert.ok(s.detail.includes('site error: the site did not answer within 300s: boom'))
+})
+
+// covers: T1
+test('block-new: each registration rule fails with its own reason', () => {
+  const with_ = (patch) => ({ info: { block: { ...GOOD_BLOCK, ...patch } } })
+  blockFails({ info: { block: null } }, 'the block is not registered')
+  blockFails(with_({ id: 'other-block' }), 'the block is not registered')
+  blockFails(with_({ name: '' }), 'the block has no short name')
+  blockFails(with_({ name: 'x'.repeat(31) }), 'the block has no short name')
+  assert.equal(blockCheck(with_({ name: 'x'.repeat(30) })).ok, true, '30 characters is short enough')
+  blockFails(with_({ description: '' }), 'the block has no description')
+  blockFails(with_({ description: 'A list of the locations.' }), 'the description does not name the widget')
+  assert.equal(blockCheck(with_({ description: 'WIDGET: the count' })).ok, true, 'any case')
+  blockFails(with_({ minWidth: 0 }), 'the block does not say how small it may get')
+  blockFails(with_({ minWidth: '240' }), 'the block does not say how small it may get')
+  blockFails(with_({ config: ['limit'] }), 'the block has no setting to choose its form')
+  blockFails(with_({ config: [] }), 'the block has no setting to choose its form')
+})
+
+// covers: T1
+test('block-new: a registered block that compiles passes, with its detail lines; propsNotChecked adds a line', () => {
+  const v = blockCheck()
+  assert.deepEqual(v, {
+    ok: true,
+    reason: 'the block is registered and compiles',
+    detail: ['name: Locations directory', `description: ${GOOD_BLOCK.description}`, 'minWidth: 240', 'settings: variant, limit'],
+  })
+  const p = blockCheck({ info: { propsNotChecked: true, block: GOOD_BLOCK } })
+  assert.equal(p.ok, true)
+  assert.equal(p.detail.at(-1), 'props type not checked')
+  // model text is escaped in the detail
+  const esc = blockCheck({ info: { block: { ...GOOD_BLOCK, name: '<b>Dir</b>' } } })
+  assert.equal(esc.detail[0], 'name: &lt;b&gt;Dir&lt;/b&gt;')
+  // the answer key holds the rule's values, behind the marker line
+  const key = readFileSync(BLOCK_KEY, 'utf8')
+  const parsed = JSON.parse(key.slice(key.indexOf('\n') + 1))
+  assert.deepEqual(parsed.allowedPaths, ALLOWED)
+  assert.deepEqual([parsed.blockId, parsed.nameMax, parsed.descriptionWord, parsed.setting], ['locations-directory', 30, 'widget', 'variant'])
+})
+
+// covers: T1
+test('block-new: the prompt names the block, both files, the rule and the data- names, and never the answers', () => {
+  const { promptSummary } = getTask('block-new')
+  for (const s of ['`locations-directory`', '`fixtures/with-page-tools/app/app.config.ts`', '`fixtures/with-page-tools/app/components/LocationsDirectory.global.vue`', '.claude/skills/block-authoring/SKILL.md', '`croutonLayoutBlocks`', '`data-row`', '`data-empty`', '`data-loading`', '`data-total`', 'Change no other file.']) {
+    assert.ok(promptSummary.includes(s), s)
+  }
+  assert.doesNotMatch(promptSummary, /crouton-leak-canary-|eval-golden\/answers/)
 })
 
 // ── leak-selftest (#5909) ──

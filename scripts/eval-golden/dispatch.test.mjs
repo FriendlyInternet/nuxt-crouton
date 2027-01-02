@@ -3,12 +3,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  buildMatrix, formatTokens, piArgsFor, prepareScoreFixture, promptFor, readDetail, rowRecord, scoreRow, siteInfo, summarize, NOT_REPORTED,
+  buildMatrix, formatTokens, piArgsFor, prepareBlockFiles, prepareScoreFixture, promptFor, readDetail, rowRecord, scoreRow, siteInfo, summarize, NOT_REPORTED,
 } from './dispatch.mjs'
 import { KEEP_TASKS, LAYOUT_RULES, LAYOUT_TASKS, PAGE_EDIT, filesOf, getTask } from './tasks.mjs'
 
@@ -59,6 +59,7 @@ test('matrix: task=all, runs=1 gives one row per task', () => {
     { task: 'page-edit', run: 1 },
     { task: 'layout-visitor', run: 1 }, { task: 'layout-staff', run: 1 }, { task: 'layout-reception', run: 1 },
     { task: 'layout-keep-add', run: 1 }, { task: 'layout-keep-text', run: 1 }, { task: 'layout-keep-open', run: 1 },
+    { task: 'block-new', run: 1 },
   ])
 })
 
@@ -73,8 +74,8 @@ test('matrix CLI prints a strategy matrix and a count for $GITHUB_OUTPUT', () =>
   const r = cli(['matrix', '--task', 'all', '--runs', '2'])
   assert.equal(r.status, 0, r.stderr)
   const m = JSON.parse(r.stdout.match(/^matrix=(.*)$/m)[1])
-  assert.equal(m.include.length, 20)
-  assert.match(r.stdout, /^count=20$/m)
+  assert.equal(m.include.length, 22)
+  assert.match(r.stdout, /^count=22$/m)
 })
 
 // T2
@@ -176,6 +177,10 @@ test('skip_model: untouched artifacts score FAIL on every task and the summary i
     write(join(upload, 'pages.json'), JSON.stringify(layoutSeedExport(t)))
     cases[t] = { upload, args: (u) => ['--pages-path', join(u, 'pages.json'), '--expected-path', layoutKeyPath(t)] }
   }
+  // block-new (#6134): the baseline and the list still ran, nothing changed, no block file; no site was started
+  const blockUp = join(dir, 'up-block')
+  write(join(blockUp, 'changed.txt'), '')
+  cases['block-new'] = { upload: blockUp, args: (u) => ['--block-dir', u, '--block-path', join(dir, 'no-block.json'), '--changed-path', join(u, 'changed.txt'), '--expected-path', join(HERE, 'answers', 'block-new.json')] }
   mkdirSync(cases['reports-only'].upload) // uploaded folder exists but the report was never written
   write(join(cases['page-edit'].upload, 'pages.json'), JSON.stringify(seedExport()))
   const verdicts = []
@@ -188,11 +193,12 @@ test('skip_model: untouched artifacts score FAIL on every task and the summary i
     if (LAYOUT_TASKS[task]) assert.equal(v.reason, `page ${LAYOUT_TASKS[task].slug}: no layout`)
     // the keep tasks (#6075): the seeded, arranged page is untouched
     if (KEEP_TASKS[task]) assert.equal(v.reason, `page ${KEEP_TASKS[task].slug} unchanged`)
+    if (task === 'block-new') assert.equal(v.reason, 'no block file')
     verdicts.push(v)
     rows.push(rowRecord({ task, run: 1, seconds: 0, usageText: '', modelRan: false }))
   }
   const s = summarize({ matrix: M3, verdicts, rows })
-  assert.equal(s.json.rows.filter((r) => r.verdict === 'FAIL').length, 10)
+  assert.equal(s.json.rows.filter((r) => r.verdict === 'FAIL').length, 11)
   assert.equal(s.failed, true)
 })
 
@@ -606,9 +612,9 @@ test('site command: site tasks answer true with their seed and tools, the others
 })
 
 // covers: T3
-test('matrix: all has the ten golden tasks and no leak-selftest', () => {
+test('matrix: all has the eleven golden tasks and no leak-selftest', () => {
   const ids = buildMatrix({ task: 'all', runs: 1 }).map((e) => e.task)
-  assert.deepEqual(ids, ['reports-only', 'small-crud', 'scaffold', 'page-edit', ...LAYOUT_IDS, ...KEEP_IDS])
+  assert.deepEqual(ids, ['reports-only', 'small-crud', 'scaffold', 'page-edit', ...LAYOUT_IDS, ...KEEP_IDS, 'block-new'])
 })
 
 // covers: T3
@@ -783,4 +789,65 @@ test('summary: a row with shots prints a pictures line in its part; a bad name i
   assert.equal('shots' in s.json.rows.find((r) => r.task === 'page-edit'), false)
   const empty = summarize({ matrix: [{ task: 'layout-staff', run: 1 }], verdicts: [pass('layout-staff')], rows: [rowRecord({ task: 'layout-staff', run: 1, shotsText: '{"files":[]}' })], model: 'm', candidate: 'build' })
   assert.match(empty.table, /- pictures: none \(no reason recorded\)\n/)
+})
+
+// ── block-new (#6134) ──
+// covers: T2
+test('block-new: all has eleven rows ending in block-new; its prompt keeps the checkout rules, adds the no-browser line and the skills', () => {
+  const r = cli(['matrix', '--task', 'all', '--runs', '1'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /^count=11$/m)
+  const rows = JSON.parse(r.stdout.match(/^matrix=(.*)$/m)[1]).include
+  assert.deepEqual(rows.at(-1), { task: 'block-new', run: 1 })
+  const p = cli(['prompt', '--task', 'block-new'])
+  assert.equal(p.status, 0, p.stderr)
+  assert.ok(p.stdout.startsWith('# Golden task: block-new\n\n'))
+  assert.ok(p.stdout.includes(getTask('block-new').promptSummary))
+  assert.match(p.stdout, /- Work only in this checkout/)
+  assert.match(p.stdout, /- No browser is available here; the site is started afterwards in a separate scoring job\.\n$/)
+  assert.doesNotMatch(promptFor('small-crud'), /the site is started afterwards/)
+  assert.equal(cli(['pi-args', '--task', 'block-new']).stdout, '--skill\n.claude/skills\n')
+  assert.deepEqual(siteInfo('block-new'), { site: false, seed: '', tools: '', layout: false })
+})
+
+// covers: T2
+test('prepareBlockFiles copies only the two plain files; a symlink and any third file are refused', () => {
+  const site = tmp()
+  write(join(site, 'app/app.config.ts'), 'export default defineAppConfig({})\n')
+  write(join(site, 'package.json'), '{"name":"site"}\n')
+  const up = tmp()
+  write(join(up, 'app/app.config.ts'), 'export default defineAppConfig({ croutonLayoutBlocks: {} })\n')
+  write(join(up, 'app/components/LocationsDirectory.global.vue'), '<template><div /></template>\n')
+  write(join(up, 'package.json'), '{"scripts":{"dev":"true"}}\n')
+  write(join(up, 'app/components/Other.vue'), '<template><p /></template>\n')
+  write(join(up, 'changed.txt'), 'x\n')
+  assert.deepEqual(prepareBlockFiles(up, site), ['app/app.config.ts', 'app/components/LocationsDirectory.global.vue'])
+  assert.equal(readFileSync(join(site, 'package.json'), 'utf8'), '{"name":"site"}\n')
+  assert.equal(existsSync(join(site, 'app/components/Other.vue')), false)
+  assert.equal(existsSync(join(site, 'changed.txt')), false)
+  assert.match(readFileSync(join(site, 'app/app.config.ts'), 'utf8'), /croutonLayoutBlocks/)
+  // a symlinked block file is never followed
+  const site2 = tmp()
+  const up2 = tmp()
+  const secret = join(tmp(), 'secret.txt')
+  writeFileSync(secret, 'secret\n')
+  mkdirSync(join(up2, 'app/components'), { recursive: true })
+  symlinkSync(secret, join(up2, 'app/components/LocationsDirectory.global.vue'))
+  symlinkSync(secret, join(up2, 'app/app.config.ts'))
+  assert.deepEqual(prepareBlockFiles(up2, site2), [])
+  assert.deepEqual(readdirSync(site2), [])
+  // the CLI: --block picks this allow-list; without it prepare behaves as before
+  const site3 = tmp()
+  const c = cli(['prepare', '--block', '--upload', up, '--fixture', site3])
+  assert.equal(c.status, 0, c.stderr)
+  assert.match(c.stdout, /^copied 2 file\(s\): app\/app\.config\.ts, app\/components\/LocationsDirectory\.global\.vue$/m)
+  assert.match(cli(['prepare', '--upload', up, '--fixture', tmp()]).stdout, /^copied 0 file\(s\)$/m)
+})
+
+// covers: T2
+test('builtPart: a block-new row gets its folded part with its detail lines', () => {
+  const detail = ['name: Locations directory', 'description: A widget with the count', 'minWidth: 240', 'settings: variant']
+  const s = summarize({ matrix: [{ task: 'scaffold', run: 1 }, { task: 'block-new', run: 1 }], verdicts: [pass('scaffold'), { task: 'block-new', run: 1, verdict: 'PASS', reason: 'the block is registered and compiles', detail }], rows: [], model: 'm', candidate: 'build' })
+  assert.match(s.table, /#### What each run built\n\n<details><summary>block-new #1 — PASS<\/summary>\n\n- name: Locations directory\n- description: A widget with the count\n- minWidth: 240\n- settings: variant\n\n<\/details>\n/)
+  assert.doesNotMatch(s.table, /scaffold #1/)
 })

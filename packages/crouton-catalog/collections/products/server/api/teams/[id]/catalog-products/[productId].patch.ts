@@ -1,4 +1,5 @@
 // Only a team admin may change a product; the query only matches this team's rows.
+import { createError, defineEventHandler, getRouterParams, readValidatedBody, useServerHooks } from 'nuxt/server'
 import { z } from 'zod'
 import { eq, and } from 'drizzle-orm'
 import { catalogProducts } from '../../../../database/schema'
@@ -17,7 +18,7 @@ const bodySchema = z.object({
 }).partial().extend({ locale: z.string().optional() }).strip()
 
 export default defineEventHandler(async (event) => {
-  const { productId } = getRouterParams(event)
+  const { productId } = getRouterParams(event, { decode: true })
   if (!productId) {
     throw createError({ status: 400, statusText: 'Missing product ID' })
   }
@@ -56,7 +57,7 @@ export default defineEventHandler(async (event) => {
 
   // One Activité `update` with before/after; awaited and guarded: a hook failure never fails the save (#4785)
   try {
-    await useNitroApp().hooks.callHook('crouton:activity', {
+    await useServerHooks().callHook('crouton:activity', {
       event, teamId: team.id, operation: 'update', collection: 'catalogProducts',
       itemId: productId, before, after: result as Record<string, unknown>, source: 'crouton-catalog',
     })

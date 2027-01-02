@@ -7,6 +7,7 @@
   "smoke": {
     "reads": [
       { "path": "/api/teams/{teamId}/pages-pages" },
+      { "path": "/api/webhooks/resend", "expectStatus": 405 },
       { "path": "/api/teams/{teamId}/pages" },
       { "path": "/api/teams/{teamId}/pages?pageType=pages:footer" },
       {
@@ -45,7 +46,9 @@
       },
       { "path": "/api/teams/{teamId}/crouton-redirects", "expectStatus": [200] },
       { "path": "/api/teams/{teamId}/settings/site", "expectStatus": [200], "expectIncludes": "teamLogo" },
-      { "path": "/api/teams/{teamId}/settings/theme", "expectStatus": [200] }
+      { "path": "/api/teams/{teamId}/settings/theme", "expectStatus": [200] },
+      { "path": "/api/teams/{teamId}/crouton-assets", "expectStatus": [200] },
+      { "path": "/api/teams/{teamId}/crouton-layouts", "expectStatus": [200] }
     ]
   }
 }

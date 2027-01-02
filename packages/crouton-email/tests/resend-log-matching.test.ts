@@ -34,9 +34,19 @@ const nitroApp = {
     callHook: async (name: string, payload: any) => { for (const fn of handlers.get(name) ?? []) await fn(payload) }
   }
 }
-let raw = ''
-let headers: Record<string, string> = {}
 let webhook: (e: any) => Promise<any>
+
+// The real `nuxt/server` module (#6141); only the server hooks are steered to this test's hook bus.
+vi.mock('nuxt/server', async orig => ({
+  ...(await orig<typeof import('nuxt/server')>()),
+  useServerHooks: () => nitroApp.hooks
+}))
+// nitropack/runtime only loads inside a built server.
+vi.mock('nitropack/runtime', () => ({
+  defineNitroPlugin: (fn: any) => fn,
+  useRuntimeConfig: () => ({ email: { resendWebhookSecret: secret } }),
+  useEvent: () => { throw new Error('no request context') }
+}))
 
 async function sign(id: string, ts: string, body: string) {
   const key = await crypto.subtle.importKey('raw', secretBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
@@ -45,22 +55,18 @@ async function sign(id: string, ts: string, body: string) {
 }
 
 async function deliver(type: string, emailId: string, to: string) {
-  raw = JSON.stringify({ type, data: { email_id: emailId, to: [to] } })
+  const body = JSON.stringify({ type, data: { email_id: emailId, to: [to] } })
   const ts = String(Math.floor(Date.now() / 1000))
-  headers = { 'svix-id': 'msg_1', 'svix-timestamp': ts, 'svix-signature': await sign('msg_1', ts, raw) }
-  await webhook({ method: 'POST' })
+  const headers = { 'svix-id': 'msg_1', 'svix-timestamp': ts, 'svix-signature': await sign('msg_1', ts, body) }
+  await webhook({ req: new Request('https://site.example/api/webhooks/resend', { method: 'POST', headers, body }) })
 }
 
 const row = (id: string) => sqlite.prepare('select status, error from auth_email_log where id = ?').get(id) as any
 
 beforeAll(async () => {
+  // crouton-auth's logger plugin still relies on the automatic `defineNitroPlugin` (its package
+  // has not moved yet), so this one global stays for that file only.
   vi.stubGlobal('defineNitroPlugin', (fn: any) => fn)
-  vi.stubGlobal('defineEventHandler', (fn: any) => fn)
-  vi.stubGlobal('useRuntimeConfig', () => ({ email: { resendWebhookSecret: secret } }))
-  vi.stubGlobal('readRawBody', async () => raw)
-  vi.stubGlobal('getHeader', (_e: any, k: string) => headers[k])
-  vi.stubGlobal('useNitroApp', () => nitroApp)
-  vi.stubGlobal('createError', (o: any) => Object.assign(new Error(o.statusMessage), o))
   const logger = (await import('../../crouton-auth/server/plugins/auth-email-logger')).default as any
   logger(nitroApp)
   ;((await import('../server/plugins/auth-email-listener')).default as any)(nitroApp)

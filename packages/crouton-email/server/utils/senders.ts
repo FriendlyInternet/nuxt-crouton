@@ -1,4 +1,6 @@
 import type { Component } from 'vue'
+// nitropack/runtime, not nuxt/server: only this one reads the Worker env binding (NUXT_EMAIL_*) when passed the event
+import { useEvent, useRuntimeConfig } from 'nitropack/runtime'
 import { useEmailService } from './email'
 import { renderEmailTemplate, getEmailBrandConfig } from './template-renderer'
 import type {

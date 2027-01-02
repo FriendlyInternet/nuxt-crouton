@@ -1,4 +1,5 @@
 // Only a team admin may create a product; the team comes from the route, never the body.
+import { defineEventHandler, readValidatedBody, useServerHooks } from 'nuxt/server'
 import { z } from 'zod'
 import { createCatalogProduct } from '../../../../database/queries'
 import { requireTeamAdmin } from '@fyit/crouton-auth/server/utils/team'
@@ -28,9 +29,9 @@ export default defineEventHandler(async (event) => {
   } as Parameters<typeof createCatalogProduct>[0])
 
   // One Activité `create`; awaited and guarded: a hook failure never fails the save (#4785).
-  // The bare global `useNitroApp` on purpose: no nitropack dependency, and the test harness swaps it.
+  // `useServerHooks` from `nuxt/server`: no nitropack dependency, and the tests mock that module (#6123).
   try {
-    await useNitroApp().hooks.callHook('crouton:activity', {
+    await useServerHooks().callHook('crouton:activity', {
       event, teamId: team.id, operation: 'create', collection: 'catalogProducts',
       itemId: (result as any).id, after: result as Record<string, unknown>, source: 'crouton-catalog',
     })

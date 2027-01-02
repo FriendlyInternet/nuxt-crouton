@@ -281,7 +281,7 @@ The translation endpoint recognizes field types for better translations:
 
 - **Core**: `ai` (Vercel AI SDK)
 - **Providers**: `@ai-sdk/vue`, `@ai-sdk/openai`, `@ai-sdk/anthropic`
-- **Peer**: `nuxt ^4.0.0`, `@nuxt/ui ^3.0.0`
+- **Peer**: `nuxt ^4.7.0`, `@nuxt/ui ^3.0.0`
 
 ## Environment Variables
 

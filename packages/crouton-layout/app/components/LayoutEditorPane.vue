@@ -177,7 +177,7 @@ const buttonPct = computed<number[]>(() => {
 })
 /** Per child: a leaf that folds into its button by dragging (a button now, or wider than its button). */
 const foldable = computed<boolean[]>(() => {
-  if (props.node.type !== 'split' || !horizontal.value) return []
+  if (props.node.type !== 'split' || !horizontal.value || editor.canFold === false) return []
   return props.node.children.map((c, i) => c.type === 'leaf' && !isLeafCollapsed(c, cSet.value)
     && (isLeafButton(c, bSet.value, cSet.value) || minWidthFor.value(c.blockId) > buttonPxAt(i)))
 })

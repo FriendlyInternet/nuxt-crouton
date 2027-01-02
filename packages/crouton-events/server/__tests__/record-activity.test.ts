@@ -19,7 +19,12 @@ const db = installTeamFixture()
     inserted.push(v)
   }
 })
-vi.stubGlobal('useRuntimeConfig', () => ({ public: { croutonEvents: { enabled, snapshotUserName: true } } }))
+// The real `nuxt/server` module (#6123); only the runtime config is steered. The factory runs
+// at the dynamic import below, after `enabled` exists.
+vi.mock('nuxt/server', async orig => ({
+  ...(await orig<typeof import('nuxt/server')>()),
+  useRuntimeConfig: () => ({ public: { croutonEvents: { enabled, snapshotUserName: true } } })
+}))
 
 const { recordActivity } = await import('../utils/record-activity')
 const { buildActivityChanges, toEventValue, LONG_VALUE_MARKER } = await import('../utils/activity-changes')
