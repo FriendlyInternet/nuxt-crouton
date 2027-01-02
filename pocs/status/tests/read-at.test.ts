@@ -90,6 +90,27 @@ describe('olderReadAt', () => {
     expect(olderReadAt(failed('y'), early)).toEqual({ at: '2026-12-25T09:42:00Z', ok: false, problems: 'y; x', lastOkAt: null })
   })
 
+  // covers: T3 (#6148)
+  it('#6148: one ok + one failed with an earlier good read → not ok, the later at, lastOkAt the older time', () => {
+    const kept = rec({ at: '2026-12-25T09:41:00Z', ok: false, problems: 'GitHub 502', lastOkAt: '2026-12-25T09:10:00Z' }) // last ok 10:10
+    const joined = olderReadAt(apps, kept)
+    expect(joined).toEqual({ at: '2026-12-25T09:44:00Z', ok: false, problems: 'GitHub 502', lastOkAt: '2026-12-25T09:10:00Z' })
+    expect(olderReadAt(kept, apps)).toEqual(joined)
+    expect(readAtLine(joined!, NOW).text).toBe('No read from GitHub since 10:10')
+    // the ok one's at is older than the failed one's last good read → the ok one's at
+    const recentKept = { ...kept, lastOkAt: '2026-12-25T09:43:00Z' }
+    expect(olderReadAt(totest, recentKept)).toEqual({ at: '2026-12-25T09:41:00Z', ok: false, problems: 'GitHub 502', lastOkAt: '2026-12-25T09:40:00Z' })
+    // no text on the failed one → its name
+    expect(olderReadAt(apps, { ...kept, problems: null })!.problems).toBe('to test could not be read')
+  })
+
+  // covers: T3 (#6148)
+  it('#6148: two failed with an earlier good read → the older lastOkAt', () => {
+    const a = rec({ at: '2026-12-25T09:41:00Z', ok: false, problems: 'x', lastOkAt: '2026-12-25T09:20:00Z' })
+    const b = rec({ at: '2026-12-25T09:42:00Z', ok: false, problems: 'y', lastOkAt: '2026-12-25T09:05:00Z' })
+    expect(olderReadAt(a, b)).toEqual({ at: '2026-12-25T09:42:00Z', ok: false, problems: 'x; y', lastOkAt: '2026-12-25T09:05:00Z' })
+  })
+
   it('one missing (still loading) → the other as is; both missing → nothing', () => {
     expect(olderReadAt(undefined, totest)).toEqual(totest)
     expect(olderReadAt(apps, undefined)).toEqual(apps)

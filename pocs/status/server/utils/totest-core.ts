@@ -1,7 +1,10 @@
-// Pure helpers for GET /api/status/totest — no Nitro auto-imports, so they unit-test.
+// Pure helpers for the To-test list (GET /api/status/totest) and its reader `loadToTest`, which the
+// To-test copy writer calls (server/utils/apps-write.ts, #6148) — no Nitro auto-imports, so they unit-test.
 import { isSafePath } from '../../shared/safe-path'
+import type { GhGet } from './live-apps-core'
 
 export interface ToTestItem {
+  /** Only `pr` rows are built since #6148; `epic` stays because AppTodo.vue still branches on it. */
   kind: 'epic' | 'pr'
   number: number
   title: string
@@ -91,4 +94,51 @@ export function extractTargetPath(steps: string[], stagingUrl?: string | null): 
 /** Steps about GitHub itself ("on this PR, the comment appears…") — pipeline checks, not app tests. */
 export function isGithubOnly(steps: string[]): boolean {
   return steps.length > 0 && steps.every(s => /\b(on|in) (this|the) (pr|pull request|issue)\b|\bgithub\b|\bthe (pr|pull request) (comment|body|description)\b/i.test(s))
+}
+
+const REPO = 'FriendlyInternet/nuxt-crouton'
+const OWNER_LOGIN = 'pmcp'
+
+/** KV key of a team's stored To-test list copy (#6148). */
+export const totestKey = (teamId: string) => `status-totest:${teamId}`
+
+/** One stored To-test row. */
+export type StoredToTest = ToTestItem & { stagingUrl: string | null, mergedAt?: string | null }
+
+interface GhPull { number: number, title: string, body: string | null, html_url: string, merged_at: string | null }
+
+/**
+ * The To-test rows from one read of GitHub (#6148): the 30 most recently updated closed PRs; each merged
+ * one with a "How to test" section whose steps are not about GitHub itself, whose comments carry no owner
+ * ok and whose files touch an app. Every read is fresh; the PRs are handled side by side and the rows keep
+ * GitHub's order. The staging address comes from `apps` (the stored Apps copy). Any failed read → no rows
+ * and the errors joined, so no item drops out silently.
+ */
+export async function loadToTest(
+  get: GhGet,
+  apps: Array<{ app: string, stagingUrl: string | null }>
+): Promise<{ rows: StoredToTest[] | null, error: string | null }> {
+  const pulls = await get<GhPull[]>(`/repos/${REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=30`, { fresh: true })
+  if (pulls.error || !Array.isArray(pulls.data)) return { rows: null, error: pulls.error ?? 'No data from GitHub' }
+  const errors: string[] = []
+  const rows = await Promise.all(pulls.data.filter(p => p.merged_at).map(async (p): Promise<StoredToTest | null> => {
+    const section = extractHowToTest(p.body)
+    if (!section) return null
+    const steps = extractSteps(section)
+    if (isGithubOnly(steps)) return null
+    const comments = await get<Array<{ body?: string, user?: { login?: string } }>>(`/repos/${REPO}/issues/${p.number}/comments?per_page=100`, { fresh: true })
+    if (comments.error) { errors.push(`#${p.number}: ${comments.error}`); return null }
+    if (hasOwnerOk(comments.data ?? [], OWNER_LOGIN)) return null
+    const files = await get<Array<{ filename: string }>>(`/repos/${REPO}/pulls/${p.number}/files?per_page=100`, { fresh: true })
+    if (files.error) { errors.push(`#${p.number}: ${files.error}`); return null }
+    const app = appFromFiles((files.data ?? []).map(f => f.filename))
+    if (!app) return null
+    const stagingUrl = apps.find(a => a.app === app)?.stagingUrl ?? null
+    return {
+      kind: 'pr', number: p.number, title: p.title, url: p.html_url, app,
+      what: firstParagraph(p.body), steps, to: extractTargetPath(steps, stagingUrl), stagingUrl, mergedAt: p.merged_at
+    }
+  }))
+  if (errors.length) return { rows: null, error: errors.join('; ') }
+  return { rows: rows.filter((r): r is StoredToTest => !!r), error: null }
 }

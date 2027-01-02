@@ -37,8 +37,12 @@ const joinProblems = (...texts: Array<string | null>) => texts.filter(Boolean).j
 /**
  * The Apps tab shows two GitHub answers (apps + to test, #5782): one record for both.
  * - both ok → the one with the older `at`, problems joined
- * - one ok → `ok: true` with the ok one's times; the failed one's text (or "<name> could not be read") as problems
- * - neither ok → `ok: false`, the later `at`, `lastOkAt: null`
+ * - a failed one with an earlier good read (`lastOkAt`, a stored copy keeping its rows, #6148) → `ok: false`,
+ *   the later `at`, problems joined (a failed one without text → "<name> could not be read"), `lastOkAt` =
+ *   the oldest of each failed one's `lastOkAt` and the ok one's `at`
+ * - one ok, the failed one never read ok → `ok: true` with the ok one's times; the failed one's text (or
+ *   "<name> could not be read") as problems
+ * - neither ok, neither ever read ok → `ok: false`, the later `at`, `lastOkAt: null`
  * - one missing (its first load still pending) → the other as is
  */
 export function olderReadAt(
@@ -48,16 +52,29 @@ export function olderReadAt(
 ): ReadAtRecord | null | undefined {
   if (!a) return b ?? a
   if (!b) return a
-  if (a.ok && b.ok) {
-    const older = Date.parse(b.at) < Date.parse(a.at) ? b : a
-    return { ...older, problems: joinProblems(a.problems, b.problems) }
-  }
+  if (a.ok && b.ok) return { ...earlier(a, b), problems: joinProblems(a.problems, b.problems) }
+  if (keptRows(a) || keptRows(b)) return bothKept(a, b, names)
   if (a.ok || b.ok) {
     const [good, bad, badName] = a.ok ? [a, b, names[1]] : [b, a, names[0]]
-    return { ...good, ok: true, problems: joinProblems(good.problems, bad.problems ?? `${badName} could not be read`) }
+    return { ...good, ok: true, problems: joinProblems(good.problems, failedText(bad, badName)) }
   }
-  const later = Date.parse(b.at) > Date.parse(a.at) ? b : a
-  return { at: later.at, ok: false, problems: joinProblems(a.problems, b.problems), lastOkAt: null }
+  return { at: later(a, b).at, ok: false, problems: joinProblems(a.problems, b.problems), lastOkAt: null }
+}
+
+const earlier = (a: ReadAtRecord, b: ReadAtRecord) => (Date.parse(b.at) < Date.parse(a.at) ? b : a)
+const later = (a: ReadAtRecord, b: ReadAtRecord) => (Date.parse(b.at) > Date.parse(a.at) ? b : a)
+/** A failed read that still holds rows from an earlier good read (a stored copy, #6148). */
+const keptRows = (r: ReadAtRecord) => !r.ok && !!r.lastOkAt
+const failedText = (r: ReadAtRecord, name: string) => r.problems ?? `${name} could not be read`
+const problemOf = (r: ReadAtRecord, name: string) => (r.ok ? r.problems : failedText(r, name))
+/** When this record's rows were last read ok: an ok record's `at`, a failed one's `lastOkAt`. */
+const goodAt = (r: ReadAtRecord) => (r.ok ? r.at : r.lastOkAt)
+
+/** At least one failed record kept earlier rows: not ok, the later `at`, the oldest good time. */
+function bothKept(a: ReadAtRecord, b: ReadAtRecord, names: [string, string]): ReadAtRecord {
+  const times = [goodAt(a), goodAt(b)].filter((t): t is string => !!t)
+  const lastOkAt = times.reduce((x, y) => (Date.parse(y) < Date.parse(x) ? y : x))
+  return { at: later(a, b).at, ok: false, problems: joinProblems(problemOf(a, names[0]), problemOf(b, names[1])), lastOkAt }
 }
 
 /** A tab reads GitHub again when you come back to it this long after the page got its data (#5782). */
