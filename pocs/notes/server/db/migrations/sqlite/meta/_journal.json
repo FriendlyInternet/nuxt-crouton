@@ -57,6 +57,13 @@
       "when": 1795163574930,
       "tag": "0007_admin_removed_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798904192935,
+      "tag": "0008_jazzy_the_watchers",
+      "breakpoints": true
     }
   ]
 }
