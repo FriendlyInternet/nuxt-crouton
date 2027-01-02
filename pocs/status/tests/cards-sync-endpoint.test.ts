@@ -117,6 +117,9 @@ describe('POST /api/cards/sync', () => {
     expect(first.body).toEqual({ created: 2, updated: 0, stale: 0, answered: 0, stuck: { quiet: 0, draft: 0 } })
     expect(createInboxCard).toHaveBeenCalledTimes(2)
     expect((createInboxCard.mock.calls[0] as any[])[0]).toMatchObject({ kind: 'review', sourceType: 'pr', teamId: 'team1', owner: 'u1', state: 'waiting' })
+    // let the first run's handed-over list writes finish (#6148: the Apps + To-test copies read after the answer)
+    await Promise.all(waited)
+    await Promise.all(waited)
     fetchSpy.mockClear()
     const second = await run()
     expect(second.body).toEqual({ created: 0, updated: 0, stale: 0, answered: 0, stuck: { quiet: 0, draft: 0 }, throttled: true })
@@ -142,8 +145,10 @@ describe('POST /api/cards/sync', () => {
     const out = await run()
     expect(out.body.stuck).toEqual({ quiet: 0, draft: 100 })
     expect(out.body.created).toBe(102)
+    // the sync's own read (100 per page); the Apps copy's open-PR read (#6148) uses per_page=50
     const pages = fetchSpy.mock.calls.map(c => new URL(String(c[0])))
-      .filter(u => u.pathname.endsWith('/pulls') && u.searchParams.get('state') === 'open').map(u => u.searchParams.get('page'))
+      .filter(u => u.pathname.endsWith('/pulls') && u.searchParams.get('state') === 'open' && u.searchParams.get('per_page') === '100')
+      .map(u => u.searchParams.get('page'))
     expect(pages).toEqual(['1', '2'])
   })
 

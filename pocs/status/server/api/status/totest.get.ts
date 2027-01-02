@@ -1,63 +1,23 @@
-// GET /api/status/totest — things waiting for the owner to try, with link + steps.
-// Primary: epics labelled status:to-test. Fallback: merged PRs touching an app that carry a
-// "How to test" section and have no owner "ok" reply.
-import { requireStatusOwner, ghFetch, ghReadAt } from '../../utils/github'
-import { appFromFiles, extractTargetPath, isGithubOnly, extractHowToTest, extractSteps, firstParagraph, hasOwnerOk, type ToTestItem } from '../../utils/totest-core'
-
-const REPO = 'FriendlyInternet/nuxt-crouton'
-const OWNER_LOGIN = 'pmcp'
-
-interface GhIssue { number: number, title: string, body: string | null, html_url: string, pull_request?: unknown }
-interface GhPull { number: number, title: string, body: string | null, html_url: string, merged_at: string | null }
-
-async function stagingUrl(event: Parameters<typeof ghFetch>[0], app: string | null): Promise<string | null> {
-  if (!app) return null
-  for (const dir of ['apps', 'pocs']) {
-    const r = await ghFetch<{ content?: string }>(event, `/repos/${REPO}/contents/${dir}/${app}/deploy.config.json`)
-    if (r.data?.content) {
-      try {
-        return JSON.parse(atob(r.data.content.replace(/\s/g, ''))).stagingUrl ?? null
-      } catch { /* malformed config: no URL */ }
-    }
-  }
-  return null
-}
+// GET /api/status/totest — things waiting for the owner to try, with link + steps (owner-only):
+// merged PRs touching an app that carry a "How to test" section and have no owner "ok" reply.
+// Reads only the stored copy (KV `status-totest:<team>`, #6148) — never GitHub. The copy is written at the
+// end of every card sync by `writeToTest` (server/utils/apps-write.ts); `readAt` is when it was made.
+// Before the first write → `data: null, readAt: null` plus a text; a failed KV read → `data: null` plus the
+// error (never 500). → { data: StoredToTest[] | null, error, readAt }
+import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
+import { totestKey, type StoredToTest } from '../../utils/totest-core'
+import type { StoredCopy } from '../../utils/stored-copy'
 
 export default defineEventHandler(async (event) => {
   await requireStatusOwner(event)
-
-  const items: Array<ToTestItem & { stagingUrl: string | null, mergedAt?: string | null }> = []
-  const errors: string[] = []
-
-  const epics = await ghFetch<GhIssue[]>(event, `/repos/${REPO}/issues?labels=status:to-test&state=all&per_page=50`)
-  if (epics.error) errors.push(epics.error)
-  for (const i of (epics.data ?? []).filter(x => !x.pull_request)) {
-    const section = extractHowToTest(i.body)
-    items.push({
-      kind: 'epic', number: i.number, title: i.title, url: i.html_url, app: null,
-      what: firstParagraph(i.body), steps: extractSteps(section), to: extractTargetPath(extractSteps(section)), stagingUrl: null
-    })
+  const { team } = await resolveTeamAndCheckMembership(event)
+  try {
+    const copy = await useStorage('kv').getItem<StoredCopy<StoredToTest>>(totestKey(team.id))
+    if (!copy) return { data: null, error: 'Not read yet. The list fills in at the next read of GitHub.', readAt: null }
+    return { data: copy.rows, error: copy.readAt.ok ? null : copy.readAt.problems, readAt: copy.readAt }
+  } catch (e) {
+    console.error('[status/totest]', e)
+    const msg = `Could not read the stored list: ${e instanceof Error ? e.message : String(e)}`
+    return { data: null, error: msg, readAt: { at: new Date().toISOString(), ok: false, problems: msg, lastOkAt: null } }
   }
-
-  const pulls = await ghFetch<GhPull[]>(event, `/repos/${REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=30`)
-  if (pulls.error) errors.push(pulls.error)
-  for (const p of (pulls.data ?? []).filter(x => x.merged_at)) {
-    const section = extractHowToTest(p.body)
-    if (!section) continue
-    const [files, comments] = await Promise.all([
-      ghFetch<Array<{ filename: string }>>(event, `/repos/${REPO}/pulls/${p.number}/files?per_page=100`),
-      ghFetch<Array<{ body?: string, user?: { login?: string } }>>(event, `/repos/${REPO}/issues/${p.number}/comments?per_page=100`)
-    ])
-    const app = appFromFiles((files.data ?? []).map(f => f.filename))
-    const steps = extractSteps(section)
-    if (!app || hasOwnerOk(comments.data ?? [], OWNER_LOGIN) || isGithubOnly(steps)) continue
-    const url = await stagingUrl(event, app)
-    items.push({
-      kind: 'pr', number: p.number, title: p.title, url: p.html_url, app,
-      what: firstParagraph(p.body), steps, to: extractTargetPath(steps, url), stagingUrl: url, mergedAt: p.merged_at
-    })
-  }
-
-  const error = errors.length ? errors.join('; ') : null
-  return { data: items, error, readAt: ghReadAt(event, error) } // readAt: when GitHub was read (#5781)
 })

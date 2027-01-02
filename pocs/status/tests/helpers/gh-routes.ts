@@ -87,7 +87,21 @@ export const gh = {
   /** #6140: workflow file name → its unfiltered runs (`runs` with no `event`/`created`), 100 per `page`; unset → `workflowRuns`. */
   allRuns: {} as Record<string, any[]>,
   /** #6140: workflow file name → its unfiltered runs read answers 500. */
-  failAll: {} as Record<string, boolean>
+  failAll: {} as Record<string, boolean>,
+  /** #6148: the git tree of main (`/git/trees/main`); default empty — no deploy configs. */
+  tree: [] as Array<{ path: string, type: string }>,
+  /** #6148: the git tree read answers 500. */
+  failTree: false,
+  /** #6148: repo path → its `contents` body: an object is served as base64 JSON, a string as raw base64 text. */
+  contents: {} as Record<string, unknown>,
+  /** #6148: repo path whose `contents` read answers 500. */
+  failContents: null as string | null,
+  /** #6148: PRs served by the To-test closed-PR read (`state=closed&per_page=30`); apart from `closedPulls`. */
+  toTestPulls: [] as any[],
+  /** #6148: the To-test closed-PR read answers 500. */
+  failToTestPulls: false,
+  /** #6148: awaited before the To-test closed-PR read answers. */
+  holdToTestPulls: null as Promise<void> | null
 }
 
 /**
@@ -163,6 +177,13 @@ export function resetGh() {
   gh.failLater = false
   gh.allRuns = {}
   gh.failAll = {}
+  gh.tree = []
+  gh.failTree = false
+  gh.contents = {}
+  gh.failContents = null
+  gh.toTestPulls = []
+  gh.failToTestPulls = false
+  gh.holdToTestPulls = null
   for (const f of Object.values(boardQueries)) f.mockClear()
   fetchSpy.mockClear()
 }
@@ -201,8 +222,13 @@ async function closedPullsRoute() {
   if (gh.holdClosedPulls) await gh.holdClosedPulls
   return gh.failClosedPulls ? json({ message: 'boom' }, 500) : json(gh.closedPulls)
 }
+/** #6148: the To-test list's closed-PR read (30 per page), with its own switches. */
+async function toTestPullsRoute() {
+  if (gh.holdToTestPulls) await gh.holdToTestPulls
+  return gh.failToTestPulls ? json({ message: 'boom' }, 500) : json(gh.toTestPulls)
+}
 function pullsRoute(url: URL): Response | Promise<Response> {
-  if (url.searchParams.get('state') === 'closed') return closedPullsRoute()
+  if (url.searchParams.get('state') === 'closed') return url.searchParams.get('per_page') === '30' ? toTestPullsRoute() : closedPullsRoute()
   if (!gh.pagedPulls) return json([...signoffPulls(), ...gh.extraPulls])
   return json(url.searchParams.get('page') === '1' ? draftPulls() : [...signoffPulls(), ...gh.extraPulls])
 }
@@ -259,8 +285,18 @@ function openList() {
   return [...out.values()]
 }
 
+/** #6148: a file's `contents` read; unset → 404 as before. */
+function contentsRoute(path: string) {
+  if (path === gh.failContents) return boom()
+  if (!(path in gh.contents)) return json({ message: 'not found' }, 404)
+  const c = gh.contents[path]
+  return json({ content: typeof c === 'string' ? c : btoa(JSON.stringify(c)) })
+}
+
 /** Path matcher → response; first match wins. */
 const ROUTES: Array<[RegExp, (url: URL, m: RegExpExecArray) => Response | Promise<Response>]> = [
+  [/\/git\/trees\/main$/, () => (gh.failTree ? boom() : json({ tree: gh.tree }))],
+  [/\/repos\/[^/]+\/[^/]+\/contents\/(.+)$/, (_u, m) => contentsRoute(m[1]!)],
   [/\/search\/issues$/, url => searchRoute(url)],
   [/\/issues$/, (url) => {
     const label = url.searchParams.get('labels')

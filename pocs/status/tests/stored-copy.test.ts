@@ -29,4 +29,9 @@ describe('nextCopy (#6124, #6132)', () => {
     expect(nextCopy(null, { rows: null, error: 'GitHub 502' }, T1))
       .toEqual({ rows: [], readAt: { at: T1, ok: false, problems: 'GitHub 502', lastOkAt: null } })
   })
+  // covers: T2 (#6148)
+  it('(e) a good read with problems → still ok, the new rows, the problems kept', () => {
+    expect(nextCopy(good, { rows: [row(4)], error: null, problems: 'apps/x/deploy.config.json: malformed JSON' }, T1))
+      .toEqual({ rows: [row(4)], readAt: { at: T1, ok: true, problems: 'apps/x/deploy.config.json: malformed JSON', lastOkAt: T1 } })
+  })
 })
