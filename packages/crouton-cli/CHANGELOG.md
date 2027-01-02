@@ -1,5 +1,17 @@
 # @fyit/crouton-cli
 
+## 1.0.0
+
+### Minor Changes
+
+- a196d0a: `crouton init --site --email-from <address>` adds crouton-email with that sender and, with `--owner-email` on Cloudflare, writes the owner to `wrangler.jsonc` `env.staging.vars` and prints the staging sign-up link (#6100). The unread `croutonEmail: { enabled: true }` block is no longer written for `--features email` (it failed typecheck).
+
+### Patch Changes
+
+- 20e34b3: A scaffolded app's `test` script now passes when the app has no tests yet (`vitest run --passWithNoTests`), so a fresh app or `--site` passes its own test command; a failing test still fails it (#5840).
+- c4d5cc8: Inside the crouton repo, an app scaffolded into `apps/<name>` or `pocs/<name>` now gets `cf:deploy` / `cf:staging` that run through `../../scripts/deploy-order.mjs` (migrate first when the database already exists). A scaffold anywhere else keeps the build → deploy → sync → migrate commands unchanged (#5792).
+- da64141: `crouton init --site` inside the crouton repo now also sets up Claude's page tools at `/mcp` behind sign-in: it adds `@fyit/crouton-collab` and `@fyit/crouton-mcp-toolkit`, writes `croutonMcpToolkit` and `croutonAuth.mcpOAuth`, the `global_fetch_strictly_public` Worker flag, and `collab: true` plus the `/mcp`, OAuth and collab smoke reads in `deploy.config.json`. A `--site` outside the repo is unchanged.
+
 ## 0.2.4
 
 ### Patch Changes

@@ -1,5 +1,44 @@
 # @fyit/crouton-pages
 
+## 1.0.0
+
+### Minor Changes
+
+- 50efcb1: The page editor now shows each saved block at its current version — in the inline box, the full-screen « Modifier la mise en page » editor and the « Aperçu » preview — like the published page already did. Nothing is written to the page until you edit it (#6081). New: `useSavedLayoutBlocks` (crouton-layout) and `followPaneLayout` (crouton-pages).
+- 35c00a8: On pages a folded block is now a button at the same widths (#5832). New `foldsToButtons(tree)` in `@fyit/crouton-layout/app/utils/layout-folds` reads a saved fold as a button; crouton-pages applies it on render, in the full-screen editor's seed and in the page editor's box, so nothing is written until a real edit. The full-screen layout editor (`CroutonLayoutBreakpointAuthor`) gets « Bloc / Bouton » per block (one row per leaf, nested included) instead of « Replier », and the « Les blocs repliés s'ouvrent » setting is gone. `setShownAs` now takes a plan path, so it reaches a leaf inside a nested box.
+
+### Patch Changes
+
+- 68b310b: Add `/admin/[team]/block-preview/[blockId]`: shows one registered layout block by itself, as the only content of an unsaved in-memory page, behind the `pages:edit` guard (#5686).
+- 554df66: A published page now shows the current version of each saved block it holds, read when the page is served, instead of the copy made when the block was placed. If the saved block is gone, the page shows its own copy (#6054).
+- Updated dependencies [2c6a115]
+- Updated dependencies [278e238]
+- Updated dependencies [b99db65]
+- Updated dependencies [7b44164]
+- Updated dependencies [73cfccb]
+- Updated dependencies [d65e5b5]
+- Updated dependencies [dc340d8]
+- Updated dependencies [50efcb1]
+- Updated dependencies [fb4f639]
+- Updated dependencies [1eceafa]
+- Updated dependencies [a5fc4e4]
+- Updated dependencies [35c00a8]
+- Updated dependencies [a041404]
+- Updated dependencies [1add23b]
+- Updated dependencies [59c5a42]
+- Updated dependencies [463a032]
+- Updated dependencies [45cf4d3]
+- Updated dependencies [2730258]
+- Updated dependencies [554df66]
+- Updated dependencies [960efed]
+- Updated dependencies [f4e20ea]
+  - @fyit/crouton-auth@1.0.0
+  - @fyit/crouton-collab@1.0.0
+  - @fyit/crouton-core@1.0.0
+  - @fyit/crouton-layout@1.0.0
+  - @fyit/crouton-i18n@1.0.0
+  - @fyit/crouton-editor@1.0.0
+
 ## 0.2.4
 
 ### Patch Changes

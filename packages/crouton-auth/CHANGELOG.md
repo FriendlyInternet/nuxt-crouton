@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0
+
+### Patch Changes
+
+- 2c6a115: Sign-in requests that get no answer now stop after 15 seconds and say the site did not answer, instead of spinning forever (#5941).
+- fb4f639: The email and maps packages now import their Nuxt server helpers themselves so they keep working on Nuxt 5, and they now need Nuxt 4.7 or newer. Resend delivery reports are now served by one route file instead of two identical ones.
+- f4e20ea: The admin, AI, media, products, activity log, flow and layout packages now import their Nuxt server helpers themselves so they keep working on Nuxt 5, and they now need Nuxt 4.7 or newer. The login package's `requireAuth` also accepts Nuxt's own request type.
+- Updated dependencies [1eceafa]
+  - @fyit/crouton-i18n@1.0.0
+
 ## 0.2.4
 
 ### Patch Changes
