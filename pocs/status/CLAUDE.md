@@ -21,7 +21,8 @@ type, key and the 40-min `READ_FRESH_MS` in `shared/read-at.ts`), then stores th
 `status-changelog:<team>` = `{ rows, readAt }` (#6124; `writeChangelog`, `server/utils/changelog-write.ts`; 1–3 fresh
 GitHub reads; handed to `waitUntil` by `POST /api/cards/sync`, awaited by the clock; a failure there never changes the
 sync's result or its read-time record), and beside it the Clock list copy in KV `status-clock:<team>` = `{ rows, readAt }`
-(#6132; `writeClock`, `server/utils/clock-write.ts`; 22 fresh GitHub reads, +2 per cancelled clock run that started no
+(#6132; `writeClock`, `server/utils/clock-write.ts`; 22 fresh GitHub reads, + 1–3 unfiltered run-list reads
+(`runs?per_page=100`) for a row in doubt (missed, or older than the stored row), +2 per cancelled clock run that started no
 job; runs beside `writeChangelog` in one promise). Both copies use one shape and one next-copy rule (`StoredCopy` /
 `nextCopy`, `server/utils/stored-copy.ts`). Each clock row is judged at the moment of the read, never when the list is
 opened; the inbox-check row is built live by the endpoint. `GET /api/status/board` returns it as `readAt`, and the
@@ -258,7 +259,12 @@ The **Clock** tab (`components/dashboard/ClockTab.vue`, fed by `GET /api/status/
 whether a clock run (workflow_dispatch by `nuxt-harness[bot]`, titled the workflow's name) started within 20 min of it
 and how it ended, and the next due slot; rules in `server/utils/clock-status-core.ts`. A clock run cancelled before it
 started a job counts as ran when a run of the same workflow (any actor or event) created within 20 min after it
-succeeded; its link then opens that run. A 403 on the runs list means the
+succeeded; its link then opens that run. A row is `missed` only when the filtered list and the unfiltered list
+(`runs?per_page=100`, up to 3 pages, read only for a row in doubt) both show no clock run in the slot, the unfiltered list
+reaches back to the slot, and neither is older than the stored row (`olderThanStored`, more than 20 min earlier); otherwise
+the row is `unknown` ("?") with "GitHub's answer for this job was out of date" or "GitHub's list did not go back far enough
+to check this job" (or the read's error), keeping the stored row's last run (`unsureStatus`, `settle`). GitHub's filtered
+list was seen answering with old data on 26 Dec, 30 Dec and twice on 1 Jan (#6140). A 403 on the runs list means the
 status token needs Actions: read (every row shows `unknown`). A 12th row, `inbox stuck check`, is built from that KV
 record (`cardsSyncStatus` in `clock-status-core.ts`): ok < 40 min, failed when `ok` is false, missed when older, grey
 `before-clock` with no record before `CARDS_SYNC_SINCE` or on a Worker without the clock; its read errors are row text,
