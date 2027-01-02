@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, readFileSync, ex
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GOLDEN_TASKS, drawnWidths, filesOf, getTask, hiddenNames, layoutBlocks, minWidthOf, parseStackNote, siteDetail, KEEP_TASKS, LAYOUT_TASKS, PAGE_EDIT, SMALL_CRUD_FILES } from './tasks.mjs'
+import { GOLDEN_TASKS, drawnWidths, filesOf, getTask, hiddenNames, layoutBlocks, minWidthOf, parseStackNote, screenHits, siteDetail, KEEP_TASKS, LAYOUT_TASKS, PAGE_EDIT, SMALL_CRUD_FILES } from './tasks.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const FIXTURE = join(ROOT, 'fixtures/minimal')
@@ -78,12 +78,15 @@ const BLOCK_KEY = join(ROOT, 'scripts/eval-golden/answers/block-new.json')
 const ALLOWED = ['fixtures/with-page-tools/app/app.config.ts', 'fixtures/with-page-tools/app/components/LocationsDirectory.global.vue']
 const GOOD_BLOCK = { id: 'locations-directory', name: 'Locations directory', description: 'The locations as a list; the widget shows the count and the first three names.', minWidth: 240, minHeight: 0, sizing: null, config: ['variant', 'limit'] }
 
-/** An upload folder plus block.json: `component` false leaves the .vue out, `changed`/`info` null leaves that file out. */
-function blockRun({ component = true, changed = ALLOWED.join('\n') + '\n', info = { block: GOOD_BLOCK } } = {}) {
+/** A component that follows every literal rule (#6144): pane sizing, cut text, reads `variant`, the four markers. */
+const GOOD_VUE = '<template><div class="@container"><p class="truncate" data-row data-total>x</p><p data-empty /><p data-loading /></div></template>\n<script setup lang="ts">\ndefineProps<{ variant?: string }>()\n</script>\n'
+
+/** An upload folder plus block.json: `component` false leaves the .vue out, `changed`/`info` null leaves that file out; `vue` is the component text. */
+function blockRun({ component = true, changed = ALLOWED.join('\n') + '\n', info = { block: GOOD_BLOCK }, vue = GOOD_VUE } = {}) {
   const dir = scratch('block-up')
   mkdirSync(join(dir, 'app/components'), { recursive: true })
   writeFileSync(join(dir, 'app/app.config.ts'), 'export default defineAppConfig({})\n')
-  if (component) writeFileSync(join(dir, 'app/components/LocationsDirectory.global.vue'), '<template><div /></template>\n')
+  if (component) writeFileSync(join(dir, 'app/components/LocationsDirectory.global.vue'), vue)
   if (changed !== null) writeFileSync(join(dir, 'changed.txt'), changed)
   const blockPath = scratch('block') + '.json'
   if (info !== null) writeFileSync(blockPath, typeof info === 'string' ? info : JSON.stringify(info))
@@ -157,7 +160,7 @@ test('block-new: a registered block that compiles passes, with its detail lines;
   const v = blockCheck()
   assert.deepEqual(v, {
     ok: true,
-    reason: 'the block is registered and compiles',
+    reason: 'the block is registered and follows the literal rules',
     detail: ['name: Locations directory', `description: ${GOOD_BLOCK.description}`, 'minWidth: 240', 'settings: variant, limit'],
   })
   const p = blockCheck({ info: { propsNotChecked: true, block: GOOD_BLOCK } })
@@ -171,6 +174,151 @@ test('block-new: a registered block that compiles passes, with its detail lines;
   const parsed = JSON.parse(key.slice(key.indexOf('\n') + 1))
   assert.deepEqual(parsed.allowedPaths, ALLOWED)
   assert.deepEqual([parsed.blockId, parsed.nameMax, parsed.descriptionWord, parsed.setting], ['locations-directory', 30, 'widget', 'variant'])
+})
+
+// ── block-new (#6144): the literal rules on the component file, through the real check and answer key ──
+const SCRIPT = (body = 'defineProps<{ variant?: string }>()') => `<script setup lang="ts">\n${body}\n</script>\n`
+const MARKS = '<p data-row data-total /><p data-empty /><p data-loading />'
+/** A block whose template root carries `cls`, plus `inner` and `script`; everything else passes. */
+const vueWith = ({ cls = '@container', inner = '<p class="truncate">x</p>', marks = MARKS, script = SCRIPT(), tail = '' } = {}) =>
+  `<template><div class="${cls}">${inner}${marks}</div></template>\n${script}${tail}`
+const textFails = (vue, reason) => blockFails({ vue }, reason)
+const textPasses = (vue, msg) => {
+  const v = blockCheck({ vue })
+  assert.equal(v.reason, 'the block is registered and follows the literal rules', msg)
+  assert.equal(v.ok, true, msg)
+}
+
+// covers: T1
+test('block-new: the big pass case follows every literal rule', () => {
+  const vue = `<template>
+  <div class="@container @md:grid-cols-2 @max-sm:w-full @2xl:flex-row @[420px]:flex-row text-sm max-w-sm max-w-screen-md [&>li]:p-2 dark:bg-muted">
+    <!-- never use md: or useBreakpoints -->
+    <UCard :ui="{ base: 'p-2' }">
+      <template #header><span class="group-hover/md:underline" data-total>3</span></template>
+    </UCard>
+    <UButton size="md" :cols="{ md: 2 }" :grid="{md:2, lg:3}" />
+    <input type="file" accept="image/*">
+    <p>Couldn't load</p>
+    <p class='truncate'>long</p>
+    <a href="https://example.com/12vwx">link</a>
+    <li v-for="(l, i) in rows" :key="i" :data-row="i">{{ l }}</li>
+    <p data-empty /><p data-loading />
+  </div>
+</template>
+<script setup lang="ts">
+// never use md: or useBreakpoints
+const accept = 'image/*'
+/* a real comment: md:flex-row */
+const { height } = useWindowSize()
+const reduce = useMediaQuery('(prefers-reduced-motion: reduce)')
+defineProps<{ variant?: 'widget' | 'full' }>()
+</script>
+`
+  textPasses(vue)
+  textPasses(vueWith({ script: SCRIPT('interface Props { variant?: string }\ndefineProps<Props>()') }), 'an interface holds the variant')
+})
+
+// covers: T1
+test('block-new: each screen form fails with the block sizes to the screen', () => {
+  const cases = [
+    ['<p class="md:flex-row" />', 'md:flex-row'],
+    ["<p :class=\"['md:flex-row', x]\" />", 'md:flex-row'],
+    ["<p :class=\"{ 'md:flex-row': open }\" />", 'md:flex-row'],
+    ["<p :class=\"wide ? 'md:flex-row' : 'p-2'\" />", 'md:flex-row'],
+    ['<p :class="`md:flex-row ${x}`" />', 'md:flex-row'],
+    ["<UCard :ui=\"{ body: 'sm:p-4' }\" />", 'sm:p-4'],
+    ['<p class="max-lg:hidden" />', 'max-lg:hidden'],
+    ['<p class="not-md:hidden" />', 'not-md:hidden'],
+    ['<p class="min-[600px]:flex" />', 'min-[600px]:flex'],
+    ['<p class="hover:md:underline" />', 'hover:md:underline'],
+    ['<p class="w-screen" />', 'w-screen'],
+    ['<p class="hover:w-screen" />', 'hover:w-screen'],
+    ['<p class="w-dvw" />', 'w-dvw'],
+  ]
+  for (const [inner, hit] of cases) textFails(vueWith({ inner: `<p class="truncate">x</p>${inner}` }), `the block sizes to the screen: ${hit}`)
+  const script = (body) => vueWith({ script: SCRIPT(`defineProps<{ variant?: string }>()\n${body}`) })
+  textFails(script('const bp = useBreakpoints(breakpointsTailwind)'), 'the block sizes to the screen: useBreakpoints')
+  textFails(script('const { width } = useWindowSize()'), 'the block sizes to the screen: const { width } = useWindowSize()')
+  textFails(script('const w = window.innerWidth'), 'the block sizes to the screen: innerWidth')
+  textFails(script("const wide = useMediaQuery('(min-width: 768px)')"), "the block sizes to the screen: useMediaQuery('(min-width: 768px)')")
+  textFails(vueWith({ tail: '<style scoped>\n.a { @apply md:p-2; }\n</style>\n' }), 'the block sizes to the screen: md:p-2;')
+  textFails(vueWith({ tail: '<style scoped>\n.a { width: 50vw; }\n</style>\n' }), 'the block sizes to the screen: 50vw;')
+  textFails(vueWith({ tail: '<style scoped>\n@media (min-width: 768px) { .a { color: red } }\n</style>\n' }), 'the block sizes to the screen: @media (min-width: 768px)')
+})
+
+// covers: T1
+test('block-new: sizing to the pane — the class only, never the style part, never a comment', () => {
+  const style = (rule) => `<template><div class="p-2"><p class="truncate">x</p>${MARKS}</div></template>\n${SCRIPT()}<style scoped>\n.a { container-type: inline-size; }\n${rule} { .b { display: flex } }\n</style>\n`
+  textFails(style('@container (min-width: 40rem)'), 'the block does not size to its pane')
+  textFails(style('@container(min-width: 40rem)'), 'the block does not size to its pane')
+  textFails(vueWith({ cls: 'p-2', inner: '<!-- @container --><p class="truncate">x</p>' }), 'the block does not size to its pane')
+  textFails(vueWith({ cls: 'p-2', script: SCRIPT('defineProps<{ variant?: string }>()\n// @container') }), 'the block does not size to its pane')
+  textPasses(vueWith({ cls: '@container/card' }), 'a named container counts')
+  textPasses(vueWith({ cls: 'p-2', script: SCRIPT("defineProps<{ variant?: string }>()\nconst root = '@container'") }), 'a script string counts')
+})
+
+// covers: T1
+test('block-new: long text is cut — truncate or line-clamp-<n>, never in a comment', () => {
+  textFails(vueWith({ inner: '<!-- <p class="truncate"> --><p>x</p>' }), 'long text is not cut')
+  textFails(vueWith({ inner: '<p class="line-clamp-none">x</p>' }), 'long text is not cut')
+  textFails(vueWith({ inner: '<p>x</p>', script: SCRIPT('defineProps<{ variant?: string }>()\n/* truncate */') }), 'long text is not cut')
+  textPasses(vueWith({ inner: '<p class="line-clamp-2">x</p>' }))
+  textPasses(vueWith({ inner: '<p class="hover:line-clamp-[3]">x</p>' }))
+  textPasses(vueWith({ cls: 'p-2', inner: '<p>5 // <i class="@container truncate"/></p>' }), 'a // in the template is not a comment')
+})
+
+// covers: T1
+test('block-new: the component reads the chosen form — defineProps and variant in the script', () => {
+  textFails(vueWith({ inner: '<p class="truncate">{{ variant }}</p>', script: SCRIPT('const x = 1') }), 'the component does not read the chosen form')
+  textFails(vueWith({ script: SCRIPT('defineProps<{ variants?: string }>()') }), 'the component does not read the chosen form')
+  textFails(vueWith({ script: SCRIPT('const variant = ref("full")') }), 'the component does not read the chosen form')
+})
+
+// covers: T1
+test('block-new: each marker the task asked for, in order, only in the template and not in a comment', () => {
+  const all = ['data-row', 'data-empty', 'data-loading', 'data-total']
+  for (const m of all) {
+    const marks = all.filter((x) => x !== m).map((x) => `<p ${x} />`).join('')
+    textFails(vueWith({ marks }), `the block misses a marker the task asked for: ${m}`)
+    textFails(vueWith({ marks: `${marks}<!-- <p ${m} /> -->` }), `the block misses a marker the task asked for: ${m}`)
+  }
+  textFails(vueWith({ marks: '<p data-row-id data-empty data-loading data-total />' }), 'the block misses a marker the task asked for: data-row')
+  textFails(vueWith({ marks: '' }), 'the block misses a marker the task asked for: data-row')
+})
+
+// covers: T1
+test('block-new: order — pane before screen, first screen match in file order, registration and compile first', () => {
+  textFails(vueWith({ cls: 'md:flex-row' }), 'the block does not size to its pane')
+  textFails(vueWith({ inner: '<p class="truncate lg:p-2">x</p><p class="sm:p-1" />' }), 'the block sizes to the screen: lg:p-2')
+  textFails(vueWith({ inner: '<p>x</p>' , marks: '' }), 'long text is not cut')
+  const bad = '<template><div class="md:flex-row" /></template>\n'
+  blockFails({ vue: bad, info: { block: { ...GOOD_BLOCK, config: [] } } }, 'the block has no setting to choose its form')
+  blockFails({ vue: bad, info: { compileError: 'boom', block: GOOD_BLOCK } }, 'the block file does not compile')
+  blockFails({ vue: bad, changed: 'other.ts\n' }, 'another file was changed: other.ts')
+  // the detail lines ride along with a text reason
+  const v = blockFails({ vue: bad }, 'the block does not size to its pane')
+  assert.equal(v.detail[0], 'name: Locations directory')
+  // model text in the reason is escaped
+  textFails(vueWith({ inner: '<p class="truncate md:<b>">x</p>' }), 'the block sizes to the screen: md:&lt;b&gt;')
+})
+
+// covers: T1
+test('block-new: the answer key holds the literal rules\' lists (#6144)', () => {
+  const key = readFileSync(BLOCK_KEY, 'utf8')
+  assert.match(key.split('\n')[0], /^crouton-leak-canary-/)
+  const k = JSON.parse(key.slice(key.indexOf('\n') + 1))
+  assert.equal(k.paneClass, '@container')
+  assert.deepEqual(k.screenSizes, ['sm', 'md', 'lg', 'xl', '2xl', '3xl'])
+  assert.deepEqual(k.screenClasses, ['w-screen', 'min-w-screen', 'max-w-screen', 'w-dvw', 'w-svw', 'w-lvw'])
+  assert.deepEqual(k.screenUnits, ['vw', 'dvw', 'svw', 'lvw'])
+  assert.deepEqual(k.screenWords, ['useBreakpoints', 'innerWidth'])
+  assert.deepEqual(k.cutClasses, ['truncate', 'line-clamp-'])
+  assert.equal(k.formWord, 'variant')
+  assert.deepEqual(k.markers, ['data-row', 'data-empty', 'data-loading', 'data-total'])
+  // screenHits lists every match in file order
+  const hits = screenHits('<template><p class="sm:p-1" /></template>\n<script setup>\nconst b = useBreakpoints()\n</script>\n', k)
+  assert.deepEqual(hits.map((h) => h.text), ['sm:p-1', 'useBreakpoints'])
 })
 
 // covers: T1

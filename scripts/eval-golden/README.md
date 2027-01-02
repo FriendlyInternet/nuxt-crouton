@@ -20,7 +20,7 @@ throwaway-issue-shaped tasks with **deterministic** pass criteria, scored on
 | `layout-keep-add` | layout-keep | a follow-up request on a page a person arranged: add the chart below the list (see **Keep the layout tasks**) | the person's split, phone/width settings and "Screen height" kept exactly, plus the chart directly below the list |
 | `layout-keep-text` | layout-keep | a follow-up request on a page a person arranged: change the sentence (see **Keep the layout tasks**) | the person's layout and "Screen height" kept exactly, plus the new sentence |
 | `layout-keep-open` | layout-keep | a follow-up request on a page a person arranged: add the chart, place not given (see **Keep the layout tasks**) | the list still three times as wide as the locations (±1 point), both still fit side by side on a laptop and still sit side by side on a 768 px tablet, phone/width settings and "Screen height" unchanged |
-| `block-new` | block | write a new layout block "Locations directory" in the test site (see **The new-block task**) | the two files only, the component compiles, the site lists it with a short name, a description naming the widget, a minWidth and a `variant` setting |
+| `block-new` | block | write a new layout block "Locations directory" in the test site (see **The new-block task**) | the two files only, the component compiles, the site lists it with a short name, a description naming the widget, a minWidth and a `variant` setting, and the file follows the literal block rules (pane sizing, no screen sizes, cut text, reads `variant`, the four markers) |
 
 Each task's `check(ctx)` is pure and dependency-free — no LLM judge, same
 gather→verify discipline as the rest of the eval-ledger tooling.
@@ -415,7 +415,7 @@ as a skill with `--skill .claude/skills`). No site and no browser in the work jo
   the widget shows the count and the first three names. Register it in `app/app.config.ts` under
   `croutonLayoutBlocks` with component `LocationsDirectory`, write
   `app/components/LocationsDirectory.global.vue`, name the widget in the description, put `data-row`,
-  `data-empty`, `data-loading` and `data-total` where asked (for the browser ticket; not checked yet),
+  `data-empty`, `data-loading` and `data-total` where asked (checked in the file, #6144; the browser ticket uses them),
   change no other file. `dispatch.mjs prompt` adds "No browser is available here; the site is started
   afterwards in a separate scoring job."
 - **The work job** (`block-changes.mjs`, run from the stash): right before pi, `baseline` commits the
@@ -444,12 +444,35 @@ as a skill with `--skill .claude/skills`). No site and no browser in the work jo
   `the block has no short name` (empty or over 30 characters) → `the block has no description` →
   `the description does not name the widget` → `the block does not say how small it may get`
   (`minWidth` not above 0) → `the block has no setting to choose its form` (no `variant` in `config`)
-  → PASS `the block is registered and compiles`. The allowed paths, id, name length, word and
-  setting come from `answers/block-new.json`. The folded part shows name, description, `minWidth`,
-  the setting names, and the compile or site error.
-- **Not judged yet** (the next three tickets): how the component is written (sizing to the pane, cut
-  text, reading the form), opening it in a browser with 0 / 1 / 25 / 1000 locations, the icon and the
-  registered component name, pictures.
+  → `the block does not size to its pane` → `the block sizes to the screen: <token>` → `long text is
+  not cut` → `the component does not read the chosen form` → `the block misses a marker the task
+  asked for: <marker>` → PASS `the block is registered and follows the literal rules`. The allowed
+  paths, id, name length, word, setting and the lists behind the five text rules come from
+  `answers/block-new.json`. The folded part shows name, description, `minWidth`, the setting names,
+  and the compile or site error; a text reason keeps the same lines.
+  - **How the file is read (#6144).** The script part is every `<script>` block, the style part every
+    `<style>` block, the template part the rest (a nested `<template #header>` stays in it). Comments
+    are removed first, each becomes one space: `<!-- … -->` in the template part; `/* … */` in the
+    script and style parts when the `/*` starts the text or follows whitespace (so `'image/*'` stays);
+    `// …` in the script part when it starts a line or follows whitespace. The text is then split on
+    whitespace and on `"`, `'` and `` ` `` (quotes are never paired), so classes in bound arrays,
+    objects, ternaries, template literals, `:ui` and `@apply` are all read. Pane sizing reads only the
+    template and script parts (a `@container` or `@container/<name>` token). Screen sizing reads the
+    whole file, first match in file order: a token whose part before a `:` (outside `[...]`) is a
+    screen size (`md`, `not-md`, `max-lg`, `min-[…]`, never a part starting with `@`) and whose last
+    part is not empty and does not start with a digit; a screen-wide class (`w-screen`, `w-dvw`, …) as
+    the last part; a digit followed by `vw`/`dvw`/`svw`/`lvw`; `useBreakpoints` or `innerWidth`;
+    `useMediaQuery(…)`/`matchMedia(…)` with `width` in its argument; `useWindowSize` in a statement
+    that reads `width`; `@media` with `width` before its `{`. Cut text: a token whose last part is
+    `truncate` or `line-clamp-` plus a digit or `[`. The form: `defineProps` and `variant` as whole
+    words in the script part. Markers: each of the four in the template part with no letter, digit or
+    `-` touching it (`:data-row="i"` counts, `data-row-id` does not).
+  - **Corpus run (#6144, once, not a test):** the screen rule over the 30 files under
+    `packages/*/app/components` that contain `@container` gives five hits in four files, all real:
+    `Layout/Map.vue:62` `md:h-[250px]`, `FormLayout.vue:102` `sm:p-4`, `Layout.vue:309`
+    `useMediaQuery('(min-width: 1024px)')`, `Editor/Toolbar.vue:47,142` `useBreakpoints`.
+- **Not judged yet** (the next two tickets): opening it in a browser with 0 / 1 / 25 / 1000
+  locations, the icon and the registered component name, pictures.
 
 **Known limits:**
 - The compile check parses the file, compiles its template and compiles its script with `@vue/compiler-sfc`. It does not check types, whether imports resolve, or whether the code runs.
@@ -457,6 +480,14 @@ as a skill with `--skill .claude/skills`). No site and no browser in the work jo
 - A props type the compile check cannot look up is not judged (`props type not checked` in the detail); the browser ticket is where such a block is first really compiled.
 - The changed-file rule leaves out `.ralph/` only (the loop-state folder of an extension the model's pi loads). Any other file an extension writes in the working folder fails the row, with the path in the reason.
 - A registration that names the wrong `component` passes here; the browser ticket catches it. The tool returns no `icon` and no `variants`, so neither is checked here.
+- The text rules (#6144) are the cheap first filter; the browser ticket is the measurement. A block can pass them and still overflow.
+- The skill forbids screen sizes "for a block's internal layout". A pop-up's own `sm:max-w-md` inside the block also fails here.
+- A block that sizes to its container with plain CSS (`container-type` and `@container (…)` in the style part) and no `@container` class fails the pane rule, although it follows the idea: that rule does not read the style part. The skill asks for the class.
+- The pane rule accepts the `@container` class anywhere in the template or script part (any element, a script string), while the skill asks for it on the root element. A block with `@container` on an inner element passes; the browser ticket shows whether it really sizes to its pane.
+- `w-screen` and `vw` are derived from "not the viewport"; the skill does not name them.
+- Not caught: a screen query kept in a variable (`const q = '(min-width: 768px)'; useMediaQuery(q)`), `outerWidth`, `screen.width`, `documentElement.clientWidth`, a screen class built through a helper.
+- The form rule is weak: a `variant` prop that is declared and never used passes, and so does `defineProps` next to an unrelated `variant: 'ghost'`. The browser ticket shows whether the form really changes.
+- Heights (`h-screen`, `vh`) are not judged: the written rule is about width.
 - The reasons and their order are readable in the model's copy (tests, README). That is accepted: the rule itself is public in the skill.
 - For `block-new`, the score job runs the model's `app.config.ts` on the same machine that writes the verdict. The process-group stop deals with a process left running. Copying the scripts to `$RUNNER_TEMP/sc/` only protects against the model's code rewriting the checkout's own copies of them. It does not protect `$RUNNER_TEMP/sc/` itself or `$RUNNER_TEMP/block.json`: the site runs as the same user, and that path is printed in this README and in the workflow, which the model can read. So code that writes to `$RUNNER_TEMP/sc/` or to `block.json` during the start, leaves the site's session, or uses the runner's `sudo` can change the verdict; that case was not tested. The worst case is a wrong row, because the job holds no secret and no write access.
 

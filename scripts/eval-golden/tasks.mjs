@@ -967,8 +967,137 @@ function registrationFail(b, key) {
   return null
 }
 
-/** Check 1–9 of #6134, first match wins: `{ reason, detail? }` for a fail, `{ detail }` for a pass. */
-function blockFail(ctx) {
+// ── the literal block rules read from the component file (#6144) ──
+// The file is split into its script, style and template parts, comments are removed (each becomes one
+// space), and the text is split into tokens on whitespace and quote characters (quotes never paired).
+
+const BLOCK_PART_RE = /<(script|style)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi
+const stripHtmlComments = (s) => s.replace(/<!--[\s\S]*?-->/g, ' ')
+/** `/* … *\/` only at the start or after whitespace, so `'image/*'` is kept. */
+const stripBlockComments = (s) => s.replace(/(^|\s)\/\*[\s\S]*?\*\//g, '$1 ')
+/** `// …` to the end of the line, only at line start or after whitespace, so `https://` is kept. */
+const stripLineComments = (s) => s.replace(/(^|\s)\/\/[^\n]*/gm, '$1 ')
+
+/**
+ * The comment-free file in file order, plus its parts: `script` and `style` are the bodies of every
+ * `<script>` / `<style>` block joined; `template` is the rest of the file (so a nested
+ * `<template #header>` stays in it).
+ */
+function vueParts(fileText) {
+  const text = String(fileText ?? '')
+  const whole = []
+  const script = []
+  const style = []
+  const template = []
+  let at = 0
+  for (const m of text.matchAll(BLOCK_PART_RE)) {
+    const gap = stripHtmlComments(text.slice(at, m.index))
+    template.push(gap)
+    const open = m[0].slice(0, m[0].indexOf('>') + 1)
+    const body = m[1].toLowerCase() === 'script' ? stripLineComments(stripBlockComments(m[2])) : stripBlockComments(m[2])
+    ;(m[1].toLowerCase() === 'script' ? script : style).push(body)
+    whole.push(gap, open, body, `</${m[1]}>`)
+    at = m.index + m[0].length
+  }
+  const rest = stripHtmlComments(text.slice(at))
+  template.push(rest)
+  whole.push(rest)
+  return { whole: whole.join(''), script: script.join('\n'), style: style.join('\n'), template: template.join(' ') }
+}
+
+const tokensOf = (s) => s.split(/[\s"'`]+/).filter(Boolean)
+
+/** A token split on `:` outside square brackets: `min-[600px]:flex` → `min-[600px]`, `flex`. */
+function colonParts(tok) {
+  const out = []
+  let depth = 0
+  let cur = ''
+  for (const ch of tok) {
+    if (ch === '[') depth++
+    else if (ch === ']' && depth > 0) depth--
+    if (ch === ':' && depth === 0) { out.push(cur); cur = '' } else cur += ch
+  }
+  out.push(cur)
+  return out
+}
+const lastPart = (tok) => colonParts(tok).at(-1)
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** From the `(` at `open`, the text up to its matching `)` (or the end of the text). */
+function callArgument(text, open) {
+  let depth = 0
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '(') depth++
+    else if (text[i] === ')' && --depth === 0) return text.slice(open, i + 1)
+  }
+  return text.slice(open)
+}
+
+/** Does this token size to the screen? A variant (`md:`, `not-md:`, `max-lg:`, `min-[600px]:`), a screen-wide class or a vw unit. */
+function screenToken(tok, key) {
+  const parts = colonParts(tok)
+  const last = parts.at(-1)
+  const size = new RegExp(`^(not-)?(min-|max-)?(${key.screenSizes.map(escapeRe).join('|')})$`)
+  const variant = (p) => !p.startsWith('@') && (size.test(p) || p.startsWith('min-[') || p.startsWith('max-['))
+  if (parts.length > 1 && last !== '' && !/^\d/.test(last) && parts.slice(0, -1).some(variant)) return true
+  if (key.screenClasses.includes(last)) return true
+  return new RegExp(`\\d(?:${key.screenUnits.map(escapeRe).join('|')})(?![A-Za-z0-9])`).test(tok)
+}
+
+/**
+ * Every place the comment-free file sizes to the screen, in file order: `[{ index, text }]`.
+ * Exported for the tests and the one-off corpus run over the package blocks (#6144).
+ */
+export function screenHits(fileText, key) {
+  const text = vueParts(fileText).whole
+  const wordRe = new RegExp(`\\b(?:${key.screenWords.map(escapeRe).join('|')})\\b`, 'g')
+  return [
+    ...matchHits(text, /[^\s"'`]+/g, (m) => (screenToken(m[0], key) ? m[0] : null)),
+    ...matchHits(text, wordRe, (m) => m[0]),
+    ...matchHits(text, /\b(?:useMediaQuery|matchMedia)\(/g, (m) => widthOnly(m[0].slice(0, -1) + callArgument(text, m.index + m[0].length - 1))),
+    ...matchHits(text, /\buseWindowSize\b/g, (m) => (/\bwidth\b/.test(statementAt(text, m.index)) ? statementAt(text, m.index).trim() : null)),
+    ...matchHits(text, /@media\b/g, (m) => widthOnly(textUntil(text, m.index, '{'))),
+  ].sort((a, b) => a.index - b.index)
+}
+
+/** `{ index, text }` for every match of `re` that `pick` turns into a text (null = no hit). */
+const matchHits = (text, re, pick) => [...text.matchAll(re)].map((m) => ({ index: m.index, text: pick(m) })).filter((h) => h.text)
+/** The trimmed text when it names `width`, else null. */
+const widthOnly = (s) => (s.includes('width') ? s.trim() : null)
+/** From `at` up to the first `ch` (or the end). */
+const textUntil = (text, at, ch) => {
+  const i = text.indexOf(ch, at)
+  return text.slice(at, i >= 0 ? i : text.length)
+}
+/** The statement around `at`: from the previous `;`/newline to the next one. */
+function statementAt(text, at) {
+  const from = Math.max(text.lastIndexOf(';', at), text.lastIndexOf('\n', at)) + 1
+  const ends = [text.indexOf(';', at), text.indexOf('\n', at)].filter((i) => i >= 0)
+  return text.slice(from, ends.length ? Math.min(...ends) : text.length)
+}
+
+/** Is this token's last part a cut class (`truncate`, `line-clamp-` + a digit or `[`)? */
+const cutToken = (tok, key) => {
+  const last = lastPart(tok)
+  return key.cutClasses.some((c) => (c.endsWith('-') ? last.startsWith(c) && /^[\d[]/.test(last.slice(c.length)) : last === c))
+}
+
+/** The five literal rules on the component text, first match wins: a reason, or null (#6144). */
+function textFail(fileText, key) {
+  const p = vueParts(fileText)
+  const pane = key.paneClass
+  if (!tokensOf(`${p.template}\n${p.script}`).some((t) => t === pane || t.startsWith(`${pane}/`))) return 'the block does not size to its pane'
+  const screen = screenHits(fileText, key)[0]
+  if (screen) return `the block sizes to the screen: ${cut(clean(screen.text), DETAIL_BLOCK_MAX)}`
+  if (!tokensOf(p.whole).some((t) => cutToken(t, key))) return 'long text is not cut'
+  if (!/\bdefineProps\b/.test(p.script) || !new RegExp(`\\b${escapeRe(key.formWord)}\\b`).test(p.script)) return 'the component does not read the chosen form'
+  const missing = key.markers.find((m) => !new RegExp(`(?<![A-Za-z0-9-])${escapeRe(m)}(?![A-Za-z0-9-])`).test(p.template))
+  return missing ? `the block misses a marker the task asked for: ${missing}` : null
+}
+
+/** The inputs of the block check (ours and the changed-file rule): `{ reason }` or `{ key, info }`. */
+function blockInputs(ctx) {
   if (!ctx.blockDir) return { reason: 'missing input: ctx.blockDir' }
   if (!ctx.expectedPath) return { reason: 'missing input: ctx.expectedPath' }
   const key = readJsonQuiet(ctx.expectedPath, readAnswerKey)
@@ -979,7 +1108,18 @@ function blockFail(ctx) {
   let changed
   try { changed = readFileSync(ctx.changedPath, 'utf8') } catch { return { reason: 'the changed-file list was not written' } }
   const changedReason = changedFail(changed, key.allowedPaths)
-  if (changedReason) return { reason: changedReason }
+  return changedReason ? { reason: changedReason } : { key, info }
+}
+
+/**
+ * Check 1–9 of #6134, then the five literal rules on the component file (#6144: sizes to its pane,
+ * never to the screen, cuts long text, reads the chosen form, carries the markers). First match wins:
+ * `{ reason, detail? }` for a fail, `{ detail }` for a pass.
+ */
+function blockFail(ctx) {
+  const input = blockInputs(ctx)
+  if (input.reason) return input
+  const { key, info } = input
   const detail = blockDetail(info)
   if (typeof info.compileError === 'string' && info.compileError) {
     return { reason: 'the block file does not compile', detail: [...detail, cut(`compile error: ${clean(info.compileError)}`, DETAIL_PAGE_MAX)] }
@@ -988,7 +1128,11 @@ function blockFail(ctx) {
     return { reason: 'the site did not start with the block', detail: [...detail, cut(`site error: ${clean(info.siteError)}`, DETAIL_PAGE_MAX)] }
   }
   const reg = registrationFail(info.block, key)
-  return reg ? { reason: reg, detail } : { detail }
+  if (reg) return { reason: reg, detail }
+  let fileText
+  try { fileText = readFileSync(join(ctx.blockDir, BLOCK_FILE), 'utf8') } catch { return { reason: 'no block file' } }
+  const txt = textFail(fileText, key)
+  return txt ? { reason: txt, detail } : { detail }
 }
 
 /** One layout task: the prompt from LAYOUT_TASKS, the check from layoutFail. */
@@ -1169,7 +1313,7 @@ export const GOLDEN_TASKS = [
       'Change no other file.',
     check(ctx = {}) {
       const r = blockFail(ctx)
-      const verdict = r.reason ? { ok: false, reason: r.reason } : { ok: true, reason: 'the block is registered and compiles' }
+      const verdict = r.reason ? { ok: false, reason: r.reason } : { ok: true, reason: 'the block is registered and follows the literal rules' }
       const detail = r.detail?.length ? capLines(r.detail) : undefined
       return detail ? { ...verdict, detail } : verdict
     },

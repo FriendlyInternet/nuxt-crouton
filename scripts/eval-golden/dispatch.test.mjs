@@ -847,7 +847,7 @@ test('prepareBlockFiles copies only the two plain files; a symlink and any third
 // covers: T2
 test('builtPart: a block-new row gets its folded part with its detail lines', () => {
   const detail = ['name: Locations directory', 'description: A widget with the count', 'minWidth: 240', 'settings: variant']
-  const s = summarize({ matrix: [{ task: 'scaffold', run: 1 }, { task: 'block-new', run: 1 }], verdicts: [pass('scaffold'), { task: 'block-new', run: 1, verdict: 'PASS', reason: 'the block is registered and compiles', detail }], rows: [], model: 'm', candidate: 'build' })
+  const s = summarize({ matrix: [{ task: 'scaffold', run: 1 }, { task: 'block-new', run: 1 }], verdicts: [pass('scaffold'), { task: 'block-new', run: 1, verdict: 'PASS', reason: 'the block is registered and follows the literal rules', detail }], rows: [], model: 'm', candidate: 'build' })
   assert.match(s.table, /#### What each run built\n\n<details><summary>block-new #1 — PASS<\/summary>\n\n- name: Locations directory\n- description: A widget with the count\n- minWidth: 240\n- settings: variant\n\n<\/details>\n/)
   assert.doesNotMatch(s.table, /scaffold #1/)
 })
