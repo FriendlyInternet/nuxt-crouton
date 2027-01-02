@@ -30,7 +30,8 @@ const ListStub = defineComponent({
 })
 const ListWidgetStub = defineComponent({
   name: 'CroutonBookingsLayoutListWidget',
-  props: ['bookings', 'loading', 'error'],
+  props: ['bookings', 'loading', 'error', 'activeLocationFilter'],
+  emits: ['updated'],
   setup: () => () => h('div', { 'data-stub': 'list-widget' }),
 })
 const FiltersStub = defineComponent({
@@ -647,6 +648,29 @@ describe('the Bookings list block has a widget form (#6112)', () => {
     })
     return { w, calls }
   }
+
+  // covers: T2 (#6138)
+  it('widget: passes activeLocationFilter and re-emits the widget\'s updated', async () => {
+    const calls: string[] = []
+    const w = mount(LayoutList, {
+      props: {
+        bookings,
+        variant: 'widget',
+        activeLocationFilter: ['loc-1'],
+        onUpdated: () => calls.push('updated'),
+        onAttach: () => calls.push('attach'),
+        onDetach: () => calls.push('detach'),
+      } as any,
+      global: { stubs },
+    })
+    const widget = w.findComponent(ListWidgetStub)
+    expect(widget.props('activeLocationFilter')).toEqual(['loc-1'])
+    widget.vm.$emit('updated')
+    await w.vm.$nextTick()
+    expect(w.emitted('updated')).toHaveLength(1)
+    w.unmount()
+    expect(calls).toEqual(['updated'])
+  })
 
   // covers: T3 — a widget never counts as a list
   it('widget: mount + unmount emits no attach and no detach', () => {

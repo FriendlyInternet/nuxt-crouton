@@ -13,9 +13,9 @@
  *
  * Setting `variant` (#6112): `full` (default; any unknown value too) draws the
  * list exactly as before; `widget` draws `CroutonBookingsLayoutListWidget` — the
- * next three bookings and a count — and emits nothing, no `attach`/`detach`
- * either: a widget is not a list a calendar can scroll to or hold the new-booking
- * form in. Switching while mounted emits `detach` (to widget) / `attach` (back).
+ * next three bookings and a count — and emits only `updated` (a booking tapped
+ * in the widget was saved or cancelled, #6138), still no `attach`/`detach`: a
+ * widget is not a list a calendar can scroll to or hold the new-booking form in. Switching while mounted emits `detach` (to widget) / `attach` (back).
  *
  * Inside the « Calendar » block (#5256) its shared Map + List area scrolls and is
  * passed in as `scrollRoot`; placed alone the block scrolls its own box. In a box
@@ -93,6 +93,8 @@ watch(isWidget, (widget) => {
     :bookings="bookings"
     :loading="loading"
     :error="error"
+    :active-location-filter="activeLocationFilter"
+    @updated="emit('updated')"
   />
   <div v-else ref="scrollEl" class="@container [&_:focus-visible]:-outline-offset-3" :class="scrollRoot ? '' : 'h-full overflow-auto'">
     <CroutonBookingsList
