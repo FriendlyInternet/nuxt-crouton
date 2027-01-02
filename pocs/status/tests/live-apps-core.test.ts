@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loadLiveApps, loadPreviews, decidePreview, decidePrLogin, previewNoneHtml, noStagingHtml, notOnMainHtml, loginPlan, liveAppFromConfig, previewGoneHtml, parseDeployComment, resolvePreviewUrl, previewAsksOwner, type Preview } from '../server/utils/live-apps-core'
+import { appsKey, appsRead, loadLiveApps, loadPreviews, decidePreview, decidePrLogin, previewNoneHtml, noStagingHtml, notOnMainHtml, loginPlan, liveAppFromConfig, previewGoneHtml, parseDeployComment, resolvePreviewUrl, previewAsksOwner, type Preview } from '../server/utils/live-apps-core'
 
 const body = '<!-- deploy-staging:velo -->\n🚀 **velo** preview for this PR: https://velo-pr12.example.workers.dev\n\n🔑 Review login'
 
@@ -102,7 +102,82 @@ describe('GitHub call budget', () => {
     const { get } = makeGet('/contents/')
     const r = await loadLiveApps(get)
     expect(r.data).toEqual([])
+    // #6148: a config read that answers 403 is a request failure → `error`, not `problems`
     expect(r.error).toContain('GitHub 403')
+    expect(r.problems).toBeNull()
+  })
+})
+
+// T1 (#6148): the stored Apps copy — its key, the two kinds of trouble, and the join of apps + previews.
+describe('the Apps copy (#6148)', () => {
+  const cfg = (o: object) => ({ content: btoa(JSON.stringify(o)) })
+  const treeOf = (...apps: string[]) => ({ tree: apps.map(a => ({ path: `apps/${a}/deploy.config.json`, type: 'blob' })) })
+  const getWith = (contents: Record<string, { data: unknown, error: string | null }>, tree: unknown = treeOf('velo', 'kassa', 'crate')) =>
+    (async (path: string) => {
+      if (path.includes('/git/trees/')) return { data: tree, error: null }
+      const hit = Object.keys(contents).find(k => path.includes(k))
+      return hit ? contents[hit] : { data: cfg({ stagingUrl: 'https://s' }), error: null }
+    }) as never
+
+  // covers: T1
+  it('appsKey names the team', () => {
+    expect(appsKey('t1')).toBe('status-apps:t1')
+  })
+
+  // covers: T1
+  it('one malformed config → the other apps, no error, problems names the file', async () => {
+    const r = await loadLiveApps(getWith({ 'apps/kassa/': { data: { content: btoa('{nope') }, error: null } }))
+    expect(r.data.map(a => a.app)).toEqual(['crate', 'velo'])
+    expect(r.error).toBeNull()
+    expect(r.problems).toBe('apps/kassa/deploy.config.json: malformed JSON')
+  })
+
+  // covers: T1
+  it('an empty config and a truncated tree are problems too, not errors', async () => {
+    const r = await loadLiveApps(getWith({ 'apps/kassa/': { data: {}, error: null } }, { ...treeOf('velo', 'kassa'), truncated: true }))
+    expect(r.data.map(a => a.app)).toEqual(['velo'])
+    expect(r.error).toBeNull()
+    expect(r.problems).toBe('git tree truncated; apps/kassa/deploy.config.json: no content')
+  })
+
+  // covers: T1
+  it('a failed config request → error', async () => {
+    const r = await loadLiveApps(getWith({ 'apps/kassa/': { data: null, error: 'GitHub 500' } }))
+    expect(r.data.map(a => a.app)).toEqual(['crate', 'velo'])
+    expect(r.error).toBe('apps/kassa/deploy.config.json: GitHub 500')
+    expect(r.problems).toBeNull()
+  })
+
+  const apps = [
+    { app: 'kassa', stagingUrl: null, hasSignIn: false },
+    { app: 'velo', stagingUrl: 'https://velo.staging', hasSignIn: true }
+  ]
+  const previews: Preview[] = [
+    { app: 'velo', pr: 77, title: 'A', updatedAt: 'u1', url: 'https://velo-pr77' },
+    { app: 'velo', pr: 78, title: 'B', updatedAt: 'u2', url: 'https://velo-pr78' },
+    { app: 'gone', pr: 79, title: 'C', updatedAt: 'u3', url: 'https://gone-pr79' }
+  ]
+
+  // covers: T1
+  it('appsRead joins each app with its own previews (no asksOwner); an app with none → previews []', () => {
+    expect(appsRead({ data: apps, error: null, problems: 'x: malformed JSON' }, { data: previews, error: null })).toEqual({
+      rows: [
+        { app: 'kassa', stagingUrl: null, hasSignIn: false, previews: [] },
+        { app: 'velo', stagingUrl: 'https://velo.staging', hasSignIn: true, previews: [
+          { pr: 77, title: 'A', updatedAt: 'u1', url: 'https://velo-pr77' },
+          { pr: 78, title: 'B', updatedAt: 'u2', url: 'https://velo-pr78' }
+        ] }
+      ],
+      error: null,
+      problems: 'x: malformed JSON'
+    })
+  })
+
+  // covers: T1
+  it('appsRead: a request error in the apps or in the previews → rows null and that error', () => {
+    expect(appsRead({ data: apps, error: 'GitHub 500', problems: null }, { data: previews, error: null })).toEqual({ rows: null, error: 'GitHub 500' })
+    expect(appsRead({ data: apps, error: null, problems: null }, { data: [], error: '#10: GitHub 502' })).toEqual({ rows: null, error: '#10: GitHub 502' })
+    expect(appsRead({ data: [], error: 'a' }, { data: [], error: 'b' })).toEqual({ rows: null, error: 'a; b' })
   })
 })
 

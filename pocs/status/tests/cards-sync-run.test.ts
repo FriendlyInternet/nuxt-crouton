@@ -573,3 +573,67 @@ describe('runCardsSync stores the Clock list copy (#6132)', () => {
     expect(await kv.getItem(CLOCK)).toBeTruthy()
   })
 })
+
+// T6 (#6148): beside the Changes and Clock copies, every run with a store also stores the Apps copy and,
+// after it, the To-test copy, in the same promise; they never change the sync's answer or its read-time record.
+describe('runCardsSync stores the Apps and To-test copies (#6148)', () => {
+  const APPS = 'status-apps:team1'
+  const TOTEST = 'status-totest:team1'
+  const CLOCK = 'status-clock:team1'
+  const CHANGELOG = 'status-changelog:team1'
+  const FINISHED = 'cards-sync:finished:team1'
+  let kv: Storage
+  beforeEach(() => { kv = createStorage({ driver: memory() }) })
+
+  // covers: T6
+  it('a run with a store leaves an Apps and a To-test copy beside the changelog and clock copies', async () => {
+    gh.workflows = true
+    gh.tree = [{ path: 'pocs/velo/deploy.config.json', type: 'blob' }]
+    gh.contents = { 'pocs/velo/deploy.config.json': { stagingUrl: 'https://velo.staging' } }
+    gh.prFiles[5] = [{ filename: 'pocs/velo/app/x.vue' }]
+    gh.toTestPulls = [{ number: 5, title: 'PR 5', body: '## How to test\n1. Open /x', html_url: 'u5', merged_at: '2027-01-01T10:00:00Z' }]
+    await (await runCardsSync())({ token: 't', teamId: 'team1', userId: 'u1', store: kv })
+    const apps = await kv.getItem<any>(APPS)
+    expect(apps.readAt.ok).toBe(true)
+    expect(apps.rows.map((r: any) => r.app)).toEqual(['velo'])
+    const totest = await kv.getItem<any>(TOTEST)
+    expect(totest.readAt.ok).toBe(true)
+    // written after the Apps copy: the staging address comes from it
+    expect(totest.rows).toEqual([expect.objectContaining({ number: 5, app: 'velo', stagingUrl: 'https://velo.staging' })])
+    expect(await kv.getItem(CHANGELOG)).toBeTruthy()
+    expect(await kv.getItem(CLOCK)).toBeTruthy()
+  })
+
+  // covers: T6
+  it('failing Apps and To-test reads leave the answer and the read-time record as without them', async () => {
+    const strip = (r: any) => ({ ...r, at: 'x', lastOkAt: 'x' })
+    const good = await (await runCardsSync())({ token: 't', teamId: 'team1', userId: 'u1', store: kv })
+    const goodRecord = strip(await kv.getItem(FINISHED))
+    expect((await kv.getItem<any>(APPS)).readAt.ok).toBe(true)
+    resetGh()
+    created = []
+    const kv2 = createStorage({ driver: memory() })
+    gh.failTree = true
+    gh.failToTestPulls = true
+    const failed = await (await runCardsSync())({ token: 't', teamId: 'team1', userId: 'u1', store: kv2 })
+    expect(failed).toEqual(good)
+    expect(strip(await kv2.getItem(FINISHED))).toEqual(goodRecord)
+    expect((await kv2.getItem<any>(APPS)).readAt.ok).toBe(false)
+    expect((await kv2.getItem<any>(TOTEST)).readAt.ok).toBe(false)
+  })
+
+  // covers: T6
+  it('with waitUntil it hands over one promise covering all four writers and resolves before it', async () => {
+    let release!: () => void
+    gh.holdToTestPulls = new Promise<void>((r) => { release = r })
+    const handed: Promise<unknown>[] = []
+    const out = await (await runCardsSync())({ token: 't', teamId: 'team1', userId: 'u1', store: kv, waitUntil: p => handed.push(p) })
+    expect(out.created).toBe(2)
+    expect(handed).toHaveLength(1)
+    await vi.waitFor(async () => expect(await kv.getItem(APPS)).toBeTruthy())
+    expect(await kv.getItem(TOTEST)).toBeNull() // the To-test write is still held
+    release()
+    await Promise.all(handed)
+    expect(await kv.getItem(TOTEST)).toBeTruthy()
+  })
+})

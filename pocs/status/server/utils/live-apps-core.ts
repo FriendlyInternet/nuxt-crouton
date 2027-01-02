@@ -1,4 +1,5 @@
-// Pure helpers for the live app list + PR previews — no Nitro auto-imports, so they unit-test.
+// Pure helpers for the live app list + PR previews, and the stored Apps copy (#6148) — no Nitro
+// auto-imports, so they unit-test.
 export interface PreviewComment { app: string, url: string }
 export interface Preview { app: string, pr: number, title: string, updatedAt: string, url: string }
 export interface LiveApp { app: string, stagingUrl: string | null, hasSignIn: boolean }
@@ -101,19 +102,53 @@ export function configPathsFromTree(tree: Array<{ path: string, type: string }>)
   })
 }
 
-/** Every app with a deploy.config.json on main: 1 tree call + 1 read per config. Failed reads go into `error`. */
-export async function loadLiveApps(get: GhGet): Promise<{ data: LiveApp[], error: string | null }> {
+const joined = (xs: string[]) => (xs.length ? xs.join('; ') : null)
+
+/**
+ * Every app with a deploy.config.json on main: 1 tree call + 1 read per config. Two kinds of trouble
+ * stay apart (#6148): a failed GitHub request (the tree, a config read) goes into `error`; what was
+ * read but is unusable (a truncated tree, a malformed or empty config) goes into `problems` — that
+ * app is left out and the rest of the list still counts as a good read.
+ */
+export async function loadLiveApps(get: GhGet): Promise<{ data: LiveApp[], error: string | null, problems: string | null }> {
   const tree = await get<{ tree: Array<{ path: string, type: string }>, truncated?: boolean }>(`/repos/${REPO}/git/trees/main?recursive=1`)
-  if (tree.error || !tree.data) return { data: [], error: tree.error ?? 'empty git tree' }
-  const errors: string[] = tree.data.truncated ? ['git tree truncated'] : []
-  const apps = await Promise.all(configPathsFromTree(tree.data.tree).map(async ({ app, path }) => {
+  if (tree.error || !tree.data) return { data: [], error: tree.error ?? 'empty git tree', problems: null }
+  const errors: string[] = []
+  const problems: string[] = tree.data.truncated ? ['git tree truncated'] : []
+  const apps = await Promise.all(configPathsFromTree(tree.data.tree ?? []).map(async ({ app, path }) => {
     const r = await get<{ content?: string }>(`/repos/${REPO}/contents/${path}?ref=main`)
-    if (r.error || !r.data?.content) { errors.push(`${path}: ${r.error ?? 'no content'}`); return null }
+    if (r.error) { errors.push(`${path}: ${r.error}`); return null }
+    if (!r.data?.content) { problems.push(`${path}: no content`); return null }
     try {
       return liveAppFromConfig(app, JSON.parse(atob(r.data.content.replace(/\s/g, ''))))
-    } catch { errors.push(`${path}: malformed JSON`); return null }
+    } catch { problems.push(`${path}: malformed JSON`); return null }
   }))
-  return { data: apps.filter((a): a is LiveApp => !!a).sort((a, b) => a.app.localeCompare(b.app)), error: errors.length ? errors.join('; ') : null }
+  return { data: apps.filter((a): a is LiveApp => !!a).sort((a, b) => a.app.localeCompare(b.app)), error: joined(errors), problems: joined(problems) }
+}
+
+/** KV key of a team's stored Apps list copy (#6148). */
+export const appsKey = (teamId: string) => `status-apps:${teamId}`
+
+/** One stored Apps row: the app and its open-PR test builds (no `asksOwner`: that stays live from the inbox). */
+export type StoredApp = LiveApp & { previews: Array<Pick<Preview, 'pr' | 'title' | 'updatedAt' | 'url'>> }
+
+/**
+ * The Apps copy from one read (#6148): a failed request in either answer → no rows and the errors
+ * joined; else each app with its own previews, and the apps' `problems` carried along.
+ */
+export function appsRead(
+  apps: { data: LiveApp[], error: string | null, problems?: string | null },
+  previews: { data: Preview[], error: string | null }
+): { rows: StoredApp[] | null, error: string | null, problems?: string | null } {
+  const error = joined([apps.error, previews.error].filter((e): e is string => !!e))
+  if (error) return { rows: null, error }
+  const rows = apps.data.map(a => ({
+    app: a.app,
+    stagingUrl: a.stagingUrl,
+    hasSignIn: a.hasSignIn,
+    previews: previews.data.filter(p => p.app === a.app).map(({ pr, title, updatedAt, url }) => ({ pr, title, updatedAt, url }))
+  }))
+  return { rows, error: null, problems: apps.problems ?? null }
 }
 
 /** Open-PR previews: 1 pulls call + one read of each open PR's own comments (parallel; ≤3 pages each). */
