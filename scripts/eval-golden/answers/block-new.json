@@ -8,5 +8,13 @@ crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c
   ],
   "nameMax": 30,
   "descriptionWord": "widget",
-  "setting": "variant"
+  "setting": "variant",
+  "paneClass": "@container",
+  "screenSizes": ["sm", "md", "lg", "xl", "2xl", "3xl"],
+  "screenClasses": ["w-screen", "min-w-screen", "max-w-screen", "w-dvw", "w-svw", "w-lvw"],
+  "screenUnits": ["vw", "dvw", "svw", "lvw"],
+  "screenWords": ["useBreakpoints", "innerWidth"],
+  "cutClasses": ["truncate", "line-clamp-"],
+  "formWord": "variant",
+  "markers": ["data-row", "data-empty", "data-loading", "data-total"]
 }

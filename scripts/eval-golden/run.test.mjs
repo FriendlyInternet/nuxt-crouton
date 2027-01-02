@@ -153,7 +153,7 @@ test('an unwritable --detail-file changes nothing: same line, same exit', () => 
 test('block-new: the three new flags reach the check; each left out reads as its own reason', () => {
   const up = join(tmp, 'block-up')
   mkdirSync(join(up, 'app/components'), { recursive: true })
-  writeFileSync(join(up, 'app/components/LocationsDirectory.global.vue'), '<template><div /></template>\n')
+  writeFileSync(join(up, 'app/components/LocationsDirectory.global.vue'), '<template><div class="@container"><p class="truncate" data-row data-total /><p data-empty /><p data-loading /></div></template>\n<script setup>defineProps({ variant: String })</script>\n')
   writeFileSync(join(up, 'changed.txt'), 'fixtures/with-page-tools/app/components/LocationsDirectory.global.vue\n')
   const block = join(tmp, 'block.json')
   writeFileSync(block, JSON.stringify({ block: { id: 'locations-directory', name: 'Locations', description: 'A widget with the count', minWidth: 200, config: ['variant'] } }))
@@ -162,7 +162,7 @@ test('block-new: the three new flags reach the check; each left out reads as its
   const run = (...args) => spawnSync(process.execPath, ['scripts/eval-golden/run.mjs', '--task', 'block-new', '--dry-run', ...args], { cwd: ROOT, encoding: 'utf8' })
   const r = run('--detail-file', detail, '--block-dir', up, '--block-path', block, '--changed-path', join(up, 'changed.txt'), '--expected-path', key)
   assert.equal(r.status, 0, r.stdout + r.stderr)
-  assert.equal(r.stdout, 'golden-block-new: PASS — the block is registered and compiles\n')
+  assert.equal(r.stdout, 'golden-block-new: PASS — the block is registered and follows the literal rules\n')
   assert.deepEqual(JSON.parse(readFileSync(detail, 'utf8')), ['name: Locations', 'description: A widget with the count', 'minWidth: 200', 'settings: variant'])
   assert.equal(run('--block-path', block, '--changed-path', join(up, 'changed.txt'), '--expected-path', key).stdout, 'golden-block-new: FAIL — missing input: ctx.blockDir\n')
   assert.equal(run('--block-dir', up, '--changed-path', join(up, 'changed.txt'), '--expected-path', key).stdout, 'golden-block-new: FAIL — the block list was not written\n')
