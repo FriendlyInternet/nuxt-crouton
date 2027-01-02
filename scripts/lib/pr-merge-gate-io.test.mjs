@@ -64,6 +64,24 @@ test('#4038 T4: CI Gate success and no reds → merged once with a merge commit,
   assert.equal(f.calls.createComment.length, 0)
 })
 
+test('#6139 T3: a held-for-look draft with CI Gate green → no merge, no mark-ready, label kept, no check reads, one note pointing to the PR', async () => {
+  const f = fake({ checkRuns: [run('CI Gate', 'success')], pr: { draft: true, body: 'Closes #3195\n<!-- deploy-preview: full-watch -->' } })
+  const gql = []
+  const orig = f.github.graphql
+  f.github.graphql = async (q, v) => { gql.push(q); return orig(q, v) }
+  const r = await runGateMerge(f)
+  assert.equal(r.merged, false)
+  assert.equal(f.calls.merge.length, 0)
+  assert.equal(gql.filter((q) => /markPullRequestReadyForReview/.test(q)).length, 0)
+  assert.equal(f.calls.removeLabel.length, 0)
+  assert.equal(f.calls.listForRef, 0)
+  assert.equal(f.calls.createComment.length, 1)
+  const body = f.calls.createComment[0].body
+  assert.match(body, /#3942/)
+  assert.match(body, /not here/)
+  assert.doesNotMatch(body, /is kept/)
+})
+
 test('#4987: a PR from a fork (or a deleted fork) is never merged on an ok', async () => {
   for (const repo of [{ full_name: 'stranger/nuxt-crouton' }, null]) {
     const f = fake({ checkRuns: [run('CI Gate', 'success')], pr: { head: { sha: SHA, repo } } })

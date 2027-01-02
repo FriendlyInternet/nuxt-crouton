@@ -609,14 +609,49 @@ test('#4038 T1: a closed or merged PR is passed over silently', () => {
 })
 
 // covers: T4 (#5073)
-test('#4038 T1: checksHeldNote keeps the ok, lists the checks, never @mentions', () => {
+test('checksHeldNote says nothing merged, lists the checks, never @mentions', () => {
   const b = checksHeldNote(3195, ['#3942 — CI Gate is still running'])
   assert.match(b, /<!-- pipeline-note -->/)
   assert.match(b, /pi\.dev harness/)
-  assert.match(b, /your `ok` is kept/)
+  assert.match(b, /Nothing merged — your `ok` on this ticket is not kept/)
+  assert.doesNotMatch(b, /is kept/)
+  assert.ok(b.trimEnd().endsWith('Reply `ok` → merges once the checks are green.'))
   assert.match(b, /- #3942 — CI Gate is still running/)
   assert.match(b, /Reply `ok` → merges once the checks are green/)
   assert.doesNotMatch(b, /@\w/)
+})
+
+// #6139 T1: a draft held for the owner's look never merges from an `ok` on its ticket.
+const HELD_BODY = 'Closes #3195\n<!-- deploy-preview: full-watch -->'
+test('#6139 T1: a held-for-look draft into epic/* never merges on a ticket ok, whatever the checks say', () => {
+  for (const o of [{ ciGate: 'success' }, { ciGate: 'pending' }, { ciGate: 'success', red: [{ name: 'Lint', conclusion: 'failure' }] }]) {
+    const d = gate({ pr: gatePr({ draft: true, body: HELD_BODY }), ...o })
+    assert.equal(d.merge, false)
+    assert.equal(d.checks, true)
+    assert.equal(d.look, true)
+    assert.match(d.skip, /#3942/)
+    assert.match(d.skip, /merges only on an `ok` on the PR itself/)
+  }
+  // guards: a non-held draft, and a ready PR with the marker, keep today's rule
+  assert.deepEqual(gate({ pr: gatePr({ draft: true, body: 'Closes #3195' }) }), { merge: true })
+  assert.deepEqual(gate({ pr: gatePr({ draft: false, body: HELD_BODY }) }), { merge: true })
+  // base main keeps today's skip, no checks
+  const m = gate({ pr: gatePr({ draft: true, body: HELD_BODY, base: { ref: 'main' } }) })
+  assert.equal(m.merge, false)
+  assert.match(m.skip, /is not an `epic\/\*` branch/)
+  assert.ok(!m.checks)
+  assert.ok(!m.look)
+})
+
+test('#6139 T2: checksHeldNote with a look PR points to the PR, not the checks', () => {
+  const b = checksHeldNote(6097, ['#6115 — held for you to look at; it merges only on an `ok` on the PR itself'], { look: [6115] })
+  assert.doesNotMatch(b, /is kept/)
+  assert.doesNotMatch(b, /@\w/)
+  assert.equal((b.match(/Reply `ok`/g) || []).length, 1)
+  const askLine = b.split('\n').find((l) => l.includes('Reply `ok`'))
+  assert.match(askLine, /#6115/)
+  assert.match(askLine, /not here/)
+  assert.doesNotMatch(b, /once the checks are green/)
 })
 
 // #4164 T3: does a reviewed-go PR still wait for the owner's ok? (drives the build review's "Next" line)
