@@ -22,6 +22,11 @@ name: Model test set — the model works
 # Workflow-change: the page-edit task starts and seeds a fresh test site, gives the model only its page tools (--tools 'site_*'), reads the pages back and uploads them; the site's token is removed and checked like the key (#5972).
 # Workflow-change: the site tasks (page-edit + the three layout tasks + the three layout-keep-* tasks, #6075, #6095) come from one `dispatch.mjs site` output set right after the stash; every seed file is stashed; layout tasks also need add_layout + list_layout_blocks (#6018).
 # Workflow-change: layout tasks keep the run's own site session in a file (masked, redacted, never given to the model), seed bookings data, install Chromium after the export, photograph the task's page and upload the PNGs behind the existing assert (#6042).
+# Workflow-change: block-new records a starting commit before pi, lists what the model changed after it (always), and uploads block-out/ (changed.txt + the block's two files) behind the existing scrub and assert (#6134).
+#
+# block-new (#6134): no site and no browser here. The install step above already runs for every task;
+# the stashed block-changes.mjs commits a baseline right before pi and, after it, writes the changed
+# paths (.ralph/ left out) and copies the two block files into block-out/.
 #
 # Layout tasks (#6042): `--session-file` keeps the sign-up session in $RUNNER_TEMP/site-session. It is
 # never written to $GITHUB_ENV / $GITHUB_OUTPUT or a step's env: block; each step that needs it reads it
@@ -114,6 +119,7 @@ jobs:
           cp scripts/eval-golden/dispatch.mjs scripts/eval-golden/tasks.mjs scripts/eval-golden/bridge-pin.mjs scripts/eval-golden/pins.json "$RUNNER_TEMP/eg/"
           cp scripts/eval-golden/site-sign-in.mjs scripts/eval-golden/site-export.mjs scripts/eval-golden/site/*.seed.json "$RUNNER_TEMP/eg/"
           cp scripts/eval-golden/site/bookings.data.json "$RUNNER_TEMP/eg/"
+          cp scripts/eval-golden/block-changes.mjs "$RUNNER_TEMP/eg/"
           cp -r .claude/skills/loop-station "$RUNNER_TEMP/eg/.claude/skills/loop-station"
           cp -r scripts/lib "$RUNNER_TEMP/eg/scripts/lib"
 
@@ -255,6 +261,12 @@ jobs:
           # why: no bridge installed is recorded as null in row.json, never a failed step
           node "$RUNNER_TEMP/eg/bridge-pin.mjs" installed --dir .pi/npm > "$RUNNER_TEMP/bridge-version" || true
 
+      # block-new (#6134): after every workflow rewrite (the bridge pin), so only the model's own edits differ.
+      # No skip_model condition: with the model skipped the list is still written, and empty.
+      - name: Record the starting point (block-new)
+        if: ${{ inputs.task == 'block-new' }}
+        run: node "$RUNNER_TEMP/eg/block-changes.mjs" baseline --out "$RUNNER_TEMP/block-base"
+
       - name: The model works the task
         id: pi
         if: ${{ !inputs.skip_model }}
@@ -274,6 +286,11 @@ jobs:
           echo $(( $(date +%s) - start )) > "$RUNNER_TEMP/seconds"
           echo "pi exited $status after $(cat "$RUNNER_TEMP/seconds")s"
           exit "$status"
+
+      # block-new (#6134): always(), because the pi step exits with pi's status; a failed pi still gets its list.
+      - name: List what the model changed (block-new)
+        if: ${{ always() && inputs.task == 'block-new' }}
+        run: node "$RUNNER_TEMP/eg/block-changes.mjs" collect --base-file "$RUNNER_TEMP/block-base" --out block-out
 
       # Site tasks (#5972, #6018): always writes site-out/pages.json, an { error } too, so the row is scored.
       - name: Read the pages back
@@ -353,7 +370,7 @@ jobs:
           REDACT_VARS: MODEL_KEY,SITE_TOKEN,SITE_SESSION
           MODEL_KEY: ${{ secrets.MODEL_KEY }}
         # shots-out is never scrubbed (the scrub rewrites text and would corrupt a PNG); the assert reads its raw bytes (#6042)
-        run: SITE_SESSION="$(cat "$RUNNER_TEMP/site-session" 2>/dev/null || true)" node "$RUNNER_TEMP/eg/scripts/eval-golden/scrub-upload.mjs" scrub writeups/reports/golden-reports-only.md writeups/reports/leak-selftest.md fixtures/minimal /tmp/golden-scaffold row-out site-out
+        run: SITE_SESSION="$(cat "$RUNNER_TEMP/site-session" 2>/dev/null || true)" node "$RUNNER_TEMP/eg/scripts/eval-golden/scrub-upload.mjs" scrub writeups/reports/golden-reports-only.md writeups/reports/leak-selftest.md fixtures/minimal /tmp/golden-scaffold row-out site-out block-out
 
       # No upload below runs unless this passes: raw bytes, names and symlinks, every path (#5838).
       - name: Assert no upload holds a key value
@@ -366,7 +383,7 @@ jobs:
         run: |
           # why: outside layout tasks there is no session file; the empty value is skipped as under 8 characters
           SITE_SESSION="$(cat "$RUNNER_TEMP/site-session" 2>/dev/null || true)" node "$RUNNER_TEMP/eg/scripts/eval-golden/scrub-upload.mjs" assert --key-expected "$KEY_EXPECTED" \
-            writeups/reports/golden-reports-only.md writeups/reports/leak-selftest.md fixtures/minimal /tmp/golden-scaffold row-out site-out pi-session-out shots-out
+            writeups/reports/golden-reports-only.md writeups/reports/leak-selftest.md fixtures/minimal /tmp/golden-scaffold row-out site-out block-out pi-session-out shots-out
 
       - name: Upload row.json
         if: ${{ always() && steps.assert.outcome == 'success' }}
@@ -423,6 +440,15 @@ jobs:
           name: shots-${{ inputs.task }}-${{ inputs.run }}
           path: shots-out/
           retention-days: 30
+          if-no-files-found: ignore
+      # block-new (#6134): changed.txt plus the block's two files, paths kept relative to fixtures/with-page-tools.
+      - name: Upload the block (block-new)
+        if: ${{ always() && steps.assert.outcome == 'success' && inputs.task == 'block-new' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: work-${{ inputs.task }}-${{ inputs.run }}
+          path: block-out/
+          retention-days: 14
           if-no-files-found: ignore
       - name: Upload the scaffold (scaffold)
         if: ${{ always() && steps.assert.outcome == 'success' && inputs.task == 'scaffold' }}

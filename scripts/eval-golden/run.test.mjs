@@ -148,3 +148,25 @@ test('an unwritable --detail-file changes nothing: same line, same exit', () => 
   assert.equal(r.status, 0, r.stdout + r.stderr)
   assert.equal(r.stdout, 'golden-page-edit: PASS — pages match the expected result\n')
 })
+
+// covers: T3 — block-new (#6134): --block-dir, --block-path and --changed-path reach the check
+test('block-new: the three new flags reach the check; each left out reads as its own reason', () => {
+  const up = join(tmp, 'block-up')
+  mkdirSync(join(up, 'app/components'), { recursive: true })
+  writeFileSync(join(up, 'app/components/LocationsDirectory.global.vue'), '<template><div /></template>\n')
+  writeFileSync(join(up, 'changed.txt'), 'fixtures/with-page-tools/app/components/LocationsDirectory.global.vue\n')
+  const block = join(tmp, 'block.json')
+  writeFileSync(block, JSON.stringify({ block: { id: 'locations-directory', name: 'Locations', description: 'A widget with the count', minWidth: 200, config: ['variant'] } }))
+  const key = 'scripts/eval-golden/answers/block-new.json'
+  const detail = join(tmp, 'detail-block.json')
+  const run = (...args) => spawnSync(process.execPath, ['scripts/eval-golden/run.mjs', '--task', 'block-new', '--dry-run', ...args], { cwd: ROOT, encoding: 'utf8' })
+  const r = run('--detail-file', detail, '--block-dir', up, '--block-path', block, '--changed-path', join(up, 'changed.txt'), '--expected-path', key)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.stdout, 'golden-block-new: PASS — the block is registered and compiles\n')
+  assert.deepEqual(JSON.parse(readFileSync(detail, 'utf8')), ['name: Locations', 'description: A widget with the count', 'minWidth: 200', 'settings: variant'])
+  assert.equal(run('--block-path', block, '--changed-path', join(up, 'changed.txt'), '--expected-path', key).stdout, 'golden-block-new: FAIL — missing input: ctx.blockDir\n')
+  assert.equal(run('--block-dir', up, '--changed-path', join(up, 'changed.txt'), '--expected-path', key).stdout, 'golden-block-new: FAIL — the block list was not written\n')
+  const noChanged = run('--block-dir', up, '--block-path', block, '--expected-path', key)
+  assert.equal(noChanged.status, 1)
+  assert.equal(noChanged.stdout, 'golden-block-new: FAIL — the changed-file list was not written\n')
+})
