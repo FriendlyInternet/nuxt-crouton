@@ -94,7 +94,8 @@ up to three forms:
   `openable` is something else: it offers the block in a page button row (see
   above).
 - **Widget** — a small summary: one number, or the few rows that matter most.
-  It opens nothing itself. A button opens the block in the form chosen in its
+  It does not open its own full view; it may open one of its items, as the
+  Bookings list widget does. A button opens the block in the form chosen in its
   settings, so a block set to Widget opens as a widget. A block that has one declares it **twice, with
   the same values**: in `variants` on its `CroutonLayoutBlockDefinition`
   (`packages/crouton-core/app/types/layout-block.ts`), and as a `configSchema`
