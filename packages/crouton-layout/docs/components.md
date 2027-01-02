@@ -14,6 +14,7 @@ File: `app/components/Layout.vue`
 | `palette` | `boolean` | `true` | no | Show the inner block list. False where an outside Blocks panel takes over (#5091). |
 | `inserterActive` | `boolean` | `false` | no | While editable + true, publish this layout through `useActiveLayoutInserter` (#5091). |
 | `canvasHeight` | `string` | - | no | The canvas height as CSS text (`480px`, `max(320px, 90svh)`) (#5628). The scaled box is `calc(<canvasHeight> * scale)` high. Omitted: the frame fills its parent. |
+| `savedBlockId` | `string` | - | no | This box is the own editor of that saved block (#6122): every edit counts for the base (no breakpoints), a drag never folds a block into its button, no width line, « Save as block » or « At this size »; the list offers the team's other saved blocks first. |
 
 | Event | Payload |
 | --- | --- |

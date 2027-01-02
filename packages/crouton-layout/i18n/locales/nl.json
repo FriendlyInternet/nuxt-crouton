@@ -60,6 +60,9 @@
       "remove": "{name} verwijderen",
       "unlink": "Loskoppelen van deze pagina",
       "unlinkHint": "Een losse kopie, alleen op deze pagina.",
+      "editBlock": "Blok bewerken",
+      "editBlockHint": "De wijziging is te zien op elke pagina die dit blok gebruikt.",
+      "editBlockLine": "De wijziging is te zien op elke pagina die dit blok gebruikt, zodra je opslaat.",
       "saveAsBlock": "Opslaan als blok",
       "savedBlock": "Opgeslagen blok"
     },

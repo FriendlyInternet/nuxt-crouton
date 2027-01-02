@@ -1,6 +1,8 @@
 /**
  * Shared mount harness for the settings-panel tests of Layout.vue:
- * `Layout.remove-in-settings.test.ts` (#5454) and `Layout.unlink.test.ts` (#6094).
+ * `Layout.remove-in-settings.test.ts` (#5454), `Layout.unlink.test.ts` (#6094) and the
+ * saved-block editor tests (#6122: `Layout.edit-block`, `Layout.own-saved-block`,
+ * `Layout.palette-tap`).
  *
  * Mounts the real Layout.vue, LayoutEditorPane, LayoutEditorNestedPane, LayoutRenderer
  * and LayoutStoreScope (same harness as Layout.save-as-block.test.ts); Nuxt UI is
@@ -16,6 +18,7 @@ import { defineComponent, h, ref } from 'vue'
 import type { LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import { createLayoutStoreRegistry } from '@fyit/crouton-core/app/utils/layout-store-registry'
+import type { SavedLayoutBlock } from '../../utils/layout-groups'
 import Layout from '../Layout.vue'
 import LayoutEditorPane from '../LayoutEditorPane.vue'
 import LayoutEditorNestedPane from '../LayoutEditorNestedPane.vue'
@@ -82,11 +85,11 @@ const Btn = defineComponent({
   inheritAttrs: false,
   props: { disabled: Boolean, type: { type: String, default: 'button' } },
   emits: ['click'],
+  // Every attribute passes on: a list row is a UButton with its block id (#6122).
   setup: (p, { slots, emit, attrs }) => () => h('button', {
+    ...attrs,
     'type': p.type,
     'disabled': p.disabled,
-    'data-testid': attrs['data-testid'],
-    'aria-label': attrs['aria-label'],
     'onClick': () => emit('click'),
   }, slots.default?.()),
 })
@@ -107,17 +110,31 @@ const Probe = defineComponent({
 export const leaf = (blockId: string, source?: string): LayoutNode => ({ type: 'leaf', blockId, ...(source ? { source } : {}) })
 export const split = (...children: LayoutNode[]): LayoutNode => ({ type: 'split', direction: 'horizontal', children })
 
-export function mountLayout(model: LayoutTree | null) {
+/** The saved block's own editor (#6122), stood in for: it records its props. */
+export const EditSavedBlockStub = defineComponent({
+  name: 'CroutonLayoutEditSavedBlock',
+  props: { blockId: { type: String, default: '' }, open: Boolean },
+  emits: ['update:open'],
+  setup: p => () => h('div', { 'data-testid': 'edit-saved-block-stub', 'data-open': String(p.open), 'data-block-id': p.blockId }),
+})
+
+/**
+ * Mount the real Layout.vue. `savedRows` (default none) is the team's saved list the
+ * `useFetch` stub serves (#6122); `props` go on Layout.vue beside `modelValue`.
+ */
+export function mountLayout(model: LayoutTree | null, opts: { savedRows?: SavedLayoutBlock[], props?: Record<string, unknown> } = {}) {
+  if (opts.savedRows) vi.stubGlobal('useFetch', () => ({ data: ref(opts.savedRows), refresh: vi.fn(), status }))
   const w = mount(Layout, {
-    props: { modelValue: model },
+    props: { modelValue: model, ...opts.props },
     global: {
       components: {
+        CroutonLayoutEditSavedBlock: EditSavedBlockStub,
         CroutonLayoutEditorPane: LayoutEditorPane,
         CroutonLayoutEditorNestedPane: LayoutEditorNestedPane,
         CroutonLayoutEditorDropZones: LayoutEditorDropZones,
         CroutonLayoutRenderer: LayoutRenderer,
         CroutonLayoutStoreScope: LayoutStoreScope,
-        CroutonLayoutSaveAsBlock: defineComponent({ render: () => null }),
+        CroutonLayoutSaveAsBlock: defineComponent({ name: 'CroutonLayoutSaveAsBlock', render: () => h('span', { 'data-testid': 'save-as-block' }) }),
         CroutonLayoutCollapseHandle: defineComponent({ render: () => null }),
         CroutonLayoutSettingsSheet: LayoutSettingsSheet,
         UDrawer: sheetStub('drawer'),
