@@ -169,6 +169,53 @@ export function unknownStatus(job: ClockJob, now: Date, error: string): JobStatu
   }
 }
 
+/** Reason on a row whose GitHub answer was older than the stored row, and no fresher read settled it (#6140). */
+export const STALE_ANSWER = 'GitHub\'s answer for this job was out of date'
+/** Reason on a row that looks missed, but the unfiltered run list (3 pages) did not reach back to the slot (#6140). */
+export const NOT_CHECKED = 'GitHub\'s list did not go back far enough to check this job'
+
+type RowRun = Pick<JobStatus, 'lastRun'>
+
+/**
+ * Whether `row`'s last run is older than the stored row's (#6140): the stored row had a run, and `row` has none
+ * or one created more than GRACE_MS earlier. GitHub's filtered run list was seen answering with old data.
+ */
+export function olderThanStored(prev: RowRun | null | undefined, row: RowRun): boolean {
+  const stored = prev?.lastRun?.createdAt
+  if (!stored) return false
+  const got = row.lastRun?.createdAt
+  if (!got) return true
+  return Date.parse(stored) - Date.parse(got) > GRACE_MS
+}
+
+/** A row the writer could not settle (#6140): unknown with the reason, keeping the stored row's last run. */
+export function unsureStatus(job: ClockJob, now: Date, reason: string, prev: RowRun | null | undefined): JobStatus {
+  return { ...unknownStatus(job, now, reason), lastRun: prev?.lastRun ?? null }
+}
+
+/** Whether the first read's row needs a confirming read of the unfiltered run list (#6140). */
+export function inDoubt(first: JobStatus, prev: RowRun | null | undefined): boolean {
+  return first.state === 'missed' || olderThanStored(prev, first)
+}
+
+/** The confirming read (#6140): its error, or its row and whether the list reached back to the slot. */
+export type Confirm = { error: string } | { row: JobStatus, reaches: boolean }
+
+/**
+ * The row to store (#6140), from the first read's row and the confirming read (`null` = not in doubt, not read).
+ * A row is `missed` only when both reads agree, the unfiltered list reaches the slot and neither is older than stored.
+ */
+export function settle(first: JobStatus, confirm: Confirm | null, prev: RowRun | null | undefined, job: ClockJob, now: Date): JobStatus {
+  if (!confirm) return first
+  if ('error' in confirm) {
+    if (olderThanStored(prev, first)) return unsureStatus(job, now, STALE_ANSWER, prev)
+    return unsureStatus(job, now, readError(confirm.error), prev)
+  }
+  if (olderThanStored(prev, confirm.row)) return unsureStatus(job, now, STALE_ANSWER, prev)
+  if (confirm.row.state === 'missed' && !confirm.reaches) return unsureStatus(job, now, NOT_CHECKED, prev)
+  return confirm.row
+}
+
 /** When the inbox stuck check moved to the clock (#4234): before it, with no record, the row is grey. */
 export const CARDS_SYNC_SINCE = '2026-11-19T16:00:00Z'
 const SYNC_SLOT_MS = 30 * 60_000

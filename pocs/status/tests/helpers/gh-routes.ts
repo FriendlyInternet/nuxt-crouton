@@ -83,7 +83,11 @@ export const gh = {
   /** #6132: runs served by the `created=` runs read (#4269). */
   laterRuns: [] as any[],
   /** #6132: the `created=` runs read answers 500. */
-  failLater: false
+  failLater: false,
+  /** #6140: workflow file name → its unfiltered runs (`runs` with no `event`/`created`), 100 per `page`; unset → `workflowRuns`. */
+  allRuns: {} as Record<string, any[]>,
+  /** #6140: workflow file name → its unfiltered runs read answers 500. */
+  failAll: {} as Record<string, boolean>
 }
 
 /**
@@ -157,6 +161,8 @@ export function resetGh() {
   gh.jobsCount = {}
   gh.laterRuns = []
   gh.failLater = false
+  gh.allRuns = {}
+  gh.failAll = {}
   for (const f of Object.values(boardQueries)) f.mockClear()
   fetchSpy.mockClear()
 }
@@ -228,11 +234,19 @@ function prFilesRoute(url: URL, n: number) {
 }
 const prCommitsRoute = (n: string) => json([{ sha: gh.commitSha[Number(n)] ?? `sha${n}`, parents: [{}], commit: { message: 'feat', committer: { name: 'x', date: '2026-11-01T09:00:00Z' } } }])
 
+/** #6140: a workflow's unfiltered runs list, 100 per `page`. */
+function allRunsRoute(url: URL, wf: string) {
+  if (gh.failAll[wf]) return boom()
+  const page = Number(url.searchParams.get('page') ?? 1)
+  return json({ workflow_runs: (gh.allRuns[wf] ?? gh.workflowRuns[wf] ?? []).slice((page - 1) * 100, page * 100) })
+}
+
 /** #6132: the Clock list's reads of one workflow (its name, its dispatch runs, the `created=` runs). */
 function workflowRoute(url: URL, wf: string, runs: boolean) {
   if (!gh.workflows) return json({ message: 'not found' }, 404)
   if (runs && url.searchParams.has('created')) return gh.failLater ? boom() : json({ workflow_runs: gh.laterRuns })
   if (gh.failWorkflow[wf]) return json({ message: 'nope' }, gh.failWorkflow[wf])
+  if (runs && !url.searchParams.has('event')) return allRunsRoute(url, wf)
   return runs ? json({ workflow_runs: gh.workflowRuns[wf] ?? [] }) : json({ name: `name of ${wf}` })
 }
 const runJobsRoute = (id: number) =>

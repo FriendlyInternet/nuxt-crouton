@@ -70,7 +70,9 @@ describe('writeClock — the stored Clock list (#6132)', () => {
     expect(by('e2e.yml').state).toBe('before-clock')
     expect(by('e2e.yml').about).toBe(CLOCK_JOBS.find(j => j.workflow === 'e2e.yml')?.about)
     expect(paths()).toContain(`${REPO}/actions/workflows/e2e.yml/runs?event=workflow_dispatch&actor=nuxt-harness%5Bbot%5D&per_page=10`)
-    expect(fetchSpy).toHaveBeenCalledTimes(2 * N) // the cache stub throws, so every one of them was fresh
+    // the cache stub throws, so every one of them was fresh. + 6: one unfiltered read each for the six missed rows
+    // (label-ready-epics, skills-digest, housekeeping, quality-digest, weekly, pipeline-review) — #6140.
+    expect(fetchSpy).toHaveBeenCalledTimes(2 * N + 6)
   })
 
   // covers: T3
@@ -135,6 +137,135 @@ describe('writeClock — the stored Clock list (#6132)', () => {
   it('no store → no GitHub read', async () => {
     await write({ store: null })
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+})
+
+// T2 (#6140): GitHub's filtered run list answered with old data (sighting 3, 1 Jan 21:41): the only clock run it
+// listed for AM was 05:10:15, though the stored row already had the 20:10:15 run. The writer checks before it believes.
+describe('writeClock — a filtered answer older than the stored row (#6140)', () => {
+  const NOW3 = '2027-01-01T21:41:00Z' // AM due 21:10
+  const STORED_AT = '2027-01-01T20:10:15Z'
+  const OLD_RUN = run(AM, { id: 2, created_at: '2027-01-01T05:10:15Z' })
+  const STORED_RUN = run(AM, { id: 1, created_at: STORED_AT })
+  const FRESH_RUN = run(AM, { id: 3, created_at: '2027-01-01T21:10:15Z' })
+  const storedLastRun = { id: 1, url: `https://gh/${AM}`, createdAt: STORED_AT, status: 'completed', conclusion: 'success' }
+  const amRow = (copy: any) => copy.rows.find((r: any) => r.workflow === AM)
+  const allReads = () => paths().filter(p => p.includes(`${AM}/runs?per_page=100`))
+
+  async function storeEarlier() {
+    await kv.setItem(KEY, {
+      rows: [{ workflow: AM, schedule: 's', about: 'a', lastDue: '2027-01-01T20:10:00.000Z', nextDue: null, lastRun: storedLastRun, state: 'ok' }],
+      readAt: { at: '2027-01-01T20:41:00.000Z', ok: true, problems: null, lastOkAt: '2027-01-01T20:41:00.000Z' }
+    })
+  }
+  beforeEach(async () => {
+    gh.workflowRuns[AM] = [OLD_RUN]
+    await storeEarlier()
+  })
+  /** `n` non-clock runs, newest first, all created after the 21:10 slot. */
+  const laterThanSlot = (n: number) => Array.from({ length: n }, (_, k) => run(AM, {
+    id: 1000 + k, event: 'push', display_title: 'other', actor: { login: 'pmcp' },
+    created_at: new Date(Date.parse('2027-01-01T21:40:00Z') - k * 5_000).toISOString()
+  }))
+
+  // covers: T2
+  it('the bug: the unfiltered list has the 21:10:15 clock run → ok with that run (main wrote missed)', async () => {
+    gh.allRuns[AM] = [FRESH_RUN, OLD_RUN]
+    const row = amRow(await write({ now: NOW3 }))
+    expect(row.state).toBe('ok')
+    expect(row.lastRun).toMatchObject({ id: 3, createdAt: '2027-01-01T21:10:15Z' })
+    expect(allReads()).toEqual([`${REPO}/actions/workflows/${AM}/runs?per_page=100`])
+  })
+
+  // covers: T2
+  it('stale, and no clock run in the slot in either list → unknown STALE_ANSWER, stored lastRun kept, copy ok', async () => {
+    const copy = await write({ now: NOW3 })
+    expect(amRow(copy)).toMatchObject({ state: 'unknown', error: 'GitHub\'s answer for this job was out of date', lastRun: storedLastRun })
+    expect(copy.readAt.ok).toBe(true)
+  })
+
+  // covers: T2
+  it('stale, and the unfiltered read fails → unknown STALE_ANSWER', async () => {
+    gh.failAll[AM] = true
+    expect(amRow(await write({ now: NOW3 }))).toMatchObject({ state: 'unknown', error: 'GitHub\'s answer for this job was out of date', lastRun: storedLastRun })
+  })
+
+  // covers: T2
+  it('a real miss: both lists end at the stored 20:10:15 run and reach past the slot → missed', async () => {
+    gh.workflowRuns[AM] = [STORED_RUN, OLD_RUN]
+    const row = amRow(await write({ now: NOW3 }))
+    expect(row.state).toBe('missed')
+    expect(row.lastRun.id).toBe(1)
+  })
+
+  // covers: T2
+  it('missed, the unfiltered read fails, nothing older → unknown with "GitHub 500"', async () => {
+    gh.workflowRuns[AM] = [STORED_RUN]
+    gh.failAll[AM] = true
+    expect(amRow(await write({ now: NOW3 }))).toMatchObject({ state: 'unknown', error: 'GitHub 500', lastRun: storedLastRun })
+  })
+
+  // covers: T2
+  it('three full pages all after the slot → unknown NOT_CHECKED, pages 2 and 3 asked, no page 4', async () => {
+    gh.workflowRuns[AM] = [STORED_RUN]
+    gh.allRuns[AM] = laterThanSlot(350)
+    const row = amRow(await write({ now: NOW3 }))
+    expect(row).toMatchObject({ state: 'unknown', error: 'GitHub\'s list did not go back far enough to check this job', lastRun: storedLastRun })
+    expect(allReads()).toEqual([
+      `${REPO}/actions/workflows/${AM}/runs?per_page=100`,
+      `${REPO}/actions/workflows/${AM}/runs?per_page=100&page=2`,
+      `${REPO}/actions/workflows/${AM}/runs?per_page=100&page=3`
+    ])
+  })
+
+  // covers: T2
+  it('a full page whose oldest run is before the slot → no page 2, the miss stands', async () => {
+    gh.workflowRuns[AM] = [STORED_RUN]
+    gh.allRuns[AM] = [...laterThanSlot(99), STORED_RUN]
+    expect(amRow(await write({ now: NOW3 })).state).toBe('missed')
+    expect(allReads()).toEqual([`${REPO}/actions/workflows/${AM}/runs?per_page=100`])
+  })
+
+  // covers: T2
+  it('no stored copy + an old filtered list → the unfiltered run decides', async () => {
+    await kv.removeItem(KEY)
+    gh.allRuns[AM] = [FRESH_RUN, OLD_RUN]
+    const row = amRow(await write({ now: NOW3 }))
+    expect(row.state).toBe('ok')
+    expect(row.lastRun.id).toBe(3)
+  })
+
+  // covers: T2 — table row 1
+  it('the first read fails → unknown with the reason, the stored lastRun kept', async () => {
+    gh.failWorkflow[AM] = 500
+    expect(amRow(await write({ now: NOW3 }))).toMatchObject({ state: 'unknown', error: 'GitHub 500', lastRun: storedLastRun })
+  })
+
+  // covers: T2
+  it('#4269: a cancelled clock run seen only in the unfiltered list, replaced by a success → ok with the success', async () => {
+    const cancelledAt = '2027-01-01T21:13:00Z'
+    gh.allRuns[AM] = [run(AM, { id: CANCELLED_ID, conclusion: 'cancelled', created_at: cancelledAt }), OLD_RUN]
+    gh.jobsCount[CANCELLED_ID] = 0
+    gh.laterRuns = [run(AM, { id: 88, event: 'workflow_run', created_at: '2027-01-01T21:13:20Z', display_title: 'other', actor: { login: 'pmcp' } })]
+    const row = amRow(await write({ now: NOW3 }))
+    expect(row.state).toBe('ok')
+    expect(row.lastRun.id).toBe(88)
+    expect(paths()).toContain(`${REPO}/actions/workflows/${AM}/runs?per_page=20&created=${cancelledAt}..2027-01-01T21:33:00.000Z`)
+  })
+
+  // covers: T2
+  it('no row in doubt → only the 2 reads per job, no unfiltered read', async () => {
+    await kv.removeItem(KEY)
+    const { lastDue } = await import('../server/utils/clock-status-core')
+    const now = new Date(NOW3)
+    for (const j of CLOCK_JOBS) {
+      const due = lastDue(j, now)!.getTime()
+      gh.workflowRuns[j.workflow] = [run(j.workflow, { created_at: new Date(due + 60_000).toISOString() })]
+    }
+    const copy = await write({ now: NOW3 })
+    expect(copy.rows.some((r: any) => r.state === 'missed' || r.state === 'unknown')).toBe(false)
+    expect(paths().filter(p => p.includes('runs?per_page=100'))).toEqual([])
+    expect(fetchSpy).toHaveBeenCalledTimes(2 * N)
   })
 })
 
