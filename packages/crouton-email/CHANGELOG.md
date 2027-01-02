@@ -1,5 +1,11 @@
 # @fyit/crouton-email
 
+## 1.0.0
+
+### Patch Changes
+
+- fb4f639: The email and maps packages now import their Nuxt server helpers themselves so they keep working on Nuxt 5, and they now need Nuxt 4.7 or newer. Resend delivery reports are now served by one route file instead of two identical ones.
+
 ## 0.2.4
 
 ## 0.2.3

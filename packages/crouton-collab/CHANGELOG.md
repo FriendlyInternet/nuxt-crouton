@@ -1,5 +1,18 @@
 # @fyit/crouton-collab
 
+## 1.0.0
+
+### Patch Changes
+
+- 278e238: Claude's page tools, Reset to last save, the unsaved-page labels and the self-refreshing page list now also work on a site started locally with `nuxt dev`. Local live edits stay in memory and are lost when the dev server restarts. Deployed sites are unchanged.
+- Updated dependencies [2c6a115]
+- Updated dependencies [b99db65]
+- Updated dependencies [fb4f639]
+- Updated dependencies [2730258]
+- Updated dependencies [f4e20ea]
+  - @fyit/crouton-auth@1.0.0
+  - @fyit/crouton-core@1.0.0
+
 ## 0.2.4
 
 ### Patch Changes

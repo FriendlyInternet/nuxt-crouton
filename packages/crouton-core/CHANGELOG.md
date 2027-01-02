@@ -1,5 +1,19 @@
 # @fyit/crouton-core
 
+## 1.0.0
+
+### Patch Changes
+
+- b99db65: The core package now imports its Nuxt server helpers itself so it keeps working on Nuxt 5, and it now needs Nuxt 4.7 or newer.
+- 2730258: A bookings list or chart placed by Claude's page tools joins the bookings group, so it shows the bookings and follows the location filter (#6011).
+- Updated dependencies [2c6a115]
+- Updated dependencies [fb4f639]
+- Updated dependencies [1eceafa]
+- Updated dependencies [f4e20ea]
+  - @fyit/crouton-auth@1.0.0
+  - @fyit/crouton-i18n@1.0.0
+  - @fyit/crouton-admin@1.0.0
+
 ## 0.2.4
 
 ### Patch Changes

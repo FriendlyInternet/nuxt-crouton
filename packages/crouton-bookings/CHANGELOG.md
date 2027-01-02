@@ -1,5 +1,25 @@
 # @fyit/crouton-bookings
 
+## 1.0.0
+
+### Patch Changes
+
+- 03ff3bf: Booking blocks draw no outer padding; the layout's gap gives it. The « Calendar » block spaces its parts with `--ui-layout-gap` (12 px fallback). Focus outlines are drawn inside.
+- 2730258: A bookings list or chart placed by Claude's page tools joins the bookings group, so it shows the bookings and follows the location filter (#6011).
+- Updated dependencies [2c6a115]
+- Updated dependencies [b99db65]
+- Updated dependencies [fb4f639]
+- Updated dependencies [1eceafa]
+- Updated dependencies [2730258]
+- Updated dependencies [f4e20ea]
+  - @fyit/crouton-auth@1.0.0
+  - @fyit/crouton-core@1.0.0
+  - @fyit/crouton-maps@1.0.0
+  - @fyit/crouton-i18n@1.0.0
+  - @fyit/crouton-catalog@1.0.0
+  - @fyit/crouton-calendar@1.0.0
+  - @fyit/crouton-editor@1.0.0
+
 ## 0.2.4
 
 ### Patch Changes

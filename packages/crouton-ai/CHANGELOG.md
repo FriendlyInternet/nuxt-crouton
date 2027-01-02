@@ -1,5 +1,11 @@
 # @fyit/crouton-ai
 
+## 1.0.0
+
+### Patch Changes
+
+- f4e20ea: The admin, AI, media, products, activity log, flow and layout packages now import their Nuxt server helpers themselves so they keep working on Nuxt 5, and they now need Nuxt 4.7 or newer. The login package's `requireAuth` also accepts Nuxt's own request type.
+
 ## 0.2.4
 
 ## 0.2.3

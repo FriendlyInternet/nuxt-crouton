@@ -1,5 +1,15 @@
 # @fyit/crouton-mcp
 
+## 1.0.0
+
+### Patch Changes
+
+- Updated dependencies [a196d0a]
+- Updated dependencies [20e34b3]
+- Updated dependencies [c4d5cc8]
+- Updated dependencies [da64141]
+  - @fyit/crouton-cli@1.0.0
+
 ## 0.2.4
 
 ### Patch Changes
